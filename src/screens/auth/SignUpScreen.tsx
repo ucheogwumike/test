@@ -1,0 +1,324 @@
+import React, { useState } from 'react';
+import {
+  View, Text, TextInput, TouchableOpacity, StyleSheet,
+  KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator,
+} from 'react-native';
+import { Ionicons, AntDesign } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useAppDispatch } from '../../hooks/useAppDispatch';
+import { useAppSelector } from '../../hooks/useAppSelector';
+import { register, clearError, googleSignIn } from '../../store/slices/authSlice';
+import type { SignUpScreenProps } from '../../types/navigation';
+
+export default function SignUpScreen({ navigation }: SignUpScreenProps) {
+  const insets = useSafeAreaInsets();
+  const dispatch = useAppDispatch();
+  const { isLoading, error } = useAppSelector((s) => s.auth);
+
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [localError, setLocalError] = useState('');
+
+  const handleContinue = async () => {
+    setLocalError('');
+    dispatch(clearError());
+
+    if (!name.trim() || !email.trim() || !password || !confirmPassword) {
+      setLocalError('Please fill in all fields.');
+      return;
+    }
+    if (password !== confirmPassword) {
+      setLocalError('Passwords do not match.');
+      return;
+    }
+    if (!termsAccepted) {
+      setLocalError('Please accept the Terms of Use and Privacy Policy.');
+      return;
+    }
+
+    const result = await dispatch(register({ name: name.trim(), email: email.trim(), password, confirmPassword }));
+    if (register.fulfilled.match(result)) {
+      navigation.navigate('VerifyEmail', { email: email.trim() });
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    // TODO: obtain idToken via expo-auth-session or @react-native-google-signin
+    // const idToken = await getGoogleIdToken();
+    // Then: dispatch(googleSignIn({ idToken }))
+    // For now, uses dummy mode (see USE_DUMMY_AUTH in src/constants/index.ts)
+    const result = await dispatch(googleSignIn({ idToken: 'dummy' }));
+    if (googleSignIn.fulfilled.match(result)) {
+      navigation.navigate('YoureIn');
+    }
+  };
+
+  const displayError = localError || error;
+
+  return (
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    >
+      <ScrollView
+        contentContainerStyle={[styles.inner, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 32 }]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Back */}
+        <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <Ionicons name="arrow-back" size={20} color="rgba(255,255,255,0.9)" />
+        </TouchableOpacity>
+
+        <Text style={styles.title}>Create your account</Text>
+        <Text style={styles.subtitle}>A few quick details, then we begin.</Text>
+
+        {displayError ? (
+          <View style={styles.errorBox}>
+            <Text style={styles.errorText}>{displayError}</Text>
+          </View>
+        ) : null}
+
+        {/* Name */}
+        <Text style={styles.label}>Name</Text>
+        <TextInput
+          style={styles.input}
+          placeholder="Enter your name"
+          placeholderTextColor="rgba(255,255,255,0.45)"
+          value={name}
+          onChangeText={setName}
+          autoCapitalize="words"
+        />
+
+        {/* Email */}
+        <Text style={styles.label}>Email Address</Text>
+        <TextInput
+          style={styles.input}
+          placeholder="Enter a valid email address"
+          placeholderTextColor="rgba(255,255,255,0.45)"
+          value={email}
+          onChangeText={setEmail}
+          keyboardType="email-address"
+          autoCapitalize="none"
+          autoCorrect={false}
+        />
+
+        {/* Password */}
+        <Text style={styles.label}>Password</Text>
+        <View style={styles.inputRow}>
+          <TextInput
+            style={styles.inputFlex}
+            placeholder="Create a password"
+            placeholderTextColor="rgba(255,255,255,0.45)"
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry={!showPassword}
+            autoCapitalize="none"
+          />
+          <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={styles.eyeBtn}>
+            <Ionicons name={showPassword ? 'eye' : 'eye-off'} size={20} color="rgba(255,255,255,0.55)" />
+          </TouchableOpacity>
+        </View>
+
+        {/* Confirm Password */}
+        <Text style={styles.label}>Confirm Password</Text>
+        <View style={styles.inputRow}>
+          <TextInput
+            style={styles.inputFlex}
+            placeholder="Confirm your password"
+            placeholderTextColor="rgba(255,255,255,0.45)"
+            value={confirmPassword}
+            onChangeText={setConfirmPassword}
+            secureTextEntry={!showConfirm}
+            autoCapitalize="none"
+          />
+          <TouchableOpacity onPress={() => setShowConfirm(!showConfirm)} style={styles.eyeBtn}>
+            <Ionicons name={showConfirm ? 'eye' : 'eye-off'} size={20} color="rgba(255,255,255,0.55)" />
+          </TouchableOpacity>
+        </View>
+
+        {/* Terms */}
+        <TouchableOpacity style={styles.termsRow} onPress={() => setTermsAccepted(!termsAccepted)} activeOpacity={0.7}>
+          <View style={[styles.checkbox, termsAccepted && styles.checkboxChecked]}>
+            {termsAccepted && <Ionicons name="checkmark" size={13} color="#1b3f6a" />}
+          </View>
+          <Text style={styles.termsText}>
+            By continuing, you agree with our{' '}
+            <Text style={styles.termsLink}>Terms of Use</Text>
+            {' '}and{' '}
+            <Text style={styles.termsLink}>Privacy Policy</Text>
+          </Text>
+        </TouchableOpacity>
+
+        {/* Continue */}
+        <TouchableOpacity
+          style={[styles.continueButton, (isLoading || !termsAccepted) && styles.disabled]}
+          onPress={handleContinue}
+          disabled={isLoading || !termsAccepted}
+          activeOpacity={0.85}
+        >
+          {isLoading ? (
+            <ActivityIndicator color="#1b3f6a" />
+          ) : (
+            <Text style={styles.continueText}>Continue</Text>
+          )}
+        </TouchableOpacity>
+
+        {/* Divider */}
+        <View style={styles.divider}>
+          <View style={styles.dividerLine} />
+          <Text style={styles.dividerText}>Or</Text>
+          <View style={styles.dividerLine} />
+        </View>
+
+        {/* Google */}
+        <TouchableOpacity style={styles.googleButton} onPress={handleGoogleSignIn} activeOpacity={0.8}>
+          <AntDesign name="google" size={20} color="#ffffff" style={{ marginRight: 10 }} />
+          <Text style={styles.googleText}>Sign Up with Google</Text>
+        </TouchableOpacity>
+
+        {/* Sign in link */}
+        <TouchableOpacity onPress={() => navigation.navigate('SignIn')} style={styles.signInLink}>
+          <Text style={styles.signInText}>
+            Already with us?{' '}
+            <Text style={styles.signInBold}>Sign in</Text>
+          </Text>
+        </TouchableOpacity>
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
+const INPUT_BG = 'rgba(255,255,255,0.14)';
+const INPUT_BORDER = 'rgba(255,255,255,0.2)';
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  inner: { paddingHorizontal: 24 },
+
+  backButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.15)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 28,
+  },
+
+  title: {
+    fontSize: 30,
+    fontWeight: '800',
+    color: '#ffffff',
+    marginBottom: 8,
+    letterSpacing: -0.3,
+  },
+  subtitle: {
+    fontSize: 16,
+    color: 'rgba(255,255,255,0.7)',
+    marginBottom: 28,
+  },
+
+  errorBox: {
+    backgroundColor: 'rgba(239,68,68,0.18)',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 16,
+  },
+  errorText: { color: '#fca5a5', fontSize: 14 },
+
+  label: {
+    color: 'rgba(255,255,255,0.85)',
+    fontSize: 14,
+    fontWeight: '500',
+    marginBottom: 8,
+    marginTop: 16,
+  },
+  input: {
+    backgroundColor: INPUT_BG,
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 15,
+    fontSize: 16,
+    color: '#ffffff',
+    borderWidth: 1,
+    borderColor: INPUT_BORDER,
+  },
+  inputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: INPUT_BG,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: INPUT_BORDER,
+  },
+  inputFlex: {
+    flex: 1,
+    paddingHorizontal: 16,
+    paddingVertical: 15,
+    fontSize: 16,
+    color: '#ffffff',
+  },
+  eyeBtn: { paddingHorizontal: 14 },
+
+  termsRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    marginTop: 20,
+    marginBottom: 24,
+    gap: 12,
+  },
+  checkbox: {
+    width: 20,
+    height: 20,
+    borderRadius: 4,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,0.5)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+    flexShrink: 0,
+  },
+  checkboxChecked: {
+    backgroundColor: '#ffffff',
+    borderColor: '#ffffff',
+  },
+  termsText: { flex: 1, fontSize: 14, color: 'rgba(255,255,255,0.75)', lineHeight: 20 },
+  termsLink: { color: '#ffffff', fontWeight: '600' },
+
+  continueButton: {
+    backgroundColor: '#ffffff',
+    borderRadius: 100,
+    paddingVertical: 18,
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  disabled: { opacity: 0.5 },
+  continueText: { fontSize: 17, fontWeight: '600', color: '#1b3f6a' },
+
+  divider: { flexDirection: 'row', alignItems: 'center', marginBottom: 16 },
+  dividerLine: { flex: 1, height: 1, backgroundColor: 'rgba(255,255,255,0.2)' },
+  dividerText: { color: 'rgba(255,255,255,0.6)', fontSize: 14, marginHorizontal: 12 },
+
+  googleButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    borderRadius: 100,
+    paddingVertical: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.2)',
+    marginBottom: 24,
+  },
+  googleText: { fontSize: 16, fontWeight: '500', color: '#ffffff' },
+
+  signInLink: { alignItems: 'center' },
+  signInText: { fontSize: 15, color: 'rgba(255,255,255,0.65)' },
+  signInBold: { color: '#ffffff', fontWeight: '600' },
+});

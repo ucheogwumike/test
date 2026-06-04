@@ -1,20 +1,35 @@
+import { useState } from 'react';
+import { StyleSheet } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, Text, View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { Provider } from 'react-redux';
+import { store } from './src/store';
+import RootNavigator from './src/navigation';
+import { AnimatedSplashScreen } from './components/AnimatedSplashScreen';
+import AppBackground from './components/AppBackground';
 
 export default function App() {
+  const [splashDone, setSplashDone] = useState(false);
+
   return (
-    <View style={styles.container}>
-      <Text>Open up App.tsx to start working on your app!</Text>
-      <StatusBar style="auto" />
-    </View>
+    <GestureHandlerRootView style={styles.root}>
+      <Provider store={store}>
+        <AppBackground />
+        <SafeAreaProvider>
+          <StatusBar style="light" />
+          <RootNavigator />
+          {!splashDone && (
+            <AnimatedSplashScreen onFinish={() => setSplashDone(true)} />
+          )}
+        </SafeAreaProvider>
+      </Provider>
+    </GestureHandlerRootView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  root: {
     flex: 1,
-    backgroundColor: '#fff',
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 });
