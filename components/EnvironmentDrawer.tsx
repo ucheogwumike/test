@@ -20,12 +20,12 @@ const DRAWER_HEIGHT = 280;
 const THEMES: { id: BackgroundTheme; label: string; preview: any }[] = [
   {
     id: 'step3',
-    label: 'Mountain View',
+    label: 'Ocean View',
     preview: require('../assets/step3.jpeg'),
   },
   {
     id: 'videoframe',
-    label: 'Ocean View',
+    label: 'Forest View',
     preview: require('../assets/videoframe_1143.png'),
   },
 ];

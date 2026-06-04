@@ -15,19 +15,10 @@ type Config = {
 const CONFIGS: Config[] = [
   // Logo — zoom in towards the V (left of centre)
   { fadeIn: 700, hold: 800, fadeOut: 650, scaleTo: 1.65, offsetX: -58, offsetY: 5,  extraHold: 900, overlap: 550 },
-  // Step 1 — V cutout, zoom towards the opening
-  { fadeIn: 550, hold: 400, fadeOut: 550, scaleTo: 1.4,  offsetX: -25, offsetY: 0,                  overlap: 480 },
-  // Step 2 — V expands, zoom continues
-  { fadeIn: 550, hold: 400, fadeOut: 600, scaleTo: 1.4,  offsetX: -15, offsetY: 0,                  overlap: 480 },
-  // Step 3 — full ocean, gentle Ken Burns settle
-  { fadeIn: 650, hold: 1000, fadeOut: 650, scaleTo: 1.09, offsetX: 0,  offsetY: 0, extraHold: 700,  overlap: 0   },
 ];
 
 const SOURCES = [
   require('../assets/logo.jpeg'),
-  require('../assets/step1.jpeg'),
-  require('../assets/step2.jpeg'),
-  require('../assets/step3.jpeg'),
 ] as const;
 
 type Anim = {
