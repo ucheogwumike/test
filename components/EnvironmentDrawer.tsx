@@ -26,7 +26,22 @@ const THEMES: { id: BackgroundTheme; label: string; preview: any }[] = [
   {
     id: 'videoframe',
     label: 'Forest View',
-    preview: require('../assets/videoframe_1143.png'),
+    preview: require('../assets/forest.png'),
+  },
+  {
+    id: 'videoframe',
+    label: 'Mountain View',
+    preview: require('../assets/mountain.png'),
+  },
+  {
+    id: 'videoframe',
+    label: 'Waterfall View',
+    preview: require('../assets/waterfall.png'),
+  },
+  {
+    id: 'videoframe',
+    label: 'desert View',
+    preview: require('../assets/desert.png'),
   },
 ];
 
