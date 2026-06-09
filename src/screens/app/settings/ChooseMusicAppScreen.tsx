@@ -1,0 +1,213 @@
+import React from 'react';
+import {
+  View, Text, ScrollView, TouchableOpacity,
+  StyleSheet, ActivityIndicator,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useAppDispatch } from '../../../hooks/useAppDispatch';
+import { useAppSelector } from '../../../hooks/useAppSelector';
+import { connectSpotify } from '../../../store/slices/integrationsSlice';
+import SettingsHeader from './SettingsHeader';
+import type { SettingsNavProps } from './types';
+
+interface MusicOption {
+  key: string;
+  icon: string;
+  iconColor: string;
+  bgColor: string;
+  title: string;
+  available: boolean;
+}
+
+const MUSIC_OPTIONS: MusicOption[] = [
+  {
+    key: 'spotify',
+    icon: 'logo-spotify',
+    iconColor: '#1DB954',
+    bgColor: 'rgba(29,185,84,0.2)',
+    title: 'Spotify',
+    available: false,
+  },
+  {
+    key: 'apple',
+    icon: 'musical-notes',
+    iconColor: '#fc3c44',
+    bgColor: 'rgba(252,60,68,0.2)',
+    title: 'Apple Music',
+    available: false,
+  },
+  {
+    key: 'youtube',
+    icon: 'logo-youtube',
+    iconColor: '#FF0000',
+    bgColor: 'rgba(255,0,0,0.2)',
+    title: 'Youtube Music',
+    available: false,
+  },
+  {
+    key: 'audiomack',
+    icon: 'headset-outline',
+    iconColor: '#FF7700',
+    bgColor: 'rgba(255,119,0,0.2)',
+    title: 'Audiomack',
+    available: false,
+  },
+];
+
+export default function ChooseMusicAppScreen({ navigate, goBack }: SettingsNavProps) {
+  const dispatch = useAppDispatch();
+  const spotify = useAppSelector(s => s.integrations.spotify);
+
+  return (
+    <View style={{ flex: 1 }}>
+      <SettingsHeader title="Choose Music App" onBack={goBack} />
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
+        <Text style={styles.subheading}>
+          Connect your music app to let Reviel understand your listening patterns and mood signals.
+        </Text>
+
+        <View style={styles.list}>
+          {MUSIC_OPTIONS.map((option, i) => {
+            const isConnected = option.key === 'spotify' && spotify.connected;
+            const isLoading   = option.key === 'spotify' && spotify.isLoading;
+
+            return (
+              <View key={option.key} style={styles.row}>
+                <View style={[styles.iconWrap, { backgroundColor: option.bgColor }]}>
+                  <Ionicons name={option.icon as any} size={22} color={option.iconColor} />
+                </View>
+                <Text style={styles.rowTitle}>{option.title}</Text>
+                <View style={styles.rowRight}>
+                  {isLoading ? (
+                    <ActivityIndicator size="small" color="rgba(255,255,255,0.6)" />
+                  ) : isConnected ? (
+                    <View style={styles.connectedBadge}>
+                      <View style={styles.greenDot} />
+                      <Text style={styles.connectedText}>Connected</Text>
+                    </View>
+                  ) : !option.available ? (
+                    <View style={styles.comingSoon}>
+                      <Text style={styles.comingSoonText}>Soon</Text>
+                    </View>
+                  ) : (
+                    <TouchableOpacity
+                      style={styles.connectBtn}
+                      onPress={() => dispatch(connectSpotify())}
+                      activeOpacity={0.7}
+                    >
+                      <Text style={styles.connectText}>Connect</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+                {i < MUSIC_OPTIONS.length - 1 && <View style={styles.divider} />}
+              </View>
+            );
+          })}
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  scroll: { flex: 1 },
+  content: {
+    paddingHorizontal: 20,
+    paddingBottom: 40,
+  },
+
+  subheading: {
+    fontSize: 14,
+    color: 'rgba(255,255,255,0.5)',
+    lineHeight: 21,
+    marginBottom: 24,
+  },
+
+  list: {
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    overflow: 'hidden',
+  },
+
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    gap: 14,
+  },
+  iconWrap: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowTitle: {
+    flex: 1,
+    fontSize: 16,
+    fontWeight: '500',
+    color: '#ffffff',
+  },
+  rowRight: {
+    alignItems: 'flex-end',
+    minWidth: 80,
+  },
+
+  connectBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 7,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.15)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.25)',
+  },
+  connectText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#ffffff',
+  },
+  comingSoon: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+  },
+  comingSoonText: {
+    fontSize: 12,
+    color: 'rgba(255,255,255,0.3)',
+  },
+  connectedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  greenDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#4ade80',
+  },
+  connectedText: {
+    fontSize: 13,
+    color: '#4ade80',
+    fontWeight: '500',
+  },
+
+  divider: {
+    position: 'absolute',
+    bottom: 0,
+    left: 74,
+    right: 0,
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.07)',
+  },
+});

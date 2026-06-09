@@ -1,0 +1,305 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  View, Text, ScrollView, TouchableOpacity,
+  StyleSheet, ActivityIndicator, AppState,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useAppDispatch } from '../../../hooks/useAppDispatch';
+import { useAppSelector } from '../../../hooks/useAppSelector';
+import {
+  connectGoogleHealth,
+  connectCalendar,
+  fetchGoogleHealthStatus,
+  fetchCalendarStatus,
+} from '../../../store/slices/integrationsSlice';
+import SettingsHeader from './SettingsHeader';
+import type { SettingsNavProps } from './types';
+
+type ServiceKey = 'health' | 'calendar';
+
+interface ServiceConfig {
+  subtitle: string;
+  title: string;
+  description: string;
+  icon: string;
+  iconColor: string;
+  whatWeRead: { icon: string; title: string; desc: string }[];
+  privacyNote: string;
+  connectLabel: string;
+  successTitle: string;
+  successDesc: string;
+}
+
+const SERVICE_CONFIG: Record<ServiceKey, ServiceConfig> = {
+  health: {
+    subtitle: 'GOOGLE HEALTH',
+    title: 'Track your physical resilience',
+    description: 'Reviel uses anonymised biometric data to understand your energy and recovery cycles — never to judge, only to support.',
+    icon: 'fitness-outline',
+    iconColor: 'rgba(80,180,120,0.6)',
+    whatWeRead: [
+      { icon: 'pulse-outline',      title: 'Heart Rate Variability', desc: 'HRV reflects your nervous system recovery' },
+      { icon: 'heart-outline',      title: 'Recent Heart Rate',       desc: 'Elevated resting HR can signal stress' },
+    ],
+    privacyNote: 'Raw health values are never stored. Only derived signals (e.g. "recovery low today") are used.',
+    connectLabel: 'Connect Google Health',
+    successTitle: 'Google Health Connected',
+    successDesc: 'Reviel will now read your health metrics to build a clearer picture of your resilience.',
+  },
+  calendar: {
+    subtitle: 'CALENDAR',
+    title: 'Understand your schedule pressure',
+    description: 'We detect meeting overload and after-hours work pressure — not the content of your meetings.',
+    icon: 'calendar-outline',
+    iconColor: 'rgba(80,130,255,0.6)',
+    whatWeRead: [
+      { icon: 'layers-outline', title: 'Meeting Density',       desc: 'Number of events per day to detect cognitive overload' },
+      { icon: 'time-outline',   title: 'After-hours events',    desc: 'Late meetings signal burnout risk' },
+    ],
+    privacyNote: 'Event titles, attendees, and meeting content are never read or stored. We only see timestamp and event count.',
+    connectLabel: 'Connect Calendar',
+    successTitle: 'Calendar Connected',
+    successDesc: "Amazing! We'll now track meeting load and after-hours pressure.",
+  },
+};
+
+export default function IntegrationDetailScreen({ navigate, goBack, params }: SettingsNavProps) {
+  const dispatch   = useAppDispatch();
+  const service    = (params?.service ?? 'calendar') as ServiceKey;
+  const config     = SERVICE_CONFIG[service] ?? SERVICE_CONFIG.calendar;
+
+  const googleHealth = useAppSelector(s => s.integrations.googleHealth);
+  const calendar     = useAppSelector(s => s.integrations.calendar);
+
+  const isConnected = service === 'health' ? googleHealth.connected : calendar.connected;
+  const isLoading   = service === 'health' ? googleHealth.isLoading : calendar.isLoading;
+
+  const [connecting, setConnecting] = useState(false);
+  const wasConnecting = useRef(false);
+
+  const fetchStatus = () => service === 'health'
+    ? dispatch(fetchGoogleHealthStatus())
+    : dispatch(fetchCalendarStatus());
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', async (state) => {
+      if (state === 'active' && wasConnecting.current) {
+        wasConnecting.current = false;
+        setConnecting(false);
+        const result = await fetchStatus();
+        const nowConnected = result.payload === true;
+        if (nowConnected) {
+          navigate('integration-success', {
+            title: config.successTitle,
+            desc:  config.successDesc,
+          });
+        }
+      }
+    });
+    return () => sub.remove();
+  }, [service]);
+
+  const handleConnect = async () => {
+    setConnecting(true);
+    wasConnecting.current = true;
+    const result = await dispatch(service === 'health' ? connectGoogleHealth() : connectCalendar());
+    if ((result as any).meta?.requestStatus === 'rejected') {
+      setConnecting(false);
+      wasConnecting.current = false;
+    }
+  };
+
+  return (
+    <View style={{ flex: 1 }}>
+      <SettingsHeader title={config.subtitle} onBack={goBack} />
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Hero icon */}
+        <View style={[styles.heroIcon, { backgroundColor: config.iconColor }]}>
+          <Ionicons name={config.icon as any} size={36} color="#ffffff" />
+        </View>
+
+        <Text style={styles.title}>{config.title}</Text>
+        <Text style={styles.description}>{config.description}</Text>
+
+        {/* What we'll read */}
+        <Text style={styles.sectionLabel}>WHAT WE'LL READ</Text>
+        <View style={styles.card}>
+          {config.whatWeRead.map((item, i) => (
+            <React.Fragment key={i}>
+              {i > 0 && <View style={styles.divider} />}
+              <View style={styles.readRow}>
+                <View style={styles.readIcon}>
+                  <Ionicons name={item.icon as any} size={18} color="rgba(255,255,255,0.8)" />
+                </View>
+                <View style={styles.readBody}>
+                  <Text style={styles.readTitle}>{item.title}</Text>
+                  <Text style={styles.readDesc}>{item.desc}</Text>
+                </View>
+              </View>
+            </React.Fragment>
+          ))}
+        </View>
+
+        {/* Privacy note */}
+        <View style={styles.privacyNote}>
+          <Ionicons name="lock-closed-outline" size={14} color="rgba(255,255,255,0.45)" />
+          <Text style={styles.privacyText}>{config.privacyNote}</Text>
+        </View>
+
+        {/* CTA */}
+        {isConnected ? (
+          <View style={styles.connectedBanner}>
+            <Ionicons name="checkmark-circle" size={20} color="#4ade80" />
+            <Text style={styles.connectedText}>Connected</Text>
+          </View>
+        ) : (
+          <TouchableOpacity
+            style={[styles.connectBtn, (connecting || isLoading) && styles.connectBtnDisabled]}
+            onPress={handleConnect}
+            activeOpacity={0.8}
+            disabled={connecting || isLoading}
+          >
+            {connecting || isLoading
+              ? <ActivityIndicator size="small" color="rgba(0,0,0,0.6)" />
+              : <Text style={styles.connectBtnText}>{config.connectLabel}</Text>
+            }
+          </TouchableOpacity>
+        )}
+
+        <TouchableOpacity style={styles.skipBtn} onPress={goBack} activeOpacity={0.6}>
+          <Text style={styles.skipText}>Maybe Later</Text>
+        </TouchableOpacity>
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  scroll: { flex: 1 },
+  content: {
+    paddingHorizontal: 24,
+    paddingBottom: 48,
+    alignItems: 'center',
+  },
+
+  heroIcon: {
+    width: 80,
+    height: 80,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 20,
+    marginTop: 12,
+  },
+  title: {
+    fontSize: 24,
+    fontWeight: '700',
+    color: '#ffffff',
+    textAlign: 'center',
+    marginBottom: 12,
+    lineHeight: 32,
+  },
+  description: {
+    fontSize: 15,
+    color: 'rgba(255,255,255,0.6)',
+    textAlign: 'center',
+    lineHeight: 22,
+    marginBottom: 32,
+  },
+
+  sectionLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: 'rgba(255,255,255,0.4)',
+    letterSpacing: 1.2,
+    alignSelf: 'flex-start',
+    marginBottom: 10,
+  },
+  card: {
+    width: '100%',
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    marginBottom: 16,
+    overflow: 'hidden',
+  },
+  readRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    padding: 14,
+    gap: 12,
+  },
+  readIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  readBody: { flex: 1, gap: 3 },
+  readTitle: { fontSize: 14, fontWeight: '600', color: '#ffffff' },
+  readDesc:  { fontSize: 12, color: 'rgba(255,255,255,0.5)', lineHeight: 18 },
+  divider: { height: 1, backgroundColor: 'rgba(255,255,255,0.07)', marginHorizontal: 14 },
+
+  privacyNote: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 32,
+  },
+  privacyText: {
+    flex: 1,
+    fontSize: 12,
+    color: 'rgba(255,255,255,0.45)',
+    lineHeight: 18,
+  },
+
+  connectBtn: {
+    width: '100%',
+    backgroundColor: 'rgba(255,255,255,0.92)',
+    borderRadius: 50,
+    paddingVertical: 17,
+    alignItems: 'center',
+    marginBottom: 14,
+  },
+  connectBtnDisabled: { opacity: 0.5 },
+  connectBtnText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#08162A',
+  },
+  skipBtn: { paddingVertical: 8 },
+  skipText: {
+    fontSize: 14,
+    color: 'rgba(255,255,255,0.45)',
+  },
+
+  connectedBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(74,222,128,0.12)',
+    borderRadius: 50,
+    paddingVertical: 14,
+    paddingHorizontal: 24,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(74,222,128,0.3)',
+  },
+  connectedText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#4ade80',
+  },
+});

@@ -1,0 +1,100 @@
+import React, { useState } from 'react';
+import { Modal, View, StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import AppBackground from '../../../../components/AppBackground';
+import type { SettingsScreenName, SettingsNavProps } from './types';
+import SettingsScreen from './SettingsScreen';
+import EditProfileScreen from './EditProfileScreen';
+import ConnectedServicesScreen from './ConnectedServicesScreen';
+import IntegrationDetailScreen from './IntegrationDetailScreen';
+import IntegrationSuccessScreen from './IntegrationSuccessScreen';
+import ChooseMusicAppScreen from './ChooseMusicAppScreen';
+import SubscriptionScreen from './SubscriptionScreen';
+import ChangePasswordScreen from './ChangePasswordScreen';
+import DataPrivacyScreen from './DataPrivacyScreen';
+import HelpSupportScreen from './HelpSupportScreen';
+
+interface StackEntry {
+  screen: SettingsScreenName;
+  params?: Record<string, any>;
+}
+
+interface Props {
+  visible: boolean;
+  onClose: () => void;
+}
+
+export default function SettingsNavigator({ visible, onClose }: Props) {
+  const insets = useSafeAreaInsets();
+  const [stack, setStack] = useState<StackEntry[]>([{ screen: 'main' }]);
+
+  const current = stack[stack.length - 1];
+
+  const navigate = (screen: SettingsScreenName, params?: Record<string, any>) => {
+    setStack(prev => [...prev, { screen, params }]);
+  };
+
+  const goBack = () => {
+    if (stack.length <= 1) {
+      handleClose();
+      return;
+    }
+    setStack(prev => prev.slice(0, -1));
+  };
+
+  const handleClose = () => {
+    setStack([{ screen: 'main' }]);
+    onClose();
+  };
+
+  const navProps: SettingsNavProps = { navigate, goBack, params: current.params };
+
+  const renderScreen = () => {
+    switch (current.screen) {
+      case 'main':                return <SettingsScreen {...navProps} onClose={handleClose} />;
+      case 'edit-profile':        return <EditProfileScreen {...navProps} />;
+      case 'connected-services':  return <ConnectedServicesScreen {...navProps} />;
+      case 'integration-detail':  return <IntegrationDetailScreen {...navProps} />;
+      case 'integration-success': return <IntegrationSuccessScreen {...navProps} />;
+      case 'choose-music':        return <ChooseMusicAppScreen {...navProps} />;
+      case 'subscription':        return <SubscriptionScreen {...navProps} />;
+      case 'change-password':     return <ChangePasswordScreen {...navProps} />;
+      case 'data-privacy':        return <DataPrivacyScreen {...navProps} />;
+      case 'help-support':        return <HelpSupportScreen {...navProps} />;
+      default:                    return null;
+    }
+  };
+
+  return (
+    <Modal
+      visible={visible}
+      animationType="slide"
+      presentationStyle="fullScreen"
+      onRequestClose={handleClose}
+    >
+      <View style={styles.root}>
+        <AppBackground />
+        <View style={styles.overlay} />
+        <View style={[styles.content, { paddingTop: insets.top }]}>
+          {renderScreen()}
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: '#08162A',
+  },
+  overlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(4, 12, 28, 0.88)',
+    zIndex: 1,
+  },
+  content: {
+    flex: 1,
+    zIndex: 2,
+  },
+});

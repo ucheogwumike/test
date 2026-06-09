@@ -1,0 +1,112 @@
+// ─── User ─────────────────────────────────────────────────────────────────────
+
+export interface User {
+  user_id: string;
+  first_name: string;
+  last_name: string;
+  email: string;
+  role: 'guest' | 'user' | 'admin';
+  status: 'pending' | 'active' | 'suspended';
+  last_login?: string;
+  phone?: string;
+  created_at?: string;
+  updated_at?: string;
+}
+
+// ─── Common API envelope ──────────────────────────────────────────────────────
+
+export interface ApiEnvelope<T = undefined> {
+  success: boolean;
+  message: string;
+  data?: T;
+}
+
+// ─── Auth ─────────────────────────────────────────────────────────────────────
+
+export interface LoginData {
+  token: string;
+  session_id: string;
+  expires_in: number;
+  user: User;
+}
+
+export interface RegisterData {
+  user: User;
+  verification: {
+    email_sent: boolean;
+    sms_sent: boolean;
+    dev_email_token: string;
+  };
+}
+
+export interface VerifyData {
+  user: User;
+  token?: string;
+}
+
+// ─── Integrations ─────────────────────────────────────────────────────────────
+
+export interface ConnectionStatus {
+  connected: boolean;
+}
+
+export interface HRVData {
+  date: string;
+  value: number;
+  [key: string]: unknown;
+}
+
+export interface HeartRateReading {
+  time: string;
+  bpm: number;
+  [key: string]: unknown;
+}
+
+export interface HeartRateData {
+  readings: HeartRateReading[];
+  [key: string]: unknown;
+}
+
+export interface Meeting {
+  id: string;
+  title: string;
+  start: string;
+  end: string;
+  [key: string]: unknown;
+}
+
+export interface WorkDetails {
+  work_start: string;
+  work_end: string;
+  timezone: string;
+}
+
+export interface MeetingDensity {
+  date: string;
+  count: number;
+  load: string;
+  [key: string]: unknown;
+}
+
+export type WeatherData = Record<string, unknown>;
+
+// ─── Intelligence ─────────────────────────────────────────────────────────────
+
+export type IntelligenceStateValue = 'NEUTRAL' | 'SUPPORT' | 'CONTAINMENT' | 'CRISIS';
+
+export interface IntelligenceResponse {
+  request: string;
+  state: IntelligenceStateValue;
+  scores: {
+    dysregulation: number;
+    dependency_risk: number;
+    crisis: number;
+  };
+  message: string;
+  function: string;
+}
+
+export interface CompletionStatus {
+  completed: boolean;
+  data?: unknown;
+}

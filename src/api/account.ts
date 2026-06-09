@@ -1,0 +1,139 @@
+import apiClient from './client';
+import type { ApiEnvelope, User, WorkDetails } from '../types/api';
+
+export interface SetupPayload {
+  phone?: string;
+  [key: string]: unknown;
+}
+
+export interface UpdateProfilePayload {
+  first_name?: string;
+  last_name?: string;
+  phone?: string;
+  [key: string]: unknown;
+}
+
+export interface ChangePasswordPayload {
+  current_password: string;
+  new_password: string;
+}
+
+// ─── Account ──────────────────────────────────────────────────────────────────
+
+export const accountApi = {
+  getProfile: () =>
+    apiClient.get<ApiEnvelope<{ user: User }>>('/api/account/v1/profile/information'),
+
+  setup: (payload: SetupPayload) =>
+    apiClient.put<ApiEnvelope>('/api/account/v1/user/setup', payload),
+
+  updateProfile: (payload: UpdateProfilePayload) =>
+    apiClient.put<ApiEnvelope<{ user: User }>>('/api/account/v1/update/profile/information', payload),
+
+  changePassword: (payload: ChangePasswordPayload) =>
+    apiClient.post<ApiEnvelope>('/api/account/v1/account/change-password', payload),
+};
+
+// ─── Google Health ─────────────────────────────────────────────────────────────
+
+export const googleHealthApi = {
+  getAuthUrl: (redirectUri: string) =>
+    apiClient.get<ApiEnvelope<{ auth_url: string }>>(
+      '/api/account/v1/connect/google/health',
+      { params: { redirect_uri: redirectUri } },
+    ),
+
+  getStatus: () =>
+    apiClient.get<ApiEnvelope<{ connected: boolean }>>('/api/account/v1/connect/google/health/status'),
+
+  disconnect: () =>
+    apiClient.delete<ApiEnvelope>('/api/account/v1/connect/google/health/disconnect'),
+
+  getHRV: (date: string) =>
+    apiClient.get<ApiEnvelope>('/api/account/v1/connect/google/health/hrv', { params: { date } }),
+
+  getRecentHeartRate: (hours?: number) =>
+    apiClient.get<ApiEnvelope>(
+      '/api/account/v1/connect/google/health/heart-rate/recent',
+      hours !== undefined ? { params: { hours } } : undefined,
+    ),
+};
+
+// ─── Spotify ──────────────────────────────────────────────────────────────────
+
+export const spotifyApi = {
+  getAuthUrl: (redirectUri: string) =>
+    apiClient.get<ApiEnvelope<{ auth_url: string }>>(
+      '/api/account/v1/connect/spotify',
+      { params: { redirect_uri: redirectUri } },
+    ),
+
+  getStatus: () =>
+    apiClient.get<ApiEnvelope<{ connected: boolean }>>('/api/account/v1/connect/spotify/status'),
+
+  disconnect: () =>
+    apiClient.delete<ApiEnvelope>('/api/account/v1/connect/spotify/disconnect'),
+};
+
+// ─── Google Calendar ──────────────────────────────────────────────────────────
+
+export const calendarApi = {
+  getAuthUrl: (redirectUri: string) =>
+    apiClient.get<ApiEnvelope<{ auth_url: string }>>(
+      '/api/account/v1/connect/google/calendar',
+      { params: { redirect_uri: redirectUri } },
+    ),
+
+  getStatus: () =>
+    apiClient.get<ApiEnvelope<{ connected: boolean }>>('/api/account/v1/connect/google/calendar/status'),
+
+  disconnect: () =>
+    apiClient.delete<ApiEnvelope>('/api/account/v1/connect/google/calendar/disconnect'),
+
+  getMeetings: (start_date: string, end_date: string) =>
+    apiClient.get<ApiEnvelope>('/api/account/v1/connect/google/calendar/meetings', {
+      params: { start_date, end_date },
+    }),
+
+  getMeetingDensity: (date: string) =>
+    apiClient.get<ApiEnvelope>('/api/account/v1/connect/google/calendar/meeting-density', {
+      params: { date },
+    }),
+
+  saveWorkDetails: (payload: WorkDetails) =>
+    apiClient.post<ApiEnvelope>('/api/account/v1/connect/google/calendar/work-details', payload),
+
+  getWorkDetails: () =>
+    apiClient.get<ApiEnvelope<{ work_details: WorkDetails }>>('/api/account/v1/connect/google/calendar/work-details'),
+
+  getAfterHours: (start_date: string, end_date: string) =>
+    apiClient.get<ApiEnvelope>('/api/account/v1/connect/google/calendar/after-hours', {
+      params: { start_date, end_date },
+    }),
+};
+
+// ─── iTunes ───────────────────────────────────────────────────────────────────
+
+export const itunesApi = {
+  getDeveloperToken: () =>
+    apiClient.get<ApiEnvelope<{ developer_token: string }>>('/api/account/v1/connect/itunes/developer-token'),
+
+  connect: (user_token: string) =>
+    apiClient.post<ApiEnvelope>('/api/account/v1/connect/itunes/connect', { user_token }),
+
+  getStatus: () =>
+    apiClient.get<ApiEnvelope<{ connected: boolean }>>('/api/account/v1/connect/itunes/status'),
+
+  disconnect: () =>
+    apiClient.delete<ApiEnvelope>('/api/account/v1/connect/itunes/disconnect'),
+};
+
+// ─── Weather ──────────────────────────────────────────────────────────────────
+
+export const weatherApi = {
+  getCurrent: (lat: number, lon: number) =>
+    apiClient.get<ApiEnvelope>('/api/account/v1/weather/current', { params: { lat, lon } }),
+
+  getCached: () =>
+    apiClient.get<ApiEnvelope>('/api/account/v1/weather/cached'),
+};
