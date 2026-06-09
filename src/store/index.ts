@@ -1,7 +1,6 @@
 import { configureStore } from '@reduxjs/toolkit';
-import authReducer        from './slices/authSlice';
-import appReducer         from './slices/appSlice';
-import accountReducer     from './slices/accountSlice';
+import authReducer         from './slices/authSlice';
+import appReducer          from './slices/appSlice';
 import integrationsReducer from './slices/integrationsSlice';
 import intelligenceReducer from './slices/intelligenceSlice';
 
@@ -9,7 +8,6 @@ export const store = configureStore({
   reducer: {
     auth:         authReducer,
     app:          appReducer,
-    account:      accountReducer,
     integrations: integrationsReducer,
     intelligence: intelligenceReducer,
   },

@@ -7,7 +7,7 @@ import { Ionicons, AntDesign } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { useAppSelector } from '../../hooks/useAppSelector';
-import { register, clearError } from '../../store/slices/authSlice';
+import { register, login, clearError } from '../../store/slices/authSlice';
 import type { SignUpScreenProps } from '../../types/navigation';
 
 export default function SignUpScreen({ navigation }: SignUpScreenProps) {
@@ -46,6 +46,10 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
       register({ first_name: firstName.trim(), last_name: lastName.trim(), email: email.trim(), password }),
     );
     if (register.fulfilled.match(result)) {
+      if (process.env.EXPO_PUBLIC_MODE === 'development') {
+        dispatch(login({ email: email.trim(), password }));
+        return;
+      }
       navigation.navigate('VerifyEmail', { email: email.trim() });
     }
   };
@@ -55,7 +59,7 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
   return (
     <KeyboardAvoidingView
       style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <View style={styles.overlay} pointerEvents="none" />
       <ScrollView

@@ -44,7 +44,7 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
   return (
     <KeyboardAvoidingView
       style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <View style={styles.overlay} pointerEvents="none" />
       <ScrollView

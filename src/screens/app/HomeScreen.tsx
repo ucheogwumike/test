@@ -93,7 +93,7 @@ export default function HomeScreen() {
         {/* ── Tab content ──────────────────────────────────────────────── */}
         <KeyboardAvoidingView
           style={styles.content}
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
           {renderTab()}
         </KeyboardAvoidingView>

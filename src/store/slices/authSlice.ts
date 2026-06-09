@@ -10,6 +10,7 @@ interface AuthState {
   token: string | null;
   sessionId: string | null;
   verificationToken: string | null;
+  devCode: string | null;
   pendingEmail: string | null;
   pendingAuth: LoginData | null;
   isHydrating: boolean;
@@ -22,6 +23,7 @@ const initialState: AuthState = {
   token: null,
   sessionId: null,
   verificationToken: null,
+  devCode: null,
   pendingEmail: null,
   pendingAuth: null,
   isHydrating: true,
@@ -78,16 +80,21 @@ export const login = createAsyncThunk<LoginData, LoginPayload>(
 );
 
 export const register = createAsyncThunk<
-  { email: string; verificationToken: string },
+  { email: string; verificationToken: string; devCode: string },
   RegisterPayload
 >(
   'auth/register',
   async (payload, { rejectWithValue }) => {
     try {
       const { data } = await authApi.register(payload);
+      const verification = data.data!.verification;
+      // verificationToken: real pre-auth JWT if returned at data level, else dev_email_token
+      const verificationToken =
+        (data.data as any)?.token ?? verification.dev_email_token;
       return {
         email: payload.email,
-        verificationToken: data.data!.verification.dev_email_token,
+        verificationToken,
+        devCode: verification.dev_email_token,
       };
     } catch (error: any) {
       return rejectWithValue(
@@ -221,6 +228,7 @@ const authSlice = createSlice({
         state.isLoading         = false;
         state.pendingEmail      = action.payload.email;
         state.verificationToken = action.payload.verificationToken;
+        state.devCode           = action.payload.devCode ?? null;
       })
       .addCase(register.rejected,  (state, action) => {
         state.isLoading = false;
@@ -232,6 +240,7 @@ const authSlice = createSlice({
       .addCase(verifyCode.fulfilled, (state, action) => {
         state.isLoading         = false;
         state.verificationToken = null;
+        state.devCode           = null;
         if (action.payload.loginData) {
           state.pendingAuth = action.payload.loginData;
         }
@@ -267,6 +276,7 @@ const authSlice = createSlice({
         state.pendingEmail      = null;
         state.pendingAuth       = null;
         state.verificationToken = null;
+        state.devCode           = null;
       });
   },
 });

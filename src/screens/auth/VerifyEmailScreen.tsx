@@ -18,28 +18,26 @@ export default function VerifyEmailScreen({ navigation, route }: VerifyEmailScre
   const { email } = route.params;
   const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
-  const { isLoading, error, verificationToken } = useAppSelector((s) => s.auth);
+  const { isLoading, error, verificationToken, devCode } = useAppSelector((s) => s.auth);
 
   const [digits, setDigits] = useState<string[]>(Array(CODE_LENGTH).fill(''));
   const [countdown, setCountdown] = useState(RESEND_SECONDS);
   const [resending, setResending] = useState(false);
   const refs = useRef<(TextInput | null)[]>([]);
 
-  // Dev mode: auto-fill and submit without user input
+  // Dev mode: auto-fill with the real OTP the server returned and auto-submit
   useEffect(() => {
-    if (process.env.EXPO_PUBLIC_MODE !== 'development' || !verificationToken) return;
-    const devDigits = Array.from({ length: CODE_LENGTH }, () =>
-      String(Math.floor(Math.random() * 10)),
-    );
-    setDigits(devDigits);
+    if (process.env.EXPO_PUBLIC_MODE !== 'development' || !devCode || !verificationToken) return;
+    const codeStr = devCode.slice(0, CODE_LENGTH).padEnd(CODE_LENGTH, '0');
+    setDigits(codeStr.split(''));
     const t = setTimeout(() => {
       dispatch(clearError());
-      dispatch(verifyCode({ code: devDigits.join(''), verificationToken })).then((result) => {
+      dispatch(verifyCode({ code: codeStr, verificationToken })).then((result) => {
         if (verifyCode.fulfilled.match(result)) navigation.navigate('YoureIn');
       });
     }, 600);
     return () => clearTimeout(t);
-  }, [verificationToken]);
+  }, [devCode, verificationToken]);
 
   // Countdown timer
   useEffect(() => {
@@ -99,7 +97,7 @@ export default function VerifyEmailScreen({ navigation, route }: VerifyEmailScre
   return (
     <KeyboardAvoidingView
       style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <View style={styles.overlay} pointerEvents="none" />
       <View style={[styles.inner, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 32 }]}>
@@ -128,12 +126,11 @@ export default function VerifyEmailScreen({ navigation, route }: VerifyEmailScre
               ref={(r) => { refs.current[i] = r; }}
               style={[styles.otpBox, digit ? styles.otpBoxFilled : null]}
               value={digit}
-              onChangeText={(t) => handleDigit(t, i)}
-              onKeyPress={({ nativeEvent }) => handleKeyPress(nativeEvent.key, i)}
               onChangeText={(t) => {
                 if (t.length > 1) { handlePaste(t); return; }
                 handleDigit(t, i);
               }}
+              onKeyPress={({ nativeEvent }) => handleKeyPress(nativeEvent.key, i)}
               keyboardType="number-pad"
               maxLength={CODE_LENGTH}
               selectTextOnFocus
