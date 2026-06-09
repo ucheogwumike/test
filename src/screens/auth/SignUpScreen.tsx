@@ -7,7 +7,7 @@ import { Ionicons, AntDesign } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { useAppSelector } from '../../hooks/useAppSelector';
-import { register, clearError, googleSignIn } from '../../store/slices/authSlice';
+import { register, clearError } from '../../store/slices/authSlice';
 import type { SignUpScreenProps } from '../../types/navigation';
 
 export default function SignUpScreen({ navigation }: SignUpScreenProps) {
@@ -15,7 +15,8 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
   const dispatch = useAppDispatch();
   const { isLoading, error } = useAppSelector((s) => s.auth);
 
-  const [name, setName] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -28,7 +29,7 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
     setLocalError('');
     dispatch(clearError());
 
-    if (!name.trim() || !email.trim() || !password || !confirmPassword) {
+    if (!firstName.trim() || !lastName.trim() || !email.trim() || !password || !confirmPassword) {
       setLocalError('Please fill in all fields.');
       return;
     }
@@ -41,20 +42,11 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
       return;
     }
 
-    const result = await dispatch(register({ name: name.trim(), email: email.trim(), password, confirmPassword }));
+    const result = await dispatch(
+      register({ first_name: firstName.trim(), last_name: lastName.trim(), email: email.trim(), password }),
+    );
     if (register.fulfilled.match(result)) {
       navigation.navigate('VerifyEmail', { email: email.trim() });
-    }
-  };
-
-  const handleGoogleSignIn = async () => {
-    // TODO: obtain idToken via expo-auth-session or @react-native-google-signin
-    // const idToken = await getGoogleIdToken();
-    // Then: dispatch(googleSignIn({ idToken }))
-    // For now, uses dummy mode (see USE_DUMMY_AUTH in src/constants/index.ts)
-    const result = await dispatch(googleSignIn({ idToken: 'dummy' }));
-    if (googleSignIn.fulfilled.match(result)) {
-      navigation.navigate('YoureIn');
     }
   };
 
@@ -65,6 +57,7 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
       style={styles.container}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
+      <View style={styles.overlay} pointerEvents="none" />
       <ScrollView
         contentContainerStyle={[styles.inner, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 32 }]}
         keyboardShouldPersistTaps="handled"
@@ -84,14 +77,25 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
           </View>
         ) : null}
 
-        {/* Name */}
-        <Text style={styles.label}>Name</Text>
+        {/* First name */}
+        <Text style={styles.label}>First Name</Text>
         <TextInput
           style={styles.input}
-          placeholder="Enter your name"
+          placeholder="Enter your first name"
           placeholderTextColor="rgba(255,255,255,0.45)"
-          value={name}
-          onChangeText={setName}
+          value={firstName}
+          onChangeText={setFirstName}
+          autoCapitalize="words"
+        />
+
+        {/* Last name */}
+        <Text style={styles.label}>Last Name</Text>
+        <TextInput
+          style={styles.input}
+          placeholder="Enter your last name"
+          placeholderTextColor="rgba(255,255,255,0.45)"
+          value={lastName}
+          onChangeText={setLastName}
           autoCapitalize="words"
         />
 
@@ -176,8 +180,8 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
           <View style={styles.dividerLine} />
         </View>
 
-        {/* Google */}
-        <TouchableOpacity style={styles.googleButton} onPress={handleGoogleSignIn} activeOpacity={0.8}>
+        {/* Google — OAuth not yet wired up */}
+        <TouchableOpacity style={[styles.googleButton, styles.disabled]} disabled activeOpacity={0.8}>
           <AntDesign name="google" size={20} color="#ffffff" style={{ marginRight: 10 }} />
           <Text style={styles.googleText}>Sign Up with Google</Text>
         </TouchableOpacity>
@@ -199,6 +203,10 @@ const INPUT_BORDER = 'rgba(255,255,255,0.2)';
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  overlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(4, 12, 28, 0.88)',
+  },
   inner: { paddingHorizontal: 24 },
 
   backButton: {

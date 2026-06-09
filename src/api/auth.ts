@@ -1,111 +1,55 @@
 import apiClient from './client';
-import { USE_DUMMY_AUTH } from '../constants';
+import type { ApiEnvelope, LoginData, RegisterData, VerifyData } from '../types/api';
 
 export interface LoginPayload {
   email: string;
   password: string;
+  remember_me?: boolean;
 }
 
 export interface RegisterPayload {
-  name: string;
+  first_name: string;
+  last_name: string;
   email: string;
   password: string;
-  confirmPassword: string;
+  role?: 'guest' | 'user' | 'admin';
 }
 
-export interface VerifyEmailPayload {
-  email: string;
-  code: string;
-}
-
-export interface GoogleSignInPayload {
-  idToken: string;
-}
-
-export interface AuthResponse {
-  token: string;
-  refreshToken: string;
-  user: {
-    id: string;
-    name: string;
-    email: string;
-  };
-}
-
-export interface RegisterResponse {
-  message: string;
-  email: string;
-}
-
-// ─── Dummy helpers ────────────────────────────────────────────────────────────
-const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-const DUMMY_AUTH: AuthResponse = {
-  token: 'dummy-token-abc123',
-  refreshToken: 'dummy-refresh-xyz789',
-  user: { id: 'user-1', name: 'Test User', email: 'test@example.com' },
+export const oauthApi = {
+  getGoogleAuthUrl: (redirectUri: string) =>
+    apiClient.get<ApiEnvelope<{ auth_url: string; state: string }>>(
+      '/api/auth/v1/connect/google',
+      { params: { redirect_uri: redirectUri } },
+    ),
 };
 
-// ─── Auth API ─────────────────────────────────────────────────────────────────
 export const authApi = {
-  login: async (payload: LoginPayload): Promise<{ data: AuthResponse }> => {
-    if (USE_DUMMY_AUTH) {
-      await delay(900);
-      return { data: { ...DUMMY_AUTH, user: { ...DUMMY_AUTH.user, email: payload.email } } };
-    }
-    return apiClient.post<AuthResponse>('/auth/login', payload);
-  },
+  login: (payload: LoginPayload) =>
+    apiClient.post<ApiEnvelope<LoginData>>('/api/auth/v1/login', payload),
 
-  register: async (payload: RegisterPayload): Promise<{ data: RegisterResponse }> => {
-    if (USE_DUMMY_AUTH) {
-      await delay(900);
-      return { data: { message: 'Verification code sent', email: payload.email } };
-    }
-    return apiClient.post<RegisterResponse>('/auth/register', payload);
-  },
+  register: (payload: RegisterPayload) =>
+    apiClient.post<ApiEnvelope<RegisterData>>('/api/auth/v1/register', {
+      role: 'user',
+      ...payload,
+    }),
 
-  verifyEmail: async (payload: VerifyEmailPayload): Promise<{ data: AuthResponse }> => {
-    if (USE_DUMMY_AUTH) {
-      await delay(800);
-      if (payload.code !== '123456') {
-        throw { response: { data: { message: 'Invalid code. Use 123456 to test.' } } };
-      }
-      return { data: { ...DUMMY_AUTH, user: { ...DUMMY_AUTH.user, email: payload.email } } };
-    }
-    return apiClient.post<AuthResponse>('/auth/verify-email', payload);
-  },
+  verifyCode: (code: string, verificationToken: string) =>
+    apiClient.post<ApiEnvelope<VerifyData>>(
+      '/api/auth/v1/verify/user/authentication/code',
+      { code },
+      { headers: { Authorization: `Bearer ${verificationToken}` } },
+    ),
 
-  resendCode: async (email: string): Promise<{ data: { message: string } }> => {
-    if (USE_DUMMY_AUTH) {
-      await delay(600);
-      return { data: { message: 'Code resent' } };
-    }
-    return apiClient.post('/auth/resend-code', { email });
-  },
+  logout: (token: string) =>
+    apiClient.post<ApiEnvelope>(
+      '/api/auth/v1/logout',
+      {},
+      { headers: { Authorization: `Bearer ${token}` } },
+    ),
 
-  // ── OAuth ───────────────────────────────────────────────────────────────────
-  // Wire up expo-auth-session (or @react-native-google-signin/google-signin)
-  // to get the idToken, then pass it here.
-  googleSignIn: async (payload: GoogleSignInPayload): Promise<{ data: AuthResponse }> => {
-    if (USE_DUMMY_AUTH) {
-      await delay(900);
-      return { data: { ...DUMMY_AUTH, user: { ...DUMMY_AUTH.user, name: 'Google User', email: 'google@example.com' } } };
-    }
-    return apiClient.post<AuthResponse>('/auth/google', payload);
-  },
+  resendCode: (email: string) =>
+    apiClient.post<ApiEnvelope>('/api/auth/v1/resend/verification/code', { email }),
 
-  forgotPassword: async (email: string): Promise<{ data: { message: string } }> => {
-    if (USE_DUMMY_AUTH) {
-      await delay(800);
-      return { data: { message: 'Reset link sent' } };
-    }
-    return apiClient.post('/auth/forgot-password', { email });
-  },
-
-  logout: () => apiClient.post('/auth/logout'),
-
-  refreshToken: (refreshToken: string) =>
-    apiClient.post<{ token: string }>('/auth/refresh', { refreshToken }),
-
-  getMe: () => apiClient.get<AuthResponse['user']>('/auth/me'),
+  forgotPassword: (email: string) =>
+    apiClient.post<ApiEnvelope>('/api/auth/v1/forgot-password', { email }),
 };

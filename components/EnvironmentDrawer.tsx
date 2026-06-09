@@ -8,6 +8,7 @@ import {
   Animated,
   Modal,
   Dimensions,
+  ScrollView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../src/hooks/useAppDispatch';
@@ -19,28 +20,28 @@ const DRAWER_HEIGHT = 280;
 
 const THEMES: { id: BackgroundTheme; label: string; preview: any }[] = [
   {
-    id: 'step3',
-    label: 'Ocean View',
-    preview: require('../assets/step3.jpeg'),
+    id: 'ocean',
+    label: 'Ocean',
+    preview: require('../assets/ocean.jpeg'),
   },
   {
-    id: 'videoframe',
-    label: 'Forest View',
+    id: 'forest',
+    label: 'Forest',
     preview: require('../assets/forest.png'),
   },
   {
-    id: 'videoframe',
-    label: 'Mountain View',
+    id: 'mountain',
+    label: 'Mountain',
     preview: require('../assets/mountain.png'),
   },
   {
-    id: 'videoframe',
-    label: 'Waterfall View',
+    id: 'waterfall',
+    label: 'Waterfall',
     preview: require('../assets/waterfall.png'),
   },
   {
-    id: 'videoframe',
-    label: 'desert View',
+    id: 'desert',
+    label: 'Desert',
     preview: require('../assets/desert.png'),
   },
 ];
@@ -104,7 +105,7 @@ export default function EnvironmentDrawer({ visible, onClose }: Props) {
           </TouchableOpacity>
         </View>
 
-        <View style={styles.grid}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.grid} contentContainerStyle={styles.gridContent}>
           {THEMES.map(({ id, label, preview }) => {
             const selected = backgroundTheme === id;
             return (
@@ -126,7 +127,7 @@ export default function EnvironmentDrawer({ visible, onClose }: Props) {
               </TouchableOpacity>
             );
           })}
-        </View>
+        </ScrollView>
       </Animated.View>
     </Modal>
   );
@@ -181,7 +182,11 @@ const styles = StyleSheet.create({
   },
   grid: {
     flexDirection: 'row',
+  },
+  gridContent: {
+    flexDirection: 'row',
     gap: 16,
+    paddingHorizontal: 2,
   },
   themeItem: {
     alignItems: 'center',

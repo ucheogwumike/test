@@ -1,17 +1,152 @@
-import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import BreathingExercise from '../resources/BreathingExercise';
+import GroundingExercise from '../resources/GroundingExercise';
+import CopingExercise    from '../resources/CopingExercise';
+import SleepSupport      from '../resources/SleepSupport';
+
+type ResourceView = 'list' | 'breathing' | 'grounding' | 'coping' | 'sleep';
+
+const RESOURCES: {
+  id: Exclude<ResourceView, 'list'>;
+  icon: keyof typeof Ionicons.glyphMap;
+  title: string;
+  description: string;
+}[] = [
+  {
+    id: 'breathing',
+    icon: 'flower-outline',
+    title: 'Breathing Exercises',
+    description: 'Slow your breath, calm your mind.',
+  },
+  {
+    id: 'grounding',
+    icon: 'leaf-outline',
+    title: 'Grounding Exercises',
+    description: 'Come back to the present moment.',
+  },
+  {
+    id: 'coping',
+    icon: 'body-outline',
+    title: 'Coping Exercises',
+    description: 'Release tension with gentle movement.',
+  },
+  {
+    id: 'sleep',
+    icon: 'moon-outline',
+    title: 'Sleep Support',
+    description: 'Soothing sounds for rest and sleep.',
+  },
+];
 
 export default function ResourcesTab() {
+  const [view, setView] = useState<ResourceView>('list');
+
+  const goBack = () => setView('list');
+
+  switch (view) {
+    case 'breathing': return <BreathingExercise onBack={goBack} />;
+    case 'grounding': return <GroundingExercise onBack={goBack} />;
+    case 'coping':    return <CopingExercise    onBack={goBack} />;
+    case 'sleep':     return <SleepSupport      onBack={goBack} />;
+  }
+
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>Resources</Text>
-      <Text style={styles.sub}>Helpful resources will appear here.</Text>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+      >
+        <Text style={styles.title}>Resources</Text>
+        <Text style={styles.subtitle}>
+          Choose an exercise or sound to support your wellbeing.
+        </Text>
+
+        <View style={styles.cards}>
+          {RESOURCES.map(({ id, icon, title, description }) => (
+            <TouchableOpacity
+              key={id}
+              style={styles.card}
+              onPress={() => setView(id)}
+              activeOpacity={0.75}
+            >
+              <View style={styles.cardIcon}>
+                <Ionicons name={icon} size={22} color="rgba(255,255,255,0.9)" />
+              </View>
+              <View style={styles.cardText}>
+                <Text style={styles.cardTitle}>{title}</Text>
+                <Text style={styles.cardDesc}>{description}</Text>
+              </View>
+              <Ionicons
+                name="chevron-forward"
+                size={18}
+                color="rgba(255,255,255,0.28)"
+              />
+            </TouchableOpacity>
+          ))}
+        </View>
+      </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 },
-  title: { fontSize: 24, fontWeight: '700', color: '#ffffff', marginBottom: 10 },
-  sub: { fontSize: 15, color: 'rgba(255,255,255,0.6)', textAlign: 'center' },
+  container: {
+    flex: 1,
+  },
+  scrollContent: {
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 32,
+  },
+  title: {
+    fontSize: 28,
+    fontWeight: '700',
+    color: '#fff',
+    marginBottom: 6,
+  },
+  subtitle: {
+    fontSize: 14,
+    color: 'rgba(255,255,255,0.48)',
+    lineHeight: 21,
+    marginBottom: 28,
+  },
+  cards: {
+    gap: 12,
+  },
+  card: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    backgroundColor: 'rgba(255,255,255,0.07)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 18,
+    paddingHorizontal: 16,
+    paddingVertical: 16,
+  },
+  cardIcon: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardText: {
+    flex: 1,
+    gap: 3,
+  },
+  cardTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#fff',
+  },
+  cardDesc: {
+    fontSize: 13,
+    color: 'rgba(255,255,255,0.48)',
+  },
 });

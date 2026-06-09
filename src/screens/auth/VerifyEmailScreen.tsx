@@ -7,7 +7,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { useAppSelector } from '../../hooks/useAppSelector';
-import { verifyEmail, clearError } from '../../store/slices/authSlice';
+import { verifyCode, clearError } from '../../store/slices/authSlice';
 import { authApi } from '../../api/auth';
 import type { VerifyEmailScreenProps } from '../../types/navigation';
 
@@ -18,12 +18,28 @@ export default function VerifyEmailScreen({ navigation, route }: VerifyEmailScre
   const { email } = route.params;
   const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
-  const { isLoading, error } = useAppSelector((s) => s.auth);
+  const { isLoading, error, verificationToken } = useAppSelector((s) => s.auth);
 
   const [digits, setDigits] = useState<string[]>(Array(CODE_LENGTH).fill(''));
   const [countdown, setCountdown] = useState(RESEND_SECONDS);
   const [resending, setResending] = useState(false);
   const refs = useRef<(TextInput | null)[]>([]);
+
+  // Dev mode: auto-fill and submit without user input
+  useEffect(() => {
+    if (process.env.EXPO_PUBLIC_MODE !== 'development' || !verificationToken) return;
+    const devDigits = Array.from({ length: CODE_LENGTH }, () =>
+      String(Math.floor(Math.random() * 10)),
+    );
+    setDigits(devDigits);
+    const t = setTimeout(() => {
+      dispatch(clearError());
+      dispatch(verifyCode({ code: devDigits.join(''), verificationToken })).then((result) => {
+        if (verifyCode.fulfilled.match(result)) navigation.navigate('YoureIn');
+      });
+    }, 600);
+    return () => clearTimeout(t);
+  }, [verificationToken]);
 
   // Countdown timer
   useEffect(() => {
@@ -59,8 +75,9 @@ export default function VerifyEmailScreen({ navigation, route }: VerifyEmailScre
   const handleVerify = async () => {
     dispatch(clearError());
     const code = digits.join('');
-    const result = await dispatch(verifyEmail({ email, code }));
-    if (verifyEmail.fulfilled.match(result)) {
+    if (!verificationToken) return;
+    const result = await dispatch(verifyCode({ code, verificationToken }));
+    if (verifyCode.fulfilled.match(result)) {
       navigation.navigate('YoureIn');
     }
   };
@@ -84,6 +101,7 @@ export default function VerifyEmailScreen({ navigation, route }: VerifyEmailScre
       style={styles.container}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
+      <View style={styles.overlay} pointerEvents="none" />
       <View style={[styles.inner, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 32 }]}>
         {/* Back */}
         <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()}>
@@ -173,6 +191,10 @@ const INPUT_BORDER = 'rgba(255,255,255,0.22)';
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  overlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(4, 12, 28, 0.88)',
+  },
   inner: { flex: 1, paddingHorizontal: 24 },
 
   backButton: {

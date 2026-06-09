@@ -1,14 +1,17 @@
 import React, { useState } from 'react';
 import {
   View, Text, Image, TextInput, TouchableOpacity, StyleSheet,
-  KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator,
+  KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator, Linking,
 } from 'react-native';
 import { Ionicons, AntDesign } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { useAppSelector } from '../../hooks/useAppSelector';
-import { login, clearError, googleSignIn } from '../../store/slices/authSlice';
+import { login, clearError } from '../../store/slices/authSlice';
+import { oauthApi } from '../../api/auth';
 import type { SignInScreenProps } from '../../types/navigation';
+
+const GOOGLE_REDIRECT_URI = 'reviel://oauth/callback';
 
 export default function SignInScreen({ navigation }: SignInScreenProps) {
   const insets = useSafeAreaInsets();
@@ -18,19 +21,24 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
 
-  const handleSignIn = async () => {
-    dispatch(clearError());
-    dispatch(login({ email: email.trim(), password }));
-    // Token is set in Redux → AppNavigator renders automatically
+  const handleGoogleSignIn = async () => {
+    setGoogleLoading(true);
+    try {
+      const { data } = await oauthApi.getGoogleAuthUrl(GOOGLE_REDIRECT_URI);
+      await Linking.openURL(data.data!.auth_url);
+    } catch {
+      // URL open failed — user can retry
+    } finally {
+      setGoogleLoading(false);
+    }
   };
 
-  const handleGoogle = async () => {
-    // TODO: obtain idToken via expo-auth-session then pass it here
-    const result = await dispatch(googleSignIn({ idToken: 'dummy' }));
-    if (googleSignIn.fulfilled.match(result)) {
-      navigation.navigate('YoureIn');
-    }
+  const handleSignIn = () => {
+    dispatch(clearError());
+    // Token is set directly in Redux on success → RootNavigator switches to AppNavigator
+    dispatch(login({ email: email.trim(), password }));
   };
 
   return (
@@ -38,6 +46,7 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
       style={styles.container}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
+      <View style={styles.overlay} pointerEvents="none" />
       <ScrollView
         contentContainerStyle={[styles.inner, { paddingTop: insets.top + 20, paddingBottom: insets.bottom + 32 }]}
         keyboardShouldPersistTaps="handled"
@@ -73,7 +82,7 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
         <View style={styles.inputRow}>
           <TextInput
             style={styles.inputFlex}
-            placeholder="Create a password"
+            placeholder="Enter your password"
             placeholderTextColor="rgba(255,255,255,0.45)"
             value={password}
             onChangeText={setPassword}
@@ -114,10 +123,20 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
           <View style={styles.dividerLine} />
         </View>
 
-        {/* Google */}
-        <TouchableOpacity style={styles.googleButton} onPress={handleGoogle} activeOpacity={0.8}>
-          <AntDesign name="google" size={20} color="#ffffff" style={{ marginRight: 10 }} />
-          <Text style={styles.googleText}>Continue with Google</Text>
+        <TouchableOpacity
+          style={[styles.googleButton, googleLoading && styles.disabled]}
+          onPress={handleGoogleSignIn}
+          disabled={googleLoading}
+          activeOpacity={0.8}
+        >
+          {googleLoading ? (
+            <ActivityIndicator color="#ffffff" />
+          ) : (
+            <>
+              <AntDesign name="google" size={20} color="#ffffff" style={{ marginRight: 10 }} />
+              <Text style={styles.googleText}>Continue with Google</Text>
+            </>
+          )}
         </TouchableOpacity>
 
         {/* Create account link */}
@@ -137,6 +156,10 @@ const INPUT_BORDER = 'rgba(255,255,255,0.2)';
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  overlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(4, 12, 28, 0.88)',
+  },
   inner: { paddingHorizontal: 24 },
 
   logo: {

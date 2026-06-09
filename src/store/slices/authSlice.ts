@@ -1,18 +1,18 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
-import { authApi, LoginPayload, RegisterPayload, VerifyEmailPayload, GoogleSignInPayload, AuthResponse } from '../../api/auth';
+import { authApi, LoginPayload, RegisterPayload } from '../../api/auth';
+import { accountApi, UpdateProfilePayload } from '../../api/account';
+import type { User, LoginData } from '../../types/api';
+import { secureStore } from '../../utils/secureStore';
 import apiClient from '../../api/client';
-
-interface User {
-  id: string;
-  name: string;
-  email: string;
-}
 
 interface AuthState {
   user: User | null;
   token: string | null;
-  pendingEmail: string | null;     // email awaiting verification
-  pendingAuth: AuthResponse | null; // verified auth, held until user taps Continue on YoureIn
+  sessionId: string | null;
+  verificationToken: string | null;
+  pendingEmail: string | null;
+  pendingAuth: LoginData | null;
+  isHydrating: boolean;
   isLoading: boolean;
   error: string | null;
 }
@@ -20,75 +20,156 @@ interface AuthState {
 const initialState: AuthState = {
   user: null,
   token: null,
+  sessionId: null,
+  verificationToken: null,
   pendingEmail: null,
   pendingAuth: null,
+  isHydrating: true,
   isLoading: false,
   error: null,
 };
 
-// ─── Thunks ───────────────────────────────────────────────────────────────────
-
-export const login = createAsyncThunk<AuthResponse, LoginPayload>(
-  'auth/login',
-  async (payload: LoginPayload, { rejectWithValue }) => {
-    try {
-      const { data } = await authApi.login(payload);
-      return data;
-    } catch (error: any) {
-      return rejectWithValue(error.response?.data?.message ?? 'Login failed');
-    }
-  },
-);
-
-export const register = createAsyncThunk<{ message: string; email: string }, RegisterPayload>(
-  'auth/register',
-  async (payload: RegisterPayload, { rejectWithValue }) => {
-    try {
-      const { data } = await authApi.register(payload);
-      return data; // { email, message }
-    } catch (error: any) {
-      return rejectWithValue(error.response?.data?.message ?? 'Registration failed');
-    }
-  },
-);
-
-export const verifyEmail = createAsyncThunk<AuthResponse, VerifyEmailPayload>(
-  'auth/verifyEmail',
-  async (payload: VerifyEmailPayload, { rejectWithValue }) => {
-    try {
-      const { data } = await authApi.verifyEmail(payload);
-      return data; // full AuthResponse
-    } catch (error: any) {
-      return rejectWithValue(error.response?.data?.message ?? 'Invalid verification code');
-    }
-  },
-);
-
-export const googleSignIn = createAsyncThunk<AuthResponse, GoogleSignInPayload>(
-  'auth/googleSignIn',
-  async (payload: GoogleSignInPayload, { rejectWithValue }) => {
-    try {
-      const { data } = await authApi.googleSignIn(payload);
-      return data;
-    } catch (error: any) {
-      return rejectWithValue(error.response?.data?.message ?? 'Google sign-in failed');
-    }
-  },
-);
-
-export const logout = createAsyncThunk('auth/logout', async () => {
-  try { await authApi.logout(); } catch {}
-});
-
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-const setAuthHeader = (token: string) => {
+export const setAuthHeader = (token: string) => {
   apiClient.defaults.headers.common['Authorization'] = `Bearer ${token}`;
 };
 
 const clearAuthHeader = () => {
   delete apiClient.defaults.headers.common['Authorization'];
 };
+
+// ─── Thunks ───────────────────────────────────────────────────────────────────
+
+export const hydrateAuth = createAsyncThunk(
+  'auth/hydrateAuth',
+  async (): Promise<{ token: string; user: User } | null> => {
+    const [token, user] = await Promise.all([
+      secureStore.getToken(),
+      secureStore.getUser(),
+    ]);
+    if (token && user) {
+      setAuthHeader(token);
+      return { token, user };
+    }
+    return null;
+  },
+);
+
+export const login = createAsyncThunk<LoginData, LoginPayload>(
+  'auth/login',
+  async (payload, { rejectWithValue }) => {
+    try {
+      const { data } = await authApi.login(payload);
+      const result = data.data!;
+      setAuthHeader(result.token);
+      await Promise.all([
+        secureStore.saveToken(result.token),
+        secureStore.saveUser(result.user),
+        secureStore.saveSession(result.session_id),
+      ]);
+      return result;
+    } catch (error: any) {
+      return rejectWithValue(
+        error.response?.data?.message ?? 'Login failed',
+      );
+    }
+  },
+);
+
+export const register = createAsyncThunk<
+  { email: string; verificationToken: string },
+  RegisterPayload
+>(
+  'auth/register',
+  async (payload, { rejectWithValue }) => {
+    try {
+      const { data } = await authApi.register(payload);
+      return {
+        email: payload.email,
+        verificationToken: data.data!.verification.dev_email_token,
+      };
+    } catch (error: any) {
+      return rejectWithValue(
+        error.response?.data?.message ?? 'Registration failed',
+      );
+    }
+  },
+);
+
+// verificationToken is passed explicitly to avoid circular store import
+export const verifyCode = createAsyncThunk<
+  { user: User; loginData?: LoginData },
+  { code: string; verificationToken: string }
+>(
+  'auth/verifyCode',
+  async ({ code, verificationToken }, { rejectWithValue }) => {
+    try {
+      const { data } = await authApi.verifyCode(code, verificationToken);
+      const { user, token } = data.data!;
+      if (token) {
+        const loginData: LoginData = { token, session_id: '', expires_in: 0, user };
+        setAuthHeader(token);
+        await Promise.all([
+          secureStore.saveToken(token),
+          secureStore.saveUser(user),
+        ]);
+        return { user, loginData };
+      }
+      return { user };
+    } catch (error: any) {
+      return rejectWithValue(
+        error.response?.data?.message ?? 'Invalid verification code',
+      );
+    }
+  },
+);
+
+export const updateProfile = createAsyncThunk<User, UpdateProfilePayload>(
+  'auth/updateProfile',
+  async (payload, { rejectWithValue }) => {
+    try {
+      const { data } = await accountApi.updateProfile(payload);
+      const user = data.data!.user;
+      await secureStore.saveUser(user);
+      return user;
+    } catch (e: any) {
+      return rejectWithValue(e.response?.data?.message ?? 'Failed to update profile');
+    }
+  },
+);
+
+export const loginWithGoogle = createAsyncThunk<LoginData, { token: string; sessionId?: string }>(
+  'auth/loginWithGoogle',
+  async ({ token, sessionId }, { rejectWithValue }) => {
+    try {
+      setAuthHeader(token);
+      const { data } = await accountApi.getProfile();
+      const user = data.data!.user;
+      await Promise.all([
+        secureStore.saveToken(token),
+        secureStore.saveUser(user),
+        ...(sessionId ? [secureStore.saveSession(sessionId)] : []),
+      ]);
+      return { token, session_id: sessionId ?? '', expires_in: 0, user };
+    } catch (error: any) {
+      clearAuthHeader();
+      return rejectWithValue(error.response?.data?.message ?? 'Google sign-in failed');
+    }
+  },
+);
+
+export const logout = createAsyncThunk(
+  'auth/logout',
+  async (_, { getState }) => {
+    const token = (getState() as { auth: AuthState }).auth.token;
+    try {
+      if (token) await authApi.logout(token);
+    } catch {}
+    clearAuthHeader();
+    await secureStore.clearAuth();
+  },
+);
 
 // ─── Slice ────────────────────────────────────────────────────────────────────
 
@@ -98,69 +179,97 @@ const authSlice = createSlice({
   reducers: {
     clearError: (state) => { state.error = null; },
 
-    // Call this from YoureIn screen when user taps Continue
+    // Called from YoureIn screen to move pendingAuth → active session
     confirmAuth: (state) => {
       if (state.pendingAuth) {
-        state.token = state.pendingAuth.token;
-        state.user  = state.pendingAuth.user;
-        setAuthHeader(state.pendingAuth.token);
+        state.token     = state.pendingAuth.token;
+        state.sessionId = state.pendingAuth.session_id;
+        state.user      = state.pendingAuth.user;
         state.pendingAuth  = null;
         state.pendingEmail = null;
       }
     },
-
-    hydrateToken: (state, action: PayloadAction<{ token: string; user: User }>) => {
-      state.token = action.payload.token;
-      state.user  = action.payload.user;
-      setAuthHeader(action.payload.token);
-    },
   },
   extraReducers: (builder) => {
     builder
-      // ── Login ──────────────────────────────────────────────────────────────
-      .addCase(login.pending,    (state) => { state.isLoading = true;  state.error = null; })
-      .addCase(login.fulfilled,  (state, action) => {
-        state.isLoading = false;
-        state.token = action.payload.token;
-        state.user  = action.payload.user;
-        setAuthHeader(action.payload.token);
+      // ── Hydrate ─────────────────────────────────────────────────────────────
+      .addCase(hydrateAuth.fulfilled, (state, action) => {
+        state.isHydrating = false;
+        if (action.payload) {
+          state.token = action.payload.token;
+          state.user  = action.payload.user;
+        }
       })
-      .addCase(login.rejected,   (state, action) => { state.isLoading = false; state.error = action.payload as string; })
+      .addCase(hydrateAuth.rejected, (state) => { state.isHydrating = false; })
 
-      // ── Register ───────────────────────────────────────────────────────────
+      // ── Login ───────────────────────────────────────────────────────────────
+      .addCase(login.pending,   (state) => { state.isLoading = true;  state.error = null; })
+      .addCase(login.fulfilled, (state, action) => {
+        state.isLoading = false;
+        state.token     = action.payload.token;
+        state.sessionId = action.payload.session_id;
+        state.user      = action.payload.user;
+      })
+      .addCase(login.rejected,  (state, action) => {
+        state.isLoading = false;
+        state.error = action.payload as string;
+      })
+
+      // ── Register ────────────────────────────────────────────────────────────
       .addCase(register.pending,   (state) => { state.isLoading = true;  state.error = null; })
       .addCase(register.fulfilled, (state, action) => {
-        state.isLoading    = false;
-        state.pendingEmail = action.payload.email;
+        state.isLoading         = false;
+        state.pendingEmail      = action.payload.email;
+        state.verificationToken = action.payload.verificationToken;
       })
-      .addCase(register.rejected,  (state, action) => { state.isLoading = false; state.error = action.payload as string; })
-
-      // ── Verify email ───────────────────────────────────────────────────────
-      .addCase(verifyEmail.pending,   (state) => { state.isLoading = true;  state.error = null; })
-      .addCase(verifyEmail.fulfilled, (state, action) => {
-        state.isLoading  = false;
-        state.pendingAuth = action.payload; // held until YoureIn Continue
+      .addCase(register.rejected,  (state, action) => {
+        state.isLoading = false;
+        state.error = action.payload as string;
       })
-      .addCase(verifyEmail.rejected,  (state, action) => { state.isLoading = false; state.error = action.payload as string; })
 
-      // ── Google sign-in ─────────────────────────────────────────────────────
-      .addCase(googleSignIn.pending,   (state) => { state.isLoading = true;  state.error = null; })
-      .addCase(googleSignIn.fulfilled, (state, action) => {
-        state.isLoading   = false;
-        state.pendingAuth = action.payload;
+      // ── Verify code ─────────────────────────────────────────────────────────
+      .addCase(verifyCode.pending,   (state) => { state.isLoading = true;  state.error = null; })
+      .addCase(verifyCode.fulfilled, (state, action) => {
+        state.isLoading         = false;
+        state.verificationToken = null;
+        if (action.payload.loginData) {
+          state.pendingAuth = action.payload.loginData;
+        }
       })
-      .addCase(googleSignIn.rejected,  (state, action) => { state.isLoading = false; state.error = action.payload as string; })
+      .addCase(verifyCode.rejected,  (state, action) => {
+        state.isLoading = false;
+        state.error = action.payload as string;
+      })
 
-      // ── Logout ─────────────────────────────────────────────────────────────
+      // ── Google OAuth ────────────────────────────────────────────────────────
+      .addCase(loginWithGoogle.pending,   (state) => { state.isLoading = true;  state.error = null; })
+      .addCase(loginWithGoogle.fulfilled, (state, action) => {
+        state.isLoading = false;
+        state.token     = action.payload.token;
+        state.sessionId = action.payload.session_id;
+        state.user      = action.payload.user;
+      })
+      .addCase(loginWithGoogle.rejected,  (state, action) => {
+        state.isLoading = false;
+        state.error = action.payload as string;
+      })
+
+      // ── Update Profile ──────────────────────────────────────────────────────
+      .addCase(updateProfile.pending,   (state) => { state.isLoading = true;  state.error = null; })
+      .addCase(updateProfile.fulfilled, (state, action) => { state.isLoading = false; state.user = action.payload; })
+      .addCase(updateProfile.rejected,  (state, action) => { state.isLoading = false; state.error = action.payload as string; })
+
+      // ── Logout ──────────────────────────────────────────────────────────────
       .addCase(logout.fulfilled, (state) => {
-        state.user         = null;
-        state.token        = null;
-        state.pendingEmail = null;
-        state.pendingAuth  = null;
-        clearAuthHeader();
+        state.user              = null;
+        state.token             = null;
+        state.sessionId         = null;
+        state.pendingEmail      = null;
+        state.pendingAuth       = null;
+        state.verificationToken = null;
       });
   },
 });
 
-export const { clearError, confirmAuth, hydrateToken } = authSlice.actions;
+export const { clearError, confirmAuth } = authSlice.actions;
 export default authSlice.reducer;

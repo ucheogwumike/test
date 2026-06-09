@@ -1,8 +1,9 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-export type BackgroundTheme = 'step3' | 'videoframe';
+export type BackgroundTheme = 'ocean' | 'forest' | 'waterfall' | 'mountain' | 'desert';
 
+const BACKGROUND_THEMES: BackgroundTheme[] = ['ocean', 'forest', 'waterfall', 'mountain', 'desert'];
 const BACKGROUND_KEY = '@reviel/backgroundTheme';
 
 interface AppState {
@@ -14,15 +15,15 @@ interface AppState {
 const initialState: AppState = {
   isOnboarded: false,
   theme: 'dark',
-  backgroundTheme: 'step3',
+  backgroundTheme: 'ocean',
 };
 
 export const hydrateBackgroundTheme = createAsyncThunk(
   'app/hydrateBackgroundTheme',
   async (): Promise<BackgroundTheme> => {
     const saved = await AsyncStorage.getItem(BACKGROUND_KEY);
-    if (saved === 'step3' || saved === 'videoframe') return saved;
-    return 'step3';
+    if (saved && BACKGROUND_THEMES.includes(saved as BackgroundTheme)) return saved as BackgroundTheme;
+    return 'ocean';
   }
 );
 

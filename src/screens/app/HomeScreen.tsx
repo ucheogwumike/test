@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
-  View, Text, TextInput, TouchableOpacity, Image,
-  StyleSheet, Platform,
+  View, Text, TouchableOpacity, Image,
+  StyleSheet, Animated, KeyboardAvoidingView, Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -11,6 +11,9 @@ import PatternsTab  from './tabs/PatternsTab';
 import HistoryTab   from './tabs/HistoryTab';
 import ResourcesTab from './tabs/ResourcesTab';
 import EnvironmentDrawer from '../../../components/EnvironmentDrawer';
+import SettingsNavigator from './settings/SettingsNavigator';
+import { useAppSelector } from '../../hooks/useAppSelector';
+import BroadcastingOrb from '../../components/BroadcastingOrb';
 
 type Tab = 'Presence' | 'Patterns' | 'History' | 'Resources';
 
@@ -23,9 +26,21 @@ const TABS: { name: Tab; icon: keyof typeof Ionicons.glyphMap; iconActive: keyof
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
+  const messages = useAppSelector((s) => s.intelligence.messages);
+  const hasMessages = messages.length > 0;
   const [activeTab, setActiveTab] = useState<Tab>('Presence');
-  const [message, setMessage] = useState('');
-  const [themeDrawerOpen, setThemeDrawerOpen] = useState(false);
+  const [themeDrawerOpen,    setThemeDrawerOpen]    = useState(false);
+  const [settingsOpen,       setSettingsOpen]       = useState(false);
+
+  const orbOpacity = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.timing(orbOpacity, {
+      toValue: hasMessages ? 1 : 0,
+      duration: 500,
+      useNativeDriver: true,
+    }).start();
+  }, [hasMessages]);
 
   const renderTab = () => {
     switch (activeTab) {
@@ -39,59 +54,53 @@ export default function HomeScreen() {
   const HEADER_ACTIONS = [
     { icon: 'sunny-outline'         as keyof typeof Ionicons.glyphMap, label: 'Theme',         onPress: () => setThemeDrawerOpen(true) },
     { icon: 'notifications-outline' as keyof typeof Ionicons.glyphMap, label: 'Notification',  onPress: undefined },
-    { icon: 'settings-outline'      as keyof typeof Ionicons.glyphMap, label: 'Settings',      onPress: undefined },
+    { icon: 'settings-outline'      as keyof typeof Ionicons.glyphMap, label: 'Settings',      onPress: () => setSettingsOpen(true) },
   ];
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
 
-      {/* ── Header ─────────────────────────────────────────────────────── */}
-      <View style={styles.header}>
-        <Image
-          source={require('../../../assets/Reviel.png')}
-          style={styles.logo}
-          resizeMode="contain"
-        />
-        <View style={styles.headerActions}>
-          {HEADER_ACTIONS.map(({ icon, label, onPress }) => (
-            <TouchableOpacity key={label} style={styles.headerBtn} activeOpacity={0.7} onPress={onPress}>
-              <View style={styles.headerIconWrap}>
-                <Ionicons name={icon} size={20} color="rgba(255,255,255,0.9)" />
-              </View>
-              <Text style={styles.headerBtnLabel}>{label}</Text>
-            </TouchableOpacity>
-          ))}
+      {/* ── Header + content wrapped so the Resources overlay covers both ── */}
+      <View style={styles.mainArea}>
+        {activeTab === 'Resources' && (
+          <View style={styles.resourcesOverlay} pointerEvents="none" />
+        )}
+
+        {/* ── Header ───────────────────────────────────────────────────── */}
+        <View style={styles.header}>
+          <View style={styles.headerLeft}>
+            <Image
+              source={require('../../../assets/Reviel.png')}
+              style={styles.logo}
+              resizeMode="contain"
+            />
+            <Animated.View style={{ opacity: orbOpacity }} pointerEvents="none">
+              <BroadcastingOrb orbSize={9} maxScale={3.8} duration={2400} />
+            </Animated.View>
+          </View>
+          <View style={styles.headerActions}>
+            {HEADER_ACTIONS.map(({ icon, label, onPress }) => (
+              <TouchableOpacity key={label} style={styles.headerBtn} activeOpacity={0.7} onPress={onPress}>
+                <View style={styles.headerIconWrap}>
+                  <Ionicons name={icon} size={20} color="rgba(255,255,255,0.9)" />
+                </View>
+                <Text style={styles.headerBtnLabel}>{label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
         </View>
-      </View>
 
-      {/* ── Tab content ────────────────────────────────────────────────── */}
-      <View style={styles.content}>
-        {renderTab()}
-      </View>
-
-      {/* ── Input bar ──────────────────────────────────────────────────── */}
-      <View style={styles.inputBar}>
-        <TextInput
-          style={styles.input}
-          placeholder="Take your time..."
-          placeholderTextColor="rgba(255,255,255,0.5)"
-          value={message}
-          onChangeText={setMessage}
-          multiline
-        />
-        <TouchableOpacity
-          style={[styles.sendBtn, message.length > 0 && styles.sendBtnActive]}
-          activeOpacity={0.8}
+        {/* ── Tab content ──────────────────────────────────────────────── */}
+        <KeyboardAvoidingView
+          style={styles.content}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
-          <Ionicons name="arrow-up" size={18} color="#ffffff" />
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.micBtn} activeOpacity={0.8}>
-          <Ionicons name="mic-outline" size={20} color="rgba(255,255,255,0.85)" />
-        </TouchableOpacity>
+          {renderTab()}
+        </KeyboardAvoidingView>
       </View>
 
       {/* ── Tab bar ────────────────────────────────────────────────────── */}
-      <View style={[styles.tabBar, { paddingBottom: insets.bottom + 8 }]}>
+      <View style={styles.tabBar}>
         {TABS.map(({ name, icon, iconActive }) => {
           const active = activeTab === name;
           return (
@@ -114,9 +123,19 @@ export default function HomeScreen() {
         })}
       </View>
 
+      {/* ── Safe area fill (home indicator zone) ──────────────────────── */}
+      {insets.bottom > 0 && (
+        <View style={[styles.safeAreaFill, { height: insets.bottom }]} />
+      )}
+
       <EnvironmentDrawer
         visible={themeDrawerOpen}
         onClose={() => setThemeDrawerOpen(false)}
+      />
+
+      <SettingsNavigator
+        visible={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
       />
     </View>
   );
@@ -130,15 +149,19 @@ const styles = StyleSheet.create({
   // ── Header ──────────────────────────────────────────────────────────────────
   header: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 20,
     paddingVertical: 12,
   },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
   logo: {
     width: 90,
     height: 44,
-    marginTop: 2,
   },
   headerActions: {
     flexDirection: 'row',
@@ -164,49 +187,18 @@ const styles = StyleSheet.create({
     letterSpacing: 0.2,
   },
 
+  // ── Main area (header + content, overlay scoped here) ───────────────────────
+  mainArea: {
+    flex: 1,
+  },
+  resourcesOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(4, 12, 28, 0.88)',
+  },
+
   // ── Content ─────────────────────────────────────────────────────────────────
   content: {
     flex: 1,
-  },
-
-  // ── Input bar ───────────────────────────────────────────────────────────────
-  inputBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginHorizontal: 16,
-    marginBottom: 10,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    borderRadius: 50,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
-    paddingHorizontal: 16,
-    paddingVertical: Platform.OS === 'ios' ? 10 : 4,
-    gap: 8,
-  },
-  input: {
-    flex: 1,
-    fontSize: 16,
-    color: '#ffffff',
-    maxHeight: 100,
-  },
-  sendBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sendBtnActive: {
-    backgroundColor: 'rgba(255,255,255,0.55)',
-  },
-  micBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 
   // ── Tab bar ─────────────────────────────────────────────────────────────────
@@ -214,8 +206,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     backgroundColor: 'rgba(8, 22, 42, 0.88)',
     paddingTop: 10,
+    paddingBottom: 10,
     borderTopWidth: 1,
     borderTopColor: 'rgba(255,255,255,0.08)',
+  },
+  safeAreaFill: {
+    backgroundColor: 'rgba(8, 22, 42, 0.88)',
   },
   tabItem: {
     flex: 1,
