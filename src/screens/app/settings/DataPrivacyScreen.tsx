@@ -1,25 +1,28 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, Alert, Linking,
+  View, Text, TouchableOpacity, StyleSheet, Linking,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import AppModal, { ModalButton } from '../../../components/AppModal';
 import SettingsHeader from './SettingsHeader';
 import type { SettingsNavProps } from './types';
 
 const PRIVACY_URL = 'https://www.reviel.app/privacy';
 const TERMS_URL   = 'https://www.reviel.app/terms';
 
-function DocRow({ icon, title, url }: { icon: string; title: string; url: string }) {
+function DocRow({
+  icon, title, url, onError,
+}: { icon: string; title: string; url: string; onError: () => void }) {
   const handlePress = async () => {
     try {
       const supported = await Linking.canOpenURL(url);
       if (supported) {
         await Linking.openURL(url);
       } else {
-        Alert.alert('Error', 'Unable to open this link');
+        onError();
       }
     } catch {
-      Alert.alert('Error', 'Unable to open this link');
+      onError();
     }
   };
 
@@ -35,16 +38,32 @@ function DocRow({ icon, title, url }: { icon: string; title: string; url: string
 }
 
 export default function DataPrivacyScreen({ goBack }: SettingsNavProps) {
+  const [modal, setModal] = useState<{
+    visible: boolean; title: string; message: string; buttons: ModalButton[];
+  }>({ visible: false, title: '', message: '', buttons: [] });
+  const closeModal = () => setModal(m => ({ ...m, visible: false }));
+
+  const showLinkError = () =>
+    setModal({ visible: true, title: 'Error', message: 'Unable to open this link', buttons: [{ label: 'OK' }] });
+
   return (
     <View style={{ flex: 1 }}>
       <SettingsHeader title="Data & Privacy" onBack={goBack} />
       <View style={styles.content}>
         <View style={styles.card}>
-          <DocRow icon="document-text-outline" title="Privacy Policy" url={PRIVACY_URL} />
+          <DocRow icon="document-text-outline" title="Privacy Policy" url={PRIVACY_URL} onError={showLinkError} />
           <View style={styles.divider} />
-          <DocRow icon="document-outline" title="Terms of Use" url={TERMS_URL} />
+          <DocRow icon="document-outline" title="Terms of Use" url={TERMS_URL} onError={showLinkError} />
         </View>
       </View>
+
+      <AppModal
+        visible={modal.visible}
+        title={modal.title}
+        message={modal.message}
+        buttons={modal.buttons}
+        onDismiss={closeModal}
+      />
     </View>
   );
 }

@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity,
-  ScrollView, StyleSheet, ActivityIndicator, Alert,
+  ScrollView, StyleSheet, ActivityIndicator,
   KeyboardAvoidingView, Platform,
 } from 'react-native';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import { updateProfile } from '../../../store/slices/authSlice';
+import AppModal, { ModalButton } from '../../../components/AppModal';
 import SettingsHeader from './SettingsHeader';
 import type { SettingsNavProps } from './types';
 
@@ -18,11 +19,16 @@ export default function EditProfileScreen({ goBack }: SettingsNavProps) {
   const [firstName, setFirstName] = useState(user?.first_name ?? '');
   const [lastName,  setLastName]  = useState(user?.last_name  ?? '');
 
+  const [modal, setModal] = useState<{
+    visible: boolean; title: string; message: string; buttons: ModalButton[];
+  }>({ visible: false, title: '', message: '', buttons: [] });
+  const closeModal = () => setModal(m => ({ ...m, visible: false }));
+
   const initials = [firstName[0], lastName[0]].filter(Boolean).join('').toUpperCase() || '?';
 
   const handleSave = async () => {
     if (!firstName.trim()) {
-      Alert.alert('Error', 'First name is required');
+      setModal({ visible: true, title: 'Error', message: 'First name is required', buttons: [{ label: 'OK' }] });
       return;
     }
     const result = await dispatch(updateProfile({
@@ -32,7 +38,12 @@ export default function EditProfileScreen({ goBack }: SettingsNavProps) {
     if (updateProfile.fulfilled.match(result)) {
       goBack();
     } else {
-      Alert.alert('Error', (result.payload as string) ?? 'Failed to update profile');
+      setModal({
+        visible: true,
+        title: 'Error',
+        message: (result.payload as string) ?? 'Failed to update profile',
+        buttons: [{ label: 'OK' }],
+      });
     }
   };
 
@@ -102,6 +113,14 @@ export default function EditProfileScreen({ goBack }: SettingsNavProps) {
           }
         </TouchableOpacity>
       </ScrollView>
+
+      <AppModal
+        visible={modal.visible}
+        title={modal.title}
+        message={modal.message}
+        buttons={modal.buttons}
+        onDismiss={closeModal}
+      />
     </KeyboardAvoidingView>
   );
 }

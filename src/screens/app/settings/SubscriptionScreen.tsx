@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, Alert,
+  View, Text, TouchableOpacity, StyleSheet,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import AppModal, { ModalButton } from '../../../components/AppModal';
 import SettingsHeader from './SettingsHeader';
 import type { SettingsNavProps } from './types';
 
@@ -28,20 +29,30 @@ function BillingRow({
 }
 
 export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
+  const [modal, setModal] = useState<{
+    visible: boolean; title: string; message: string; buttons: ModalButton[];
+  }>({ visible: false, title: '', message: '', buttons: [] });
+  const closeModal = () => setModal(m => ({ ...m, visible: false }));
+
   const handleCancelSubscription = () => {
-    Alert.alert(
-      'Cancel Subscription',
-      'Cancelling moves you to the free tier at the end of your current billing period. Are you sure?',
-      [
-        { text: 'Keep Subscription', style: 'cancel' },
+    setModal({
+      visible: true,
+      title: 'Cancel Subscription',
+      message: 'Cancelling moves you to the free tier at the end of your current billing period. Are you sure?',
+      buttons: [
+        { label: 'Keep Subscription', cancel: true },
         {
-          text: 'Cancel Subscription',
-          style: 'destructive',
-          onPress: () =>
-            Alert.alert('Scheduled', 'Your subscription is scheduled for cancellation at period end.'),
+          label: 'Cancel Subscription',
+          destructive: true,
+          onPress: () => setModal({
+            visible: true,
+            title: 'Scheduled',
+            message: 'Your subscription is scheduled for cancellation at period end.',
+            buttons: [{ label: 'OK' }],
+          }),
         },
       ],
-    );
+    });
   };
 
   return (
@@ -57,7 +68,12 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
             value="July 8, 2026"
             action={{
               label: 'Update',
-              onPress: () => Alert.alert('Update Payment', 'Payment update coming soon.'),
+              onPress: () => setModal({
+                visible: true,
+                title: 'Update Payment',
+                message: 'Payment update coming soon.',
+                buttons: [{ label: 'OK' }],
+              }),
             }}
           />
           <View style={styles.divider} />
@@ -77,6 +93,14 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
           Cancelling moves you to the free tier at the end of your billing period.
         </Text>
       </View>
+
+      <AppModal
+        visible={modal.visible}
+        title={modal.title}
+        message={modal.message}
+        buttons={modal.buttons}
+        onDismiss={closeModal}
+      />
     </View>
   );
 }

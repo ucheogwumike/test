@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity,
-  StyleSheet, Linking, Alert,
+  StyleSheet, Linking,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import AppModal, { ModalButton } from '../../../components/AppModal';
 import SettingsHeader from './SettingsHeader';
 import type { SettingsNavProps } from './types';
 
@@ -68,15 +69,20 @@ function FAQItem({ question, answer }: { question: string; answer: string }) {
 }
 
 export default function HelpSupportScreen({ goBack }: SettingsNavProps) {
+  const [modal, setModal] = useState<{
+    visible: boolean; title: string; message: string; buttons: ModalButton[];
+  }>({ visible: false, title: '', message: '', buttons: [] });
+  const closeModal = () => setModal(m => ({ ...m, visible: false }));
+
   const openLink = async (url: string) => {
     try {
       if (await Linking.canOpenURL(url)) {
         await Linking.openURL(url);
       } else {
-        Alert.alert('Error', 'Cannot open this link');
+        setModal({ visible: true, title: 'Error', message: 'Cannot open this link', buttons: [{ label: 'OK' }] });
       }
     } catch {
-      Alert.alert('Error', 'Cannot open this link');
+      setModal({ visible: true, title: 'Error', message: 'Cannot open this link', buttons: [{ label: 'OK' }] });
     }
   };
 
@@ -124,6 +130,14 @@ export default function HelpSupportScreen({ goBack }: SettingsNavProps) {
           ))}
         </View>
       </ScrollView>
+
+      <AppModal
+        visible={modal.visible}
+        title={modal.title}
+        message={modal.message}
+        buttons={modal.buttons}
+        onDismiss={closeModal}
+      />
     </View>
   );
 }

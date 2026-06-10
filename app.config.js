@@ -21,8 +21,8 @@ module.exports = {
         monochromeImage: './assets/android-icon-monochrome.png',
       },
       predictiveBackGestureEnabled: false,
-      softwareKeyboardLayoutMode: 'pan',
-      package: 'com.anonymous.reviel',
+      softwareKeyboardLayoutMode: 'resize',
+      package: 'com.reviel.app',
       permissions: ['android.permission.INTERNET'],
     },
     web: {

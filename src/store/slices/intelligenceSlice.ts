@@ -1,6 +1,6 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import { intelligenceApi } from '../../api/intelligence';
-import type { IntelligenceResponse, CompletionStatus } from '../../types/api';
+import type { IntelligenceResponse } from '../../types/api';
 
 export interface ChatMessage {
   id: string;
@@ -10,7 +10,6 @@ export interface ChatMessage {
 interface IntelligenceState {
   messages: ChatMessage[];
   lastResponse: IntelligenceResponse | null;
-  completion: CompletionStatus | null;
   preferenceAnalysis: unknown | null;
   triggerAnalysis: unknown[] | null;
   isLoading: boolean;
@@ -20,7 +19,6 @@ interface IntelligenceState {
 const initialState: IntelligenceState = {
   messages: [],
   lastResponse: null,
-  completion: null,
   preferenceAnalysis: null,
   triggerAnalysis: null,
   isLoading: false,
@@ -40,18 +38,6 @@ export const sendMessage = createAsyncThunk<
       return data;
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed to reach Reviel');
-    }
-  },
-);
-
-export const checkCompletion = createAsyncThunk<CompletionStatus, { user_id: string }>(
-  'intelligence/checkCompletion',
-  async ({ user_id }, { rejectWithValue }) => {
-    try {
-      const { data } = await intelligenceApi.checkCompletion(user_id);
-      return data.data!;
-    } catch (e: any) {
-      return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
   },
 );
@@ -99,10 +85,6 @@ const intelligenceSlice = createSlice({
         s.messages.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, response: a.payload });
       })
       .addCase(sendMessage.rejected,  (s, a) => { s.isLoading = false; s.error = a.payload as string; })
-
-      .addCase(checkCompletion.pending,   (s) => { s.isLoading = true;  s.error = null; })
-      .addCase(checkCompletion.fulfilled, (s, a) => { s.isLoading = false; s.completion = a.payload; })
-      .addCase(checkCompletion.rejected,  (s, a) => { s.isLoading = false; s.error = a.payload as string; })
 
       .addCase(runPreferenceAnalysis.pending,   (s) => { s.isLoading = true;  s.error = null; })
       .addCase(runPreferenceAnalysis.fulfilled, (s, a) => { s.isLoading = false; s.preferenceAnalysis = a.payload; })

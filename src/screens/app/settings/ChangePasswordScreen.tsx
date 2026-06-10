@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, ScrollView,
-  StyleSheet, Alert, ActivityIndicator, KeyboardAvoidingView, Platform,
+  StyleSheet, ActivityIndicator, KeyboardAvoidingView, Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { accountApi } from '../../../api/account';
+import AppModal, { ModalButton } from '../../../components/AppModal';
 import SettingsHeader from './SettingsHeader';
 import type { SettingsNavProps } from './types';
 
@@ -53,27 +54,32 @@ export default function ChangePasswordScreen({ goBack }: SettingsNavProps) {
   const [showConfirm, setShowConfirm] = useState(false);
   const [loading, setLoading] = useState(false);
 
+  const [modal, setModal] = useState<{
+    visible: boolean; title: string; message: string; buttons: ModalButton[];
+  }>({ visible: false, title: '', message: '', buttons: [] });
+  const closeModal = () => setModal(m => ({ ...m, visible: false }));
+  const showAlert = (title: string, message: string, onOk?: () => void) =>
+    setModal({ visible: true, title, message, buttons: [{ label: 'OK', onPress: onOk }] });
+
   const handleSave = async () => {
     if (!currentPw || !newPw || !confirmPw) {
-      Alert.alert('Error', 'Please fill in all fields');
+      showAlert('Error', 'Please fill in all fields');
       return;
     }
     if (newPw !== confirmPw) {
-      Alert.alert('Error', 'New passwords do not match');
+      showAlert('Error', 'New passwords do not match');
       return;
     }
     if (newPw.length < 8) {
-      Alert.alert('Error', 'New password must be at least 8 characters');
+      showAlert('Error', 'New password must be at least 8 characters');
       return;
     }
     try {
       setLoading(true);
       await accountApi.changePassword({ current_password: currentPw, new_password: newPw });
-      Alert.alert('Success', 'Password changed successfully', [
-        { text: 'OK', onPress: goBack },
-      ]);
+      showAlert('Success', 'Password changed successfully', goBack);
     } catch (e: any) {
-      Alert.alert('Error', e.response?.data?.message ?? 'Failed to change password');
+      showAlert('Error', e.response?.data?.message ?? 'Failed to change password');
     } finally {
       setLoading(false);
     }
@@ -129,6 +135,14 @@ export default function ChangePasswordScreen({ goBack }: SettingsNavProps) {
           }
         </TouchableOpacity>
       </ScrollView>
+
+      <AppModal
+        visible={modal.visible}
+        title={modal.title}
+        message={modal.message}
+        buttons={modal.buttons}
+        onDismiss={closeModal}
+      />
     </KeyboardAvoidingView>
   );
 }

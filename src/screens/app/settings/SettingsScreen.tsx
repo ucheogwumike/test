@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity,
-  Switch, StyleSheet, Alert, Image,
+  Switch, StyleSheet, Image,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import { logout } from '../../../store/slices/authSlice';
+import AppModal, { ModalButton } from '../../../components/AppModal';
 import type { SettingsNavProps } from './types';
 
 interface Props extends SettingsNavProps {
@@ -53,7 +54,7 @@ function ToggleRow({
   );
 }
 
-export default function SettingsScreen({ navigate, onClose }: Props) {
+export default function SettingsScreen({ navigate }: Props) {
   const dispatch = useAppDispatch();
   const user = useAppSelector(s => s.auth.user);
   const { googleHealth, calendar, spotify } = useAppSelector(s => s.integrations);
@@ -62,6 +63,11 @@ export default function SettingsScreen({ navigate, onClose }: Props) {
   const [weeklyReport,        setWeeklyReport]        = useState(false);
   const [breathingReminders,  setBreathingReminders]  = useState(false);
   const [screenTimeAlerts,    setScreenTimeAlerts]    = useState(false);
+
+  const [modal, setModal] = useState<{
+    visible: boolean; title: string; message: string; buttons: ModalButton[];
+  }>({ visible: false, title: '', message: '', buttons: [] });
+  const closeModal = () => setModal(m => ({ ...m, visible: false }));
 
   const initials = [user?.first_name?.[0], user?.last_name?.[0]]
     .filter(Boolean).join('').toUpperCase() || '?';
@@ -73,109 +79,132 @@ export default function SettingsScreen({ navigate, onClose }: Props) {
   if (spotify.connected)      connectedLabels.push('Spotify');
 
   const handleSignOut = () => {
-    Alert.alert('Sign Out', 'Are you sure you want to sign out?', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Sign Out', style: 'destructive', onPress: () => dispatch(logout()) },
-    ]);
+    setModal({
+      visible: true,
+      title: 'Sign Out',
+      message: 'Are you sure you want to sign out?',
+      buttons: [
+        { label: 'Cancel', cancel: true },
+        { label: 'Sign Out', destructive: true, onPress: () => dispatch(logout()) },
+      ],
+    });
   };
 
   const handleDeleteAccount = () => {
-    Alert.alert(
-      'Delete Account',
-      'Are you sure you want to delete your account? This will permanently erase all your data and cannot be reversed.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Delete', style: 'destructive', onPress: () =>
-          Alert.alert('Contact Support', 'To delete your account please email presence@reviel.app')
+    setModal({
+      visible: true,
+      title: 'Delete Account',
+      message: 'Are you sure you want to delete your account? This will permanently erase all your data and cannot be reversed.',
+      buttons: [
+        { label: 'Cancel', cancel: true },
+        {
+          label: 'Delete',
+          destructive: true,
+          onPress: () => setModal({
+            visible: true,
+            title: 'Contact Support',
+            message: 'To delete your account please email presence@reviel.app',
+            buttons: [{ label: 'OK' }],
+          }),
         },
       ],
-    );
+    });
   };
 
   return (
-    <ScrollView
-      style={styles.scroll}
-      contentContainerStyle={styles.content}
-      showsVerticalScrollIndicator={false}
-    >
-      {/* Drag handle + logo area */}
-      <View style={styles.handleRow}>
-        <Image
-          source={require('../../../../assets/Reviel.png')}
-          style={styles.logo}
-          resizeMode="contain"
-        />
-      </View>
+    <>
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Drag handle + logo area */}
+        <View style={styles.handleRow}>
+          <Image
+            source={require('../../../../assets/Reviel.png')}
+            style={styles.logo}
+            resizeMode="contain"
+          />
+        </View>
 
-      {/* Profile */}
-      <View style={styles.profileCard}>
-        <View style={styles.avatar}>
-          <Text style={styles.avatarText}>{initials}</Text>
+        {/* Profile */}
+        <View style={styles.profileCard}>
+          <View style={styles.avatar}>
+            <Text style={styles.avatarText}>{initials}</Text>
+          </View>
+          <View style={styles.profileInfo}>
+            <Text style={styles.profileName}>{fullName}</Text>
+            <Text style={styles.profileEmail}>{user?.email}</Text>
+          </View>
+          <TouchableOpacity style={styles.editBtn} onPress={() => navigate('edit-profile')} activeOpacity={0.7}>
+            <Ionicons name="pencil-outline" size={18} color="rgba(255,255,255,0.7)" />
+          </TouchableOpacity>
         </View>
-        <View style={styles.profileInfo}>
-          <Text style={styles.profileName}>{fullName}</Text>
-          <Text style={styles.profileEmail}>{user?.email}</Text>
+
+        {/* Integrations */}
+        <SectionLabel label="INTEGRATIONS" />
+        <View style={styles.card}>
+          <NavRow
+            icon="link-outline"
+            title="Connected Services"
+            subtitle={connectedLabels.length > 0 ? connectedLabels.join(' • ') : 'No services connected'}
+            onPress={() => navigate('connected-services')}
+          />
         </View>
-        <TouchableOpacity style={styles.editBtn} onPress={() => navigate('edit-profile')} activeOpacity={0.7}>
-          <Ionicons name="pencil-outline" size={18} color="rgba(255,255,255,0.7)" />
+
+        {/* Subscription */}
+        <SectionLabel label="SUBSCRIPTION MANAGEMENT" />
+        <View style={styles.card}>
+          <NavRow
+            icon="card-outline"
+            title="Subscription Details"
+            subtitle="Manage your subscription"
+            onPress={() => navigate('subscription')}
+          />
+        </View>
+
+        {/* Notifications */}
+        <SectionLabel label="NOTIFICATIONS" />
+        <View style={styles.card}>
+          <ToggleRow title="Push notifications"   subtitle="Enable all notifications"   value={pushEnabled}        onChange={setPushEnabled} />
+          <View style={styles.divider} />
+          <ToggleRow title="Weekly Report"         subtitle="Delivered every Monday"     value={weeklyReport}       onChange={setWeeklyReport} />
+          <View style={styles.divider} />
+          <ToggleRow title="Breathing Reminders"   subtitle="Gentle daily nudges"        value={breathingReminders} onChange={setBreathingReminders} />
+          <View style={styles.divider} />
+          <ToggleRow title="Screen time alerts"    subtitle="Late-night usage nudges"    value={screenTimeAlerts}   onChange={setScreenTimeAlerts} />
+        </View>
+
+        {/* Account */}
+        <SectionLabel label="ACCOUNT" />
+        <View style={styles.card}>
+          <NavRow icon="lock-closed-outline"    title="Change Password" onPress={() => navigate('change-password')} />
+          <View style={styles.divider} />
+          <NavRow icon="document-text-outline"  title="Data & Privacy"  onPress={() => navigate('data-privacy')} />
+          <View style={styles.divider} />
+          <NavRow icon="help-circle-outline"    title="Help & Support"  onPress={() => navigate('help-support')} />
+        </View>
+
+        {/* Sign Out */}
+        <TouchableOpacity style={styles.signOutBtn} onPress={handleSignOut} activeOpacity={0.8}>
+          <Ionicons name="log-out-outline" size={18} color="#ff6464" />
+          <Text style={styles.signOutText}>Sign Out</Text>
         </TouchableOpacity>
-      </View>
 
-      {/* Integrations */}
-      <SectionLabel label="INTEGRATIONS" />
-      <View style={styles.card}>
-        <NavRow
-          icon="link-outline"
-          title="Connected Services"
-          subtitle={connectedLabels.length > 0 ? connectedLabels.join(' • ') : 'No services connected'}
-          onPress={() => navigate('connected-services')}
-        />
-      </View>
+        {/* Delete Account */}
+        <TouchableOpacity style={styles.deleteBtn} onPress={handleDeleteAccount} activeOpacity={0.6}>
+          <Text style={styles.deleteText}>Delete Account</Text>
+        </TouchableOpacity>
+      </ScrollView>
 
-      {/* Subscription */}
-      <SectionLabel label="SUBSCRIPTION MANAGEMENT" />
-      <View style={styles.card}>
-        <NavRow
-          icon="card-outline"
-          title="Subscription Details"
-          subtitle="Manage your subscription"
-          onPress={() => navigate('subscription')}
-        />
-      </View>
-
-      {/* Notifications */}
-      <SectionLabel label="NOTIFICATIONS" />
-      <View style={styles.card}>
-        <ToggleRow title="Push notifications"   subtitle="Enable all notifications"   value={pushEnabled}        onChange={setPushEnabled} />
-        <View style={styles.divider} />
-        <ToggleRow title="Weekly Report"         subtitle="Delivered every Monday"     value={weeklyReport}       onChange={setWeeklyReport} />
-        <View style={styles.divider} />
-        <ToggleRow title="Breathing Reminders"   subtitle="Gentle daily nudges"        value={breathingReminders} onChange={setBreathingReminders} />
-        <View style={styles.divider} />
-        <ToggleRow title="Screen time alerts"    subtitle="Late-night usage nudges"    value={screenTimeAlerts}   onChange={setScreenTimeAlerts} />
-      </View>
-
-      {/* Account */}
-      <SectionLabel label="ACCOUNT" />
-      <View style={styles.card}>
-        <NavRow icon="lock-closed-outline"    title="Change Password" onPress={() => navigate('change-password')} />
-        <View style={styles.divider} />
-        <NavRow icon="document-text-outline"  title="Data & Privacy"  onPress={() => navigate('data-privacy')} />
-        <View style={styles.divider} />
-        <NavRow icon="help-circle-outline"    title="Help & Support"  onPress={() => navigate('help-support')} />
-      </View>
-
-      {/* Sign Out */}
-      <TouchableOpacity style={styles.signOutBtn} onPress={handleSignOut} activeOpacity={0.8}>
-        <Ionicons name="log-out-outline" size={18} color="#ff6464" />
-        <Text style={styles.signOutText}>Sign Out</Text>
-      </TouchableOpacity>
-
-      {/* Delete Account */}
-      <TouchableOpacity style={styles.deleteBtn} onPress={handleDeleteAccount} activeOpacity={0.6}>
-        <Text style={styles.deleteText}>Delete Account</Text>
-      </TouchableOpacity>
-    </ScrollView>
+      <AppModal
+        visible={modal.visible}
+        title={modal.title}
+        message={modal.message}
+        buttons={modal.buttons}
+        onDismiss={closeModal}
+      />
+    </>
   );
 }
 
