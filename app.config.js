@@ -11,7 +11,7 @@ module.exports = {
     userInterfaceStyle: 'light',
     ios: {
       supportsTablet: true,
-      bundleIdentifier: 'com.anonymous.reviel',
+      bundleIdentifier: 'com.reviel.app',
     },
     android: {
       adaptiveIcon: {
