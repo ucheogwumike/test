@@ -29,7 +29,6 @@ module.exports = {
       favicon: './assets/favicon.png',
     },
     plugins: [
-      'expo-video',
       'expo-font',
       'expo-secure-store',
     ],

@@ -1,4 +1,4 @@
-package com.anonymous.reviel
+package com.reviel.app
 
 import android.app.Application
 import android.content.res.Configuration
