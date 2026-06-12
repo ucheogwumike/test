@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
   View, Text, TouchableOpacity, Image,
-  StyleSheet, Animated, KeyboardAvoidingView, Platform,
+  StyleSheet, Animated, Easing, KeyboardAvoidingView, Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -25,14 +25,19 @@ const TABS: { name: Tab; icon: keyof typeof Ionicons.glyphMap; iconActive: keyof
 ];
 
 export default function HomeScreen() {
-  const insets = useSafeAreaInsets();
-  const messages = useAppSelector((s) => s.intelligence.messages);
+  const insets      = useSafeAreaInsets();
+  const messages    = useAppSelector((s) => s.intelligence.messages);
+  const isLoading   = useAppSelector((s) => s.intelligence.isLoading);
+  const chatError   = useAppSelector((s) => s.intelligence.error);
   const hasMessages = messages.length > 0;
   const [activeTab, setActiveTab] = useState<Tab>('Presence');
   const [themeDrawerOpen,    setThemeDrawerOpen]    = useState(false);
   const [settingsOpen,       setSettingsOpen]       = useState(false);
 
-  const orbOpacity = useRef(new Animated.Value(0)).current;
+  const orbOpacity     = useRef(new Animated.Value(0)).current;
+  const overlayOpacity = useRef(new Animated.Value(0)).current;
+
+  const presenceChatActive = activeTab === 'Presence' && (hasMessages || isLoading || !!chatError);
 
   useEffect(() => {
     Animated.timing(orbOpacity, {
@@ -41,6 +46,15 @@ export default function HomeScreen() {
       useNativeDriver: true,
     }).start();
   }, [hasMessages]);
+
+  useEffect(() => {
+    Animated.timing(overlayOpacity, {
+      toValue: presenceChatActive ? 1 : 0,
+      duration: presenceChatActive ? 400 : 600,
+      easing: Easing.inOut(Easing.quad),
+      useNativeDriver: true,
+    }).start();
+  }, [presenceChatActive]);
 
   const renderTab = () => {
     switch (activeTab) {
@@ -59,6 +73,9 @@ export default function HomeScreen() {
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
+
+      {/* ── Presence chat overlay — full-screen, first child so UI renders above ── */}
+      <Animated.View style={[styles.presenceOverlay, { opacity: overlayOpacity }]} pointerEvents="none" />
 
       {/* ── Header + content wrapped so the Resources overlay covers both ── */}
       <View style={styles.mainArea}>
@@ -94,7 +111,7 @@ export default function HomeScreen() {
         <KeyboardAvoidingView
           style={styles.content}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 100}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 88}
         >
           {renderTab()}
         </KeyboardAvoidingView>
@@ -145,6 +162,11 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+  },
+  presenceOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(4, 12, 28, 0.88)',
+    zIndex: 0,
   },
 
   // ── Header ──────────────────────────────────────────────────────────────────

@@ -104,6 +104,7 @@ export interface IntelligenceResponse {
   };
   message: string;
   function: string;
+  options?: string[];
 }
 
 export interface CompletionStatus {

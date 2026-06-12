@@ -4,6 +4,7 @@ import type { IntelligenceResponse } from '../../types/api';
 
 export interface ChatMessage {
   id: string;
+  userText: string;
   response: IntelligenceResponse;
 }
 
@@ -14,6 +15,7 @@ interface IntelligenceState {
   triggerAnalysis: unknown[] | null;
   isLoading: boolean;
   error: string | null;
+  pendingUserText: string | null;
 }
 
 const initialState: IntelligenceState = {
@@ -23,6 +25,7 @@ const initialState: IntelligenceState = {
   triggerAnalysis: null,
   isLoading: false,
   error: null,
+  pendingUserText: null,
 };
 
 // ─── Thunks ───────────────────────────────────────────────────────────────────
@@ -72,19 +75,36 @@ const intelligenceSlice = createSlice({
   name: 'intelligence',
   initialState,
   reducers: {
-    clearIntelligenceError: (state) => { state.error = null; },
+    clearIntelligenceError: (state) => {
+      state.error = null;
+      state.pendingUserText = null;
+    },
     clearLastResponse: (state) => { state.lastResponse = null; },
-    clearMessages: (state) => { state.messages = []; },
+    clearMessages: (state) => {
+      state.messages = [];
+      state.error = null;
+      state.pendingUserText = null;
+    },
   },
   extraReducers: (builder) => {
     builder
-      .addCase(sendMessage.pending,   (s) => { s.isLoading = true;  s.error = null; })
+      .addCase(sendMessage.pending, (s, a) => {
+        s.isLoading = true;
+        s.error = null;
+        s.pendingUserText = a.meta.arg.message;
+      })
       .addCase(sendMessage.fulfilled, (s, a) => {
         s.isLoading = false;
+        const userText = s.pendingUserText ?? '';
+        s.pendingUserText = null;
         s.lastResponse = a.payload;
-        s.messages.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, response: a.payload });
+        s.messages.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, userText, response: a.payload });
       })
-      .addCase(sendMessage.rejected,  (s, a) => { s.isLoading = false; s.error = a.payload as string; })
+      .addCase(sendMessage.rejected, (s, a) => {
+        s.isLoading = false;
+        s.error = a.payload as string;
+        // pendingUserText kept so user can retry
+      })
 
       .addCase(runPreferenceAnalysis.pending,   (s) => { s.isLoading = true;  s.error = null; })
       .addCase(runPreferenceAnalysis.fulfilled, (s, a) => { s.isLoading = false; s.preferenceAnalysis = a.payload; })

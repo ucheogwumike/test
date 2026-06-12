@@ -3,12 +3,12 @@ import {
   View, Text, Animated, Easing, StyleSheet,
   TouchableOpacity, TextInput, Platform,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
-import { sendMessage, clearMessages } from '../../../store/slices/intelligenceSlice';
+import { sendMessage, clearMessages, clearIntelligenceError } from '../../../store/slices/intelligenceSlice';
 import type { ChatMessage } from '../../../store/slices/intelligenceSlice';
-import type { IntelligenceResponse } from '../../../types/api';
 import BroadcastingOrb from '../../../components/BroadcastingOrb';
 
 function stripHtml(html: string): string {
@@ -19,36 +19,33 @@ function stripHtml(html: string): string {
     .trim();
 }
 
-// ─── LoadingPhrase ────────────────────────────────────────────────────────────
+// ─── Entrance animation wrapper ───────────────────────────────────────────────
 
-const PHRASES = [
-  'Listening...',
-  'Taking it in...',
-  'Gathering presence...',
-  'With you now...',
-  'Sitting with this...',
-];
-
-function LoadingPhrase() {
-  const [index, setIndex] = useState(0);
-  const opacity = useRef(new Animated.Value(1)).current;
+function SlideIn({ children }: { children: React.ReactNode }) {
+  const opacity    = useRef(new Animated.Value(0)).current;
+  const translateY = useRef(new Animated.Value(32)).current;
 
   useEffect(() => {
-    const cycle = () => {
-      Animated.sequence([
-        Animated.timing(opacity, { toValue: 0, duration: 600, easing: Easing.out(Easing.quad), useNativeDriver: true }),
-        Animated.timing(opacity, { toValue: 1, duration: 600, easing: Easing.in(Easing.quad),  useNativeDriver: true }),
-      ]).start();
-      setIndex(prev => (prev + 1) % PHRASES.length);
-    };
-    const id = setInterval(cycle, 2800);
-    return () => clearInterval(id);
+    Animated.parallel([
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: 1100,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }),
+      Animated.timing(translateY, {
+        toValue: 0,
+        duration: 1200,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]).start();
   }, []);
 
   return (
-    <Animated.Text style={[styles.loadingPhrase, { opacity }]}>
-      {PHRASES[index]}
-    </Animated.Text>
+    <Animated.View style={{ opacity, transform: [{ translateY }] }}>
+      {children}
+    </Animated.View>
   );
 }
 
@@ -84,115 +81,141 @@ function LoadingDots() {
   );
 }
 
-// ─── CurrentMessage ───────────────────────────────────────────────────────────
+// ─── MessageRow ───────────────────────────────────────────────────────────────
 
-interface CurrentMessageProps {
-  message: ChatMessage | null;
-  isLoading: boolean;
+interface MessageRowProps {
+  message: ChatMessage;
+  showOptions: boolean;
   onOptionPress: (opt: string) => void;
 }
 
-function CurrentMessage({ message, isLoading, onOptionPress }: CurrentMessageProps) {
-  const [displayed, setDisplayed] = useState<ChatMessage | null>(null);
-  const opacity    = useRef(new Animated.Value(0)).current;
-  const translateY = useRef(new Animated.Value(28)).current;
-
-  useEffect(() => {
-    if (!message) {
-      Animated.timing(opacity, {
-        toValue: 0, duration: 700, easing: Easing.out(Easing.quad), useNativeDriver: true,
-      }).start(() => setDisplayed(null));
-      return;
-    }
-
-    if (message.id === displayed?.id) return;
-
-    const fadeIn = () => {
-      setDisplayed(message);
-      translateY.setValue(28);
-      Animated.parallel([
-        Animated.timing(opacity, {
-          toValue: 1, duration: 1000, easing: Easing.out(Easing.quad), useNativeDriver: true,
-        }),
-        Animated.timing(translateY, {
-          toValue: 0, duration: 1100, easing: Easing.out(Easing.cubic), useNativeDriver: true,
-        }),
-      ]).start();
-    };
-
-    if (displayed) {
-      Animated.timing(opacity, {
-        toValue: 0, duration: 500, easing: Easing.out(Easing.quad), useNativeDriver: true,
-      }).start(fadeIn);
-    } else {
-      fadeIn();
-    }
-  }, [message?.id]);
-
-  if (!displayed) return null;
-
-  const response: IntelligenceResponse = displayed.response;
-
+function MessageRow({ message, showOptions, onOptionPress }: MessageRowProps) {
+  const { userText, response } = message;
   return (
-    <Animated.View style={[styles.messageWrap, { opacity, transform: [{ translateY }] }]}>
-      <Text style={styles.messageText}>{stripHtml(response.message)}</Text>
-      {!isLoading && response.options && response.options.length > 0 && (
-        <View style={styles.optionsRow}>
-          {response.options.map((opt, i) => (
-            <TouchableOpacity
-              key={i}
-              style={styles.optionChip}
-              onPress={() => onOptionPress(opt)}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.optionText}>{opt}</Text>
-            </TouchableOpacity>
-          ))}
+    <SlideIn>
+      <View style={styles.messageRow}>
+        <View style={styles.userBubbleRow}>
+          <View style={styles.userBubble}>
+            <Text style={styles.userBubbleText}>{userText}</Text>
+          </View>
         </View>
-      )}
-      {isLoading && <LoadingDots />}
-    </Animated.View>
+        <View style={styles.aiRow}>
+          <Text style={styles.aiText}>{stripHtml(response.message)}</Text>
+        </View>
+        {showOptions && response.options && response.options.length > 0 && (
+          <View style={styles.optionsRow}>
+            {response.options.map((opt, i) => (
+              <TouchableOpacity
+                key={i}
+                style={styles.optionChip}
+                onPress={() => onOptionPress(opt)}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.optionText}>{opt}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
+      </View>
+    </SlideIn>
+  );
+}
+
+// ─── PendingRow ───────────────────────────────────────────────────────────────
+
+function PendingRow({ userText }: { userText: string }) {
+  return (
+    <SlideIn>
+      <View style={styles.messageRow}>
+        <View style={styles.userBubbleRow}>
+          <View style={styles.userBubble}>
+            <Text style={styles.userBubbleText}>{userText}</Text>
+          </View>
+        </View>
+        <View style={styles.aiRow}>
+          <LoadingDots />
+        </View>
+      </View>
+    </SlideIn>
+  );
+}
+
+// ─── ErrorRow ─────────────────────────────────────────────────────────────────
+
+interface ErrorRowProps {
+  userText: string;
+  onRetry: () => void;
+  onDismiss: () => void;
+}
+
+function ErrorRow({ userText, onRetry, onDismiss }: ErrorRowProps) {
+  return (
+    <SlideIn>
+      <View style={styles.messageRow}>
+        <View style={styles.userBubbleRow}>
+          <View style={styles.userBubble}>
+            <Text style={styles.userBubbleText}>{userText}</Text>
+          </View>
+        </View>
+        <View style={styles.aiRow}>
+          <Text style={styles.errorText}>
+            Reviel couldn{'’'}t respond. Check your connection and try again.
+          </Text>
+          <View style={styles.errorActions}>
+            <TouchableOpacity style={styles.retryBtn} onPress={onRetry} activeOpacity={0.7}>
+              <Ionicons name="refresh-outline" size={13} color="rgba(255,255,255,0.8)" style={{ marginRight: 5 }} />
+              <Text style={styles.retryBtnText}>Try again</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={onDismiss} activeOpacity={0.7} style={styles.dismissBtn}>
+              <Ionicons name="close" size={15} color="rgba(255,255,255,0.4)" />
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    </SlideIn>
   );
 }
 
 // ─── PresenceTab ──────────────────────────────────────────────────────────────
 
 export default function PresenceTab() {
-  const dispatch  = useAppDispatch();
-  const messages  = useAppSelector(s => s.intelligence.messages);
-  const isLoading = useAppSelector(s => s.intelligence.isLoading);
-  const user      = useAppSelector(s => s.auth.user);
+  const dispatch        = useAppDispatch();
+  const messages        = useAppSelector(s => s.intelligence.messages);
+  const isLoading       = useAppSelector(s => s.intelligence.isLoading);
+  const error           = useAppSelector(s => s.intelligence.error);
+  const pendingUserText = useAppSelector(s => s.intelligence.pendingUserText);
+  const user            = useAppSelector(s => s.auth.user);
   const [message, setMessage] = useState('');
 
-  const hasMessages      = messages.length > 0;
-  const latestMessage    = hasMessages ? messages[messages.length - 1] : null;
-  const isInitialLoading = isLoading && !hasMessages;
+  const hasMessages     = messages.length > 0;
+  const showChatContent = hasMessages || isLoading || !!error;
 
-  const orbOpacity      = useRef(new Animated.Value(1)).current;
-  const labelOpacity    = useRef(new Animated.Value(1)).current;
-  const clearBtnOpacity = useRef(new Animated.Value(0)).current;
+  // ── Orb / chat / overlay transitions ──────────────────────────────────────
+  const orbOpacity   = useRef(new Animated.Value(1)).current;
+  const labelOpacity = useRef(new Animated.Value(1)).current;
+  const clearOpacity = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     Animated.parallel([
       Animated.timing(orbOpacity, {
-        toValue: hasMessages ? 0 : 1,
-        duration: hasMessages ? 500 : 700,
-        delay:    hasMessages ? 0   : 300,
+        toValue: showChatContent ? 0 : 1,
+        duration: showChatContent ? 500 : 700,
+        delay:    showChatContent ? 0   : 300,
         easing:   Easing.inOut(Easing.quad),
         useNativeDriver: true,
       }),
       Animated.timing(labelOpacity, {
-        toValue: hasMessages ? 0 : 1,
-        duration: hasMessages ? 350 : 550,
-        delay:    hasMessages ? 0   : 400,
+        toValue: showChatContent ? 0 : 1,
+        duration: showChatContent ? 350 : 550,
+        delay:    showChatContent ? 0   : 400,
         easing:   Easing.inOut(Easing.quad),
         useNativeDriver: true,
       }),
     ]).start();
-  }, [hasMessages]);
+  }, [showChatContent]);
 
   useEffect(() => {
-    Animated.timing(clearBtnOpacity, {
+    Animated.timing(clearOpacity, {
       toValue: hasMessages ? 1 : 0,
       duration: hasMessages ? 500 : 250,
       delay:    hasMessages ? 600 : 0,
@@ -201,11 +224,17 @@ export default function PresenceTab() {
     }).start();
   }, [hasMessages]);
 
+  // ── Handlers ──────────────────────────────────────────────────────────────
   const handleSend = () => {
     const text = message.trim();
-    if (!text) return;
+    if (!text || isLoading) return;
     setMessage('');
     dispatch(sendMessage({ message: text, user_id: user?.user_id ?? 'anonymous' }));
+  };
+
+  const handleRetry = () => {
+    if (!pendingUserText || isLoading) return;
+    dispatch(sendMessage({ message: pendingUserText, user_id: user?.user_id ?? 'anonymous' }));
   };
 
   const handleOptionPress = (opt: string) => {
@@ -215,31 +244,61 @@ export default function PresenceTab() {
   return (
     <View style={styles.container}>
 
-      {/* ── Orb + label ──────────────────────────────────────────────────── */}
-      <Animated.View
-        style={[styles.orbCenter, { opacity: orbOpacity }]}
-        pointerEvents="none"
-      >
-        <BroadcastingOrb />
-        {isInitialLoading ? (
-          <LoadingPhrase />
-        ) : (
-          <Animated.Text style={[styles.label, { opacity: labelOpacity }]}>
-            PRESENT
-          </Animated.Text>
-        )}
-      </Animated.View>
+      {/* ── Main content ─────────────────────────────────────────────────── */}
+      <View style={styles.mainContent}>
 
-      {/* ── Current response (single message, crossfade) ─────────────────── */}
-      <View style={styles.messageArea} pointerEvents="box-none">
-        <CurrentMessage
-          message={latestMessage}
-          isLoading={isLoading}
-          onOptionPress={handleOptionPress}
-        />
+        {/* Empty state orb */}
+        <Animated.View
+          style={[styles.orbCenter, { opacity: orbOpacity }]}
+          pointerEvents="none"
+        >
+          <BroadcastingOrb />
+          <Animated.Text style={[styles.label, { opacity: labelOpacity }]}>
+            PRESENCE
+          </Animated.Text>
+        </Animated.View>
+
+        {/* Chat content */}
+        {showChatContent && (
+          <View style={styles.chatScroll}>
+            {!isLoading && !error && messages.length > 0 && (
+              <MessageRow
+                message={messages[messages.length - 1]}
+                showOptions={true}
+                onOptionPress={handleOptionPress}
+              />
+            )}
+
+            {isLoading && pendingUserText && (
+              <PendingRow userText={pendingUserText} />
+            )}
+
+            {!!error && pendingUserText && (
+              <ErrorRow
+                userText={pendingUserText}
+                onRetry={handleRetry}
+                onDismiss={() => dispatch(clearIntelligenceError())}
+              />
+            )}
+          </View>
+        )}
+
+        {/* Clear button */}
+        <Animated.View
+          style={[styles.clearBtnWrap, { opacity: clearOpacity }]}
+          pointerEvents={hasMessages ? 'auto' : 'none'}
+        >
+          <TouchableOpacity
+            style={styles.clearBtn}
+            onPress={() => dispatch(clearMessages())}
+            activeOpacity={0.7}
+          >
+            <Ionicons name="close" size={15} color="rgba(255,255,255,0.65)" />
+          </TouchableOpacity>
+        </Animated.View>
       </View>
 
-      {/* ── Input bar ─────────────────────────────────────────────────────── */}
+      {/* ── Input bar ────────────────────────────────────────────────────── */}
       <View style={styles.inputBar}>
         <TextInput
           style={styles.input}
@@ -250,7 +309,7 @@ export default function PresenceTab() {
           multiline
           onSubmitEditing={handleSend}
           returnKeyType="send"
-          blurOnSubmit
+          submitBehavior="blurAndSubmit"
         />
         <TouchableOpacity
           style={[styles.sendBtn, message.length > 0 && styles.sendBtnActive]}
@@ -264,20 +323,6 @@ export default function PresenceTab() {
         </TouchableOpacity>
       </View>
 
-      {/* ── Clear button ──────────────────────────────────────────────────── */}
-      <Animated.View
-        style={[styles.clearBtnWrap, { opacity: clearBtnOpacity }]}
-        pointerEvents={hasMessages ? 'auto' : 'none'}
-      >
-        <TouchableOpacity
-          style={styles.clearBtn}
-          onPress={() => dispatch(clearMessages())}
-          activeOpacity={0.7}
-        >
-          <Ionicons name="close" size={15} color="rgba(255,255,255,0.65)" />
-        </TouchableOpacity>
-      </Animated.View>
-
     </View>
   );
 }
@@ -289,6 +334,12 @@ const styles = StyleSheet.create({
     flex: 1,
   },
 
+  // ── Layout ──────────────────────────────────────────────────────────────────
+  mainContent: {
+    flex: 1,
+  },
+
+  // ── Empty state ─────────────────────────────────────────────────────────────
   orbCenter: {
     position: 'absolute',
     top: 0, left: 0, right: 0, bottom: 0,
@@ -302,38 +353,70 @@ const styles = StyleSheet.create({
     letterSpacing: 3,
     marginTop: 8,
   },
-  loadingPhrase: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: 'rgba(255,255,255,0.65)',
-    letterSpacing: 0.5,
-    marginTop: 12,
-    textAlign: 'center',
+
+  // ── Chat list ───────────────────────────────────────────────────────────────
+  chatScroll: {
+    flex: 1,
+  },
+  chatContent: {
+    flexGrow: 1,
+    paddingHorizontal: 22,
+    paddingBottom: 12,
+  },
+  messageRow: {
+    marginBottom: 32,
+  },
+  oldMessage: {
+    opacity: 0.38,
   },
 
-  messageArea: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 28,
-    paddingBottom: 24,
+  chatTopFade: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: '82%',
+    pointerEvents: 'none',
   },
-  messageWrap: {
-    alignItems: 'center',
-    gap: 20,
+
+  // ── User bubble ─────────────────────────────────────────────────────────────
+  userBubbleRow: {
+    alignItems: 'flex-end',
+    marginBottom: 14,
   },
-  messageText: {
+  userBubble: {
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.22)',
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    maxWidth: '75%',
+  },
+  userBubbleText: {
     color: '#ffffff',
-    fontSize: 20,
-    fontWeight: '700',
-    textAlign: 'center',
-    lineHeight: 30,
+    fontSize: 15,
+    lineHeight: 22,
   },
+
+  // ── AI message ──────────────────────────────────────────────────────────────
+  aiRow: {
+    alignItems: 'flex-start',
+  },
+  aiText: {
+    color: '#ffffff',
+    fontSize: 19,
+    fontFamily: 'Canela-Light',
+    lineHeight: 29,
+    maxWidth: '90%',
+  },
+
+  // ── Quick-reply options ──────────────────────────────────────────────────────
   optionsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
-    justifyContent: 'center',
+    marginTop: 14,
   },
   optionChip: {
     paddingHorizontal: 16,
@@ -349,12 +432,12 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
 
+  // ── Loading dots ────────────────────────────────────────────────────────────
   loadingDots: {
     flexDirection: 'row',
-    justifyContent: 'center',
     alignItems: 'center',
-    gap: 8,
-    paddingVertical: 8,
+    gap: 6,
+    paddingVertical: 4,
   },
   dot: {
     width: 6,
@@ -363,6 +446,37 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.65)',
   },
 
+  // ── Error row ───────────────────────────────────────────────────────────────
+  errorText: {
+    color: 'rgba(255,120,120,0.9)',
+    fontSize: 14,
+    lineHeight: 20,
+    marginBottom: 10,
+  },
+  errorActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  retryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.25)',
+    backgroundColor: 'rgba(255,255,255,0.07)',
+  },
+  retryBtnText: {
+    color: 'rgba(255,255,255,0.8)',
+    fontSize: 13,
+  },
+  dismissBtn: {
+    padding: 4,
+  },
+
+  // ── Input bar ───────────────────────────────────────────────────────────────
   inputBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -402,9 +516,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
 
+  // ── Clear button ────────────────────────────────────────────────────────────
   clearBtnWrap: {
     position: 'absolute',
-    top: 10,
+    top: 56,
     right: 14,
   },
   clearBtn: {
