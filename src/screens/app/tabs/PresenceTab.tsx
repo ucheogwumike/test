@@ -557,7 +557,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginHorizontal: 16,
     marginBottom: 10,
-    backgroundColor: "rgba(255,255,255,0.12)",
+    backgroundColor: "rgba(18,18,28,0.45)",
     borderRadius: 50,
     borderWidth: 1,
     borderColor: "rgba(255,255,255,0.18)",
