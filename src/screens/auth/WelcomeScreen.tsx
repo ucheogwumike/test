@@ -31,7 +31,7 @@ export default function WelcomeScreen({ navigation }: WelcomeScreenProps) {
 
         {/* Dark gradient over lower half */}
         <LinearGradient
-          colors={['transparent', 'rgba(14, 32, 52, 0.72)', 'rgba(10, 25, 42, 0.94)']}
+          colors={['transparent', 'rgba(14, 32, 52, 0.62)', 'rgba(10, 25, 42, 0.94)']}
           locations={[0.25, 0.62, 1]}
           style={styles.gradient}
         />

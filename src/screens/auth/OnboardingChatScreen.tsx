@@ -354,29 +354,31 @@ export default function OnboardingChatScreen(_: OnboardingChatScreenProps) {
   // ── Render ───────────────────────────────────────────────────────────────────
 
   return (
-    <KeyboardAvoidingView
-      style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-    >
-      {/* Dark overlay so chat text reads over the video background */}
+    <View style={styles.container}>
+      {/* Dark overlay — sits behind everything, covers full screen */}
       <View style={styles.overlay} pointerEvents="none" />
 
-      <FlatList
-        ref={listRef}
-        data={items}
-        keyExtractor={item => item.id}
-        style={styles.list}
-        contentContainerStyle={[styles.listContent, { paddingTop: insets.top + 32 }]}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        onContentSizeChange={handleContentSizeChange}
-        renderItem={({ item }) => <MessageBubble item={item} />}
-      />
+      <KeyboardAvoidingView
+        style={styles.kav}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
+        <FlatList
+          ref={listRef}
+          data={items}
+          keyExtractor={item => item.id}
+          style={styles.list}
+          contentContainerStyle={[styles.listContent, { paddingTop: insets.top + 32 }]}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          onContentSizeChange={handleContentSizeChange}
+          renderItem={({ item }) => <MessageBubble item={item} />}
+        />
 
-      <View style={[styles.inputArea, { paddingBottom: insets.bottom + 20 }]}>
-        {renderInput()}
-      </View>
-    </KeyboardAvoidingView>
+        <View style={[styles.inputArea, { paddingBottom: insets.bottom + 20 }]}>
+          {renderInput()}
+        </View>
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 
@@ -389,6 +391,9 @@ const styles = StyleSheet.create({
   overlay: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(6, 14, 28, 0.62)',
+  },
+  kav: {
+    flex: 1,
   },
 
   // ── Chat list ────────────────────────────────────────────────────────────────
