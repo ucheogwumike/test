@@ -24,6 +24,14 @@ module.exports = {
       softwareKeyboardLayoutMode: 'resize',
       package: 'com.reviel.app',
       permissions: ['android.permission.INTERNET'],
+      intentFilters: [
+        {
+          action: 'VIEW',
+          autoVerify: true,
+          data: [{ scheme: 'reviel' }],
+          category: ['BROWSABLE', 'DEFAULT'],
+        },
+      ],
     },
     web: {
       favicon: './assets/favicon.png',
@@ -31,6 +39,7 @@ module.exports = {
     plugins: [
       'expo-font',
       'expo-secure-store',
+      'expo-web-browser',
     ],
     extra: {
       apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://server.reviel.app',

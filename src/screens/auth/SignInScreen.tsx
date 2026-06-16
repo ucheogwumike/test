@@ -1,17 +1,19 @@
 import React, { useState } from 'react';
 import {
   View, Text, Image, TextInput, TouchableOpacity, StyleSheet,
-  KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator, Linking,
+  KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator,
 } from 'react-native';
+import * as WebBrowser from 'expo-web-browser';
+import * as Linking from 'expo-linking';
 import { Ionicons, AntDesign } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { useAppSelector } from '../../hooks/useAppSelector';
-import { login, clearError } from '../../store/slices/authSlice';
+import { login, clearError, loginWithGoogle } from '../../store/slices/authSlice';
 import { oauthApi } from '../../api/auth';
 import type { SignInScreenProps } from '../../types/navigation';
 
-const GOOGLE_REDIRECT_URI = 'reviel://oauth/callback';
+WebBrowser.maybeCompleteAuthSession();
 
 export default function SignInScreen({ navigation }: SignInScreenProps) {
   const insets = useSafeAreaInsets();
@@ -26,10 +28,19 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
   const handleGoogleSignIn = async () => {
     setGoogleLoading(true);
     try {
-      const { data } = await oauthApi.getGoogleAuthUrl(GOOGLE_REDIRECT_URI);
-      await Linking.openURL(data.data!.auth_url);
+      const redirectUri = Linking.createURL('auth/callback');
+      const { data } = await oauthApi.getGoogleAuthUrl(redirectUri);
+      const result = await WebBrowser.openAuthSessionAsync(data.data!.auth_url, redirectUri);
+      if (result.type === 'success') {
+        const { queryParams } = Linking.parse(result.url);
+        const token = queryParams?.token as string | undefined;
+        const sessionId = queryParams?.session_id as string | undefined;
+        if (token) {
+          dispatch(loginWithGoogle({ token, sessionId }));
+        }
+      }
     } catch {
-      // URL open failed — user can retry
+      // auth failed — user can retry
     } finally {
       setGoogleLoading(false);
     }

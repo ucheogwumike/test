@@ -13,6 +13,7 @@ interface AuthState {
   devCode: string | null;
   pendingEmail: string | null;
   pendingAuth: LoginData | null;
+  setupComplete: boolean | null;
   isHydrating: boolean;
   isLoading: boolean;
   error: string | null;
@@ -26,6 +27,7 @@ const initialState: AuthState = {
   devCode: null,
   pendingEmail: null,
   pendingAuth: null,
+  setupComplete: null,
   isHydrating: true,
   isLoading: false,
   error: null,
@@ -41,8 +43,12 @@ const clearAuthHeader = () => {
   delete apiClient.defaults.headers.common['Authorization'];
 };
 
+const hasRegistrationStat = (profileUser: any): boolean =>
+  !!profileUser?.meta_data?.user_registration_stat;
+
 // ─── Thunks ───────────────────────────────────────────────────────────────────
 
+// Fast — only reads SecureStore, no network call
 export const hydrateAuth = createAsyncThunk(
   'auth/hydrateAuth',
   async (): Promise<{ token: string; user: User } | null> => {
@@ -58,7 +64,20 @@ export const hydrateAuth = createAsyncThunk(
   },
 );
 
-export const login = createAsyncThunk<LoginData, LoginPayload>(
+// Slow — fetches profile to check setup status; dispatched after hydration
+export const checkSetup = createAsyncThunk(
+  'auth/checkSetup',
+  async (): Promise<boolean> => {
+    try {
+      const { data } = await accountApi.getProfile();
+      return hasRegistrationStat(data.data?.user);
+    } catch {
+      return true; // assume complete on network failure — don't block the user
+    }
+  },
+);
+
+export const login = createAsyncThunk<LoginData & { setupComplete: boolean }, LoginPayload>(
   'auth/login',
   async (payload, { rejectWithValue }) => {
     try {
@@ -70,7 +89,14 @@ export const login = createAsyncThunk<LoginData, LoginPayload>(
         secureStore.saveUser(result.user),
         secureStore.saveSession(result.session_id),
       ]);
-      return result;
+      let setupComplete = true;
+      try {
+        const { data: profileData } = await accountApi.getProfile();
+        const profile = profileData.data?.user;
+        console.log('[Auth] User profile on login:', JSON.stringify(profile, null, 2));
+        setupComplete = hasRegistrationStat(profile);
+      } catch {}
+      return { ...result, setupComplete };
     } catch (error: any) {
       return rejectWithValue(
         error.response?.data?.message ?? 'Login failed',
@@ -88,7 +114,6 @@ export const register = createAsyncThunk<
     try {
       const { data } = await authApi.register(payload);
       const verification = data.data!.verification;
-      // verificationToken: real pre-auth JWT if returned at data level, else dev_email_token
       const verificationToken =
         (data.data as any)?.token ?? verification.dev_email_token;
       return {
@@ -104,7 +129,6 @@ export const register = createAsyncThunk<
   },
 );
 
-// verificationToken is passed explicitly to avoid circular store import
 export const verifyCode = createAsyncThunk<
   { user: User; loginData?: LoginData },
   { code: string; verificationToken: string }
@@ -146,19 +170,24 @@ export const updateProfile = createAsyncThunk<User, UpdateProfilePayload>(
   },
 );
 
-export const loginWithGoogle = createAsyncThunk<LoginData, { token: string; sessionId?: string }>(
+export const loginWithGoogle = createAsyncThunk<
+  LoginData & { setupComplete: boolean },
+  { token: string; sessionId?: string }
+>(
   'auth/loginWithGoogle',
   async ({ token, sessionId }, { rejectWithValue }) => {
     try {
       setAuthHeader(token);
       const { data } = await accountApi.getProfile();
       const user = data.data!.user;
+      const setupComplete = hasRegistrationStat(data.data?.user);
+      console.log('[Auth] User profile on Google login:', JSON.stringify(data.data?.user, null, 2));
       await Promise.all([
         secureStore.saveToken(token),
         secureStore.saveUser(user),
         ...(sessionId ? [secureStore.saveSession(sessionId)] : []),
       ]);
-      return { token, session_id: sessionId ?? '', expires_in: 0, user };
+      return { token, session_id: sessionId ?? '', expires_in: 0, user, setupComplete };
     } catch (error: any) {
       clearAuthHeader();
       return rejectWithValue(error.response?.data?.message ?? 'Google sign-in failed');
@@ -186,7 +215,7 @@ const authSlice = createSlice({
   reducers: {
     clearError: (state) => { state.error = null; },
 
-    // Called from YoureIn screen to move pendingAuth → active session
+    // Moves pendingAuth → active session (new signup flow)
     confirmAuth: (state) => {
       if (state.pendingAuth) {
         state.token     = state.pendingAuth.token;
@@ -196,26 +225,38 @@ const authSlice = createSlice({
         state.pendingEmail = null;
       }
     },
+
+    // Called from OnboardingChatScreen after setup API call succeeds
+    markSetupComplete: (state) => {
+      state.setupComplete = true;
+    },
   },
   extraReducers: (builder) => {
     builder
-      // ── Hydrate ─────────────────────────────────────────────────────────────
+      // ── Hydrate (SecureStore only — instant) ────────────────────────────────
       .addCase(hydrateAuth.fulfilled, (state, action) => {
         state.isHydrating = false;
         if (action.payload) {
           state.token = action.payload.token;
           state.user  = action.payload.user;
+          // setupComplete stays null until checkSetup resolves
         }
       })
       .addCase(hydrateAuth.rejected, (state) => { state.isHydrating = false; })
 
+      // ── Check setup (profile fetch — runs after hydration) ───────────────────
+      .addCase(checkSetup.fulfilled, (state, action) => {
+        state.setupComplete = action.payload;
+      })
+
       // ── Login ───────────────────────────────────────────────────────────────
       .addCase(login.pending,   (state) => { state.isLoading = true;  state.error = null; })
       .addCase(login.fulfilled, (state, action) => {
-        state.isLoading = false;
-        state.token     = action.payload.token;
-        state.sessionId = action.payload.session_id;
-        state.user      = action.payload.user;
+        state.isLoading    = false;
+        state.token        = action.payload.token;
+        state.sessionId    = action.payload.session_id;
+        state.user         = action.payload.user;
+        state.setupComplete = action.payload.setupComplete;
       })
       .addCase(login.rejected,  (state, action) => {
         state.isLoading = false;
@@ -242,7 +283,8 @@ const authSlice = createSlice({
         state.verificationToken = null;
         state.devCode           = null;
         if (action.payload.loginData) {
-          state.pendingAuth = action.payload.loginData;
+          state.pendingAuth   = action.payload.loginData;
+          state.setupComplete = false; // new signup — always needs onboarding
         }
       })
       .addCase(verifyCode.rejected,  (state, action) => {
@@ -253,10 +295,11 @@ const authSlice = createSlice({
       // ── Google OAuth ────────────────────────────────────────────────────────
       .addCase(loginWithGoogle.pending,   (state) => { state.isLoading = true;  state.error = null; })
       .addCase(loginWithGoogle.fulfilled, (state, action) => {
-        state.isLoading = false;
-        state.token     = action.payload.token;
-        state.sessionId = action.payload.session_id;
-        state.user      = action.payload.user;
+        state.isLoading    = false;
+        state.token        = action.payload.token;
+        state.sessionId    = action.payload.session_id;
+        state.user         = action.payload.user;
+        state.setupComplete = action.payload.setupComplete;
       })
       .addCase(loginWithGoogle.rejected,  (state, action) => {
         state.isLoading = false;
@@ -277,9 +320,10 @@ const authSlice = createSlice({
         state.pendingAuth       = null;
         state.verificationToken = null;
         state.devCode           = null;
+        state.setupComplete     = null;
       });
   },
 });
 
-export const { clearError, confirmAuth } = authSlice.actions;
+export const { clearError, confirmAuth, markSetupComplete } = authSlice.actions;
 export default authSlice.reducer;

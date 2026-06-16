@@ -5,8 +5,9 @@ import WelcomeScreen        from '../screens/auth/WelcomeScreen';
 import SignInScreen         from '../screens/auth/SignInScreen';
 import SignUpScreen         from '../screens/auth/SignUpScreen';
 import VerifyEmailScreen    from '../screens/auth/VerifyEmailScreen';
-import YoureInScreen        from '../screens/auth/YoureInScreen';
-import ForgotPasswordScreen from '../screens/auth/ForgotPasswordScreen';
+import YoureInScreen         from '../screens/auth/YoureInScreen';
+import OnboardingChatScreen  from '../screens/auth/OnboardingChatScreen';
+import ForgotPasswordScreen  from '../screens/auth/ForgotPasswordScreen';
 
 const Stack = createNativeStackNavigator<AuthStackParamList>();
 
@@ -22,9 +23,11 @@ export default function AuthNavigator() {
       <Stack.Screen name="SignIn"      component={SignInScreen} />
       <Stack.Screen name="SignUp"      component={SignUpScreen} />
       <Stack.Screen name="VerifyEmail" component={VerifyEmailScreen} />
-      <Stack.Screen name="YoureIn"        component={YoureInScreen}
+      <Stack.Screen name="YoureIn"         component={YoureInScreen}
         options={{ gestureEnabled: false }} />
-      <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
+      <Stack.Screen name="OnboardingChat"  component={OnboardingChatScreen}
+        options={{ gestureEnabled: false }} />
+      <Stack.Screen name="ForgotPassword"  component={ForgotPasswordScreen} />
     </Stack.Navigator>
   );
 }
