@@ -67,29 +67,39 @@ export default function RootNavigator() {
     }
   }, [isHydrating, token]);
 
-  // Handle OAuth deep link — both cold-start and foreground
+  // Handle OAuth deep links
   useEffect(() => {
-    const handleUrl = ({ url }: { url: string }) => {
-      if (url.startsWith('reviel://auth/callback') || url.startsWith('reviel://oauth')) {
-        const parsed = parseOAuthCallback(url);
-        if (parsed?.token) {
-          dispatch(loginWithGoogle({ token: parsed.token, sessionId: parsed.sessionId }));
-        }
-      } else if (url.startsWith('reviel://integrations/callback')) {
-        const query = url.split('?')[1] ?? '';
-        const params: Record<string, string> = {};
-        query.split('&').forEach(pair => {
-          const [k, v] = pair.split('=');
-          if (k) params[decodeURIComponent(k)] = decodeURIComponent(v ?? '');
-        });
-        if (params.service === 'health')         dispatch(fetchGoogleHealthStatus());
-        else if (params.service === 'calendar')  dispatch(fetchCalendarStatus());
-        else if (params.service === 'spotify')   dispatch(fetchSpotifyStatus());
-      }
+    const parseIntegrationUrl = (url: string) => {
+      const query = url.split('?')[1] ?? '';
+      const params: Record<string, string> = {};
+      query.split('&').forEach(pair => {
+        const [k, v] = pair.split('=');
+        if (k) params[decodeURIComponent(k)] = decodeURIComponent(v ?? '');
+      });
+      if (params.service === 'health')        dispatch(fetchGoogleHealthStatus());
+      else if (params.service === 'calendar') dispatch(fetchCalendarStatus());
+      else if (params.service === 'spotify')  dispatch(fetchSpotifyStatus());
     };
 
-    const sub = Linking.addEventListener('url', handleUrl);
-    Linking.getInitialURL().then(url => { if (url) handleUrl({ url }); });
+    // Cold-start only — handles auth + integrations when app is opened from a dead state
+    Linking.getInitialURL().then(url => {
+      if (!url) return;
+      if (url.startsWith('reviel://auth/callback') || url.startsWith('reviel://oauth')) {
+        const parsed = parseOAuthCallback(url);
+        if (parsed?.token) dispatch(loginWithGoogle({ token: parsed.token, sessionId: parsed.sessionId }));
+      } else if (url.startsWith('reviel://integrations/callback')) {
+        parseIntegrationUrl(url);
+      }
+    });
+
+    // Foreground only — integrations use Linking.openURL so they need addEventListener.
+    // Auth callbacks are NOT handled here because WebBrowser.openAuthSessionAsync already
+    // captures the redirect in SignInScreen — listening here too causes a double-dispatch
+    // that clears the axios auth header and silently signs the user out.
+    const sub = Linking.addEventListener('url', ({ url }) => {
+      if (url.startsWith('reviel://integrations/callback')) parseIntegrationUrl(url);
+    });
+
     return () => sub.remove();
   }, []);
 

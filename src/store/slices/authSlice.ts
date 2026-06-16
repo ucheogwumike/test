@@ -175,7 +175,8 @@ export const loginWithGoogle = createAsyncThunk<
   { token: string; sessionId?: string }
 >(
   'auth/loginWithGoogle',
-  async ({ token, sessionId }, { rejectWithValue }) => {
+  async ({ token, sessionId }, { rejectWithValue, getState }) => {
+    const existingToken = (getState() as { auth: AuthState }).auth.token;
     try {
       setAuthHeader(token);
       const { data } = await accountApi.getProfile();
@@ -189,7 +190,10 @@ export const loginWithGoogle = createAsyncThunk<
       ]);
       return { token, session_id: sessionId ?? '', expires_in: 0, user, setupComplete };
     } catch (error: any) {
-      clearAuthHeader();
+      // Restore the previous token header if one existed so we don't silently break
+      // an already-authenticated session (e.g. duplicate Linking event on Android)
+      if (existingToken) setAuthHeader(existingToken);
+      else clearAuthHeader();
       return rejectWithValue(error.response?.data?.message ?? 'Google sign-in failed');
     }
   },
