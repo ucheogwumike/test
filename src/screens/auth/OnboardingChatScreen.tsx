@@ -354,7 +354,10 @@ export default function OnboardingChatScreen(_: OnboardingChatScreenProps) {
   // ── Render ───────────────────────────────────────────────────────────────────
 
   return (
-    <View style={styles.container}>
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    >
       {/* Dark overlay so chat text reads over the video background */}
       <View style={styles.overlay} pointerEvents="none" />
 
@@ -370,16 +373,10 @@ export default function OnboardingChatScreen(_: OnboardingChatScreenProps) {
         renderItem={({ item }) => <MessageBubble item={item} />}
       />
 
-      {/* KeyboardAvoidingView only around the input bar — keeps the list from jumping */}
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
-      >
-        <View style={[styles.inputArea, { paddingBottom: insets.bottom + 20 }]}>
-          {renderInput()}
-        </View>
-      </KeyboardAvoidingView>
-    </View>
+      <View style={[styles.inputArea, { paddingBottom: insets.bottom + 20 }]}>
+        {renderInput()}
+      </View>
+    </KeyboardAvoidingView>
   );
 }
 
