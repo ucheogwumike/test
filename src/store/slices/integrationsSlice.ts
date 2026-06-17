@@ -312,7 +312,7 @@ export const connectCalendar = createAsyncThunk(
   'integrations/calendar/connect',
   async (_, { rejectWithValue }) => {
     try {
-      const { data } = await oauthApi.getGoogleAuthUrl('reviel://integrations/callback?service=calendar');
+      const { data } = await calendarApi.getAuthUrl('reviel://integrations/callback?service=calendar');
       await Linking.openURL(data.data!.auth_url);
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed to open Calendar auth');

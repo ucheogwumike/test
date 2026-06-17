@@ -80,7 +80,7 @@ export const spotifyApi = {
 export const calendarApi = {
   getAuthUrl: (redirectUri: string) =>
     apiClient.get<ApiEnvelope<{ auth_url: string }>>(
-      '/api/account/v1/connect/google/calendar',
+      '/api/account/v1/connect/google/calendar/initiate',
       { params: { redirect_uri: redirectUri } },
     ),
 
