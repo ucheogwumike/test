@@ -59,6 +59,7 @@ export default function YoureInScreen({ navigation }: YoureInScreenProps) {
 
   return (
     <View style={[styles.container, { paddingTop: insets.top + 20, paddingBottom: insets.bottom + 32 }]}>
+      <View style={styles.overlay} pointerEvents="none" />
 
       {/* Frame 2 — "BEFORE WE BEGIN" — pinned at 50% from top */}
       <Animated.Text style={[styles.label, { opacity: labelOpacity, top: '15%' }]}>
@@ -108,6 +109,10 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingHorizontal: 28,
     justifyContent: 'space-between',
+  },
+  overlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(4, 12, 28, 0.35)',
   },
 
   label: {

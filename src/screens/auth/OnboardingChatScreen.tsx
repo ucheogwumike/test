@@ -300,12 +300,32 @@ export default function OnboardingChatScreen(_: OnboardingChatScreenProps) {
 
     if (step === 'state') {
       return (
-        <View style={styles.chipGrid}>
-          {STATE_OPTIONS.map(opt => (
-            <TouchableOpacity key={opt} style={styles.chip} onPress={() => handleStateSelect(opt)} activeOpacity={0.7}>
-              <Text style={styles.chipText}>{opt}</Text>
+        <View style={styles.stateContainer}>
+          <View style={styles.chipGrid}>
+            {STATE_OPTIONS.map(opt => (
+              <TouchableOpacity key={opt} style={styles.chip} onPress={() => handleStateSelect(opt)} activeOpacity={0.7}>
+                <Text style={styles.chipText}>{opt}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+          <View style={styles.inputBar}>
+            <TextInput
+              style={styles.textInput}
+              placeholder="Or describe it yourself..."
+              placeholderTextColor="rgba(255,255,255,0.35)"
+              value={inputText}
+              onChangeText={setInputText}
+              onSubmitEditing={() => { if (inputText.trim()) { handleStateSelect(inputText.trim()); setInputText(''); } }}
+              returnKeyType="done"
+            />
+            <TouchableOpacity
+              style={[styles.sendBtn, inputText.trim().length > 0 && styles.sendBtnActive]}
+              onPress={() => { if (inputText.trim()) { handleStateSelect(inputText.trim()); setInputText(''); } }}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.sendBtnIcon}>↑</Text>
             </TouchableOpacity>
-          ))}
+          </View>
         </View>
       );
     }
@@ -497,6 +517,9 @@ const styles = StyleSheet.create({
   },
 
   // State / sleep chips
+  stateContainer: {
+    gap: 14,
+  },
   chipGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',

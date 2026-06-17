@@ -19,7 +19,8 @@ export default function WelcomeScreen({ navigation }: WelcomeScreenProps) {
 
   return (
     <View style={styles.container}>
-      
+      <View style={styles.overlay} pointerEvents="none" />
+
         {/* Branding */}
         <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
           <Image
@@ -73,6 +74,10 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     justifyContent: 'space-between',
+  },
+  overlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(4, 12, 28, 0.28)',
   },
   background: {
     flex: 1,
