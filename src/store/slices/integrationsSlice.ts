@@ -274,7 +274,7 @@ export const fetchCurrentWeather = createAsyncThunk<WeatherData, { lat: number; 
   async ({ lat, lon }, { rejectWithValue }) => {
     try {
       const { data } = await weatherApi.getCurrent(lat, lon);
-      return data.data as unknown as WeatherData;
+      return data.data!;
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -286,7 +286,7 @@ export const fetchCachedWeather = createAsyncThunk<WeatherData>(
   async (_, { rejectWithValue }) => {
     try {
       const { data } = await weatherApi.getCached();
-      return data.data as unknown as WeatherData;
+      return data.data!;
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }

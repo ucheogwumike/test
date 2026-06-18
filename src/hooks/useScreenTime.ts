@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Platform } from 'react-native';
+import { screenTimeApi } from '../api/account';
 
 export interface ScreenTimeData {
   supported: boolean;       // Android only — iOS always false
@@ -56,6 +57,14 @@ export function useScreenTime(): ScreenTimeData & {
           : null,
         isLoading: false,
       });
+
+      if (stats.hasPermission) {
+        screenTimeApi.save({
+          total_screen_time_ms:   stats.totalScreenTimeMs,
+          late_night_usage_ms:    stats.lateNightUsageMs,
+          doomscrolling_sessions: stats.doomscrollingSessions,
+        }).catch(() => {});
+      }
     } catch {
       setState(s => ({ ...s, supported: false, isLoading: false }));
     }

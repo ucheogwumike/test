@@ -1,5 +1,5 @@
 import apiClient from './client';
-import type { ApiEnvelope, User, WorkDetails } from '../types/api';
+import type { ApiEnvelope, User, WorkDetails, WeatherData } from '../types/api';
 
 export interface SetupPayload {
   phone?: string;
@@ -132,8 +132,24 @@ export const itunesApi = {
 
 export const weatherApi = {
   getCurrent: (lat: number, lon: number) =>
-    apiClient.get<ApiEnvelope>('/api/account/v1/weather/current', { params: { lat, lon } }),
+    apiClient.get<ApiEnvelope<WeatherData>>('/api/account/v1/weather/current', { params: { lat, lon } }),
 
   getCached: () =>
-    apiClient.get<ApiEnvelope>('/api/account/v1/weather/cached'),
+    apiClient.get<ApiEnvelope<WeatherData>>('/api/account/v1/weather/cached'),
+};
+
+// ─── Screen Time ──────────────────────────────────────────────────────────────
+
+export interface ScreenTimePayload {
+  total_screen_time_ms: number;
+  late_night_usage_ms:  number;
+  doomscrolling_sessions: number;
+}
+
+export const screenTimeApi = {
+  save: (payload: ScreenTimePayload) =>
+    apiClient.post<ApiEnvelope>('/api/account/v1/screen-time', payload),
+
+  get: (days?: number) =>
+    apiClient.get<ApiEnvelope>('/api/account/v1/screen-time', days !== undefined ? { params: { days } } : undefined),
 };

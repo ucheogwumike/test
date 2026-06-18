@@ -88,7 +88,30 @@ export interface MeetingDensity {
   [key: string]: unknown;
 }
 
-export type WeatherData = Record<string, unknown>;
+export interface WeatherData {
+  day: {
+    date: string;
+    is_daytime: boolean;
+    weekday: string;
+  };
+  location: {
+    latitude: number;
+    longitude: number;
+    timezone: string;
+  };
+  observed_at: string;
+  weather: {
+    cloud_cover_percent: number;
+    condition: string;
+    condition_type: 'CLEAR' | 'CLOUDY' | 'RAIN' | 'SNOW' | 'STORM' | 'FOG' | string;
+    feels_like_celsius: number;
+    humidity_percent: number;
+    temperature_celsius: number;
+    uv_index: number;
+    visibility_km: number;
+    wind_speed_kph: number;
+  };
+}
 
 // ─── Intelligence ─────────────────────────────────────────────────────────────
 

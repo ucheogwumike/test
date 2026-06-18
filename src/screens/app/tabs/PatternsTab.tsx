@@ -16,6 +16,7 @@ import {
   fetchAfterHours,
 } from '../../../store/slices/integrationsSlice';
 import { useScreenTime, fmtMinutes } from '../../../hooks/useScreenTime';
+import { useWeather } from '../../../hooks/useWeather';
 
 // ── Date helpers ──────────────────────────────────────────────────────────────
 
@@ -151,6 +152,8 @@ export default function PatternsTab({ onOpenSettings }: Props) {
   const calendarConnected = calendar.connected;
   const anyConnected      = healthConnected || calendarConnected;
 
+  const weather = useWeather();
+
   // still waiting for first status response
   const isCheckingStatus = (health.isLoading && health.hrv === null && !healthConnected)
                         || (calendar.isLoading && calendar.meetings.length === 0 && !calendarConnected);
@@ -184,7 +187,11 @@ export default function PatternsTab({ onOpenSettings }: Props) {
     fetchStatuses();
     if (healthConnected)   fetchHealthData();
     if (calendarConnected) fetchCalendarData();
-    await screenTime.refresh();
+    await Promise.all([
+      screenTime.refresh(),
+
+      weather.refresh(),
+    ]);
     setRefreshing(false);
   }, [healthConnected, calendarConnected, fetchStatuses, fetchHealthData, fetchCalendarData, screenTime.refresh]);
 
@@ -212,6 +219,7 @@ export default function PatternsTab({ onOpenSettings }: Props) {
     { id: 'screentime', icon: 'phone-portrait-outline', label: 'Screen Time',      value: screenTime.totalMinutes       !== null ? fmtMinutes(screenTime.totalMinutes)       : null, unit: '' },
     { id: 'latenight',  icon: 'eye-outline',            label: 'Late night usage', value: screenTime.lateNightMinutes   !== null ? fmtMinutes(screenTime.lateNightMinutes)   : null, unit: '' },
     { id: 'doomscroll', icon: 'infinite-outline',       label: 'Doomscrolling',    value: screenTime.doomscrollingSessions !== null ? `${screenTime.doomscrollingSessions}` : null, unit: screenTime.doomscrollingSessions === 1 ? 'session' : 'sessions' },
+    { id: 'weather',    icon: (weather.weatherSignal?.icon ?? 'partly-sunny-outline') as any, label: 'Weather', value: weather.weatherSignal ? `${weather.weatherSignal.temp}  ${weather.weatherSignal.condition}` : null, unit: '' },
   ];
 
   const summarySignals = ALL_SIGNALS.filter(s => s.value !== null).slice(0, 4);
@@ -237,6 +245,9 @@ export default function PatternsTab({ onOpenSettings }: Props) {
   }
   if (screenTime.doomscrollingSessions !== null && screenTime.doomscrollingSessions > 3) {
     insights.push({ icon: 'infinite-outline', text: "You've had several short app-switching sessions today — a sign of restlessness." });
+  }
+  if (weather.weatherSignal && weather.weatherSignal.uvIndex >= 6) {
+    insights.push({ icon: 'sunny-outline', text: `UV index is ${weather.weatherSignal.uvIndex} today — consider sunscreen if you're heading outside.` });
   }
   if (anyConnected && insights.length === 0) {
     insights.push({ icon: 'checkmark-circle-outline', text: "Your signals look balanced today. Keep building on it." });

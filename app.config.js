@@ -23,7 +23,12 @@ module.exports = {
       predictiveBackGestureEnabled: false,
       softwareKeyboardLayoutMode: 'resize',
       package: 'com.reviel.app',
-      permissions: ['android.permission.INTERNET', 'android.permission.PACKAGE_USAGE_STATS'],
+      permissions: [
+        'android.permission.INTERNET',
+        'android.permission.READ_CONTACTS',
+        'android.permission.PACKAGE_USAGE_STATS',
+        'android.permission.ACCESS_COARSE_LOCATION',
+      ],
       intentFilters: [
         {
           action: 'VIEW',

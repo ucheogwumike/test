@@ -1,0 +1,66 @@
+import { useCallback, useEffect } from 'react';
+import { useAppDispatch } from './useAppDispatch';
+import { useAppSelector } from './useAppSelector';
+import { fetchCurrentWeather, fetchCachedWeather } from '../store/slices/integrationsSlice';
+
+function getLocation(): Promise<{ lat: number; lon: number }> {
+  return new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(
+      pos => resolve({ lat: pos.coords.latitude, lon: pos.coords.longitude }),
+      reject,
+      { timeout: 8000, maximumAge: 600_000, enableHighAccuracy: false },
+    );
+  });
+}
+
+function conditionIcon(type: string, isDaytime: boolean): string {
+  switch (type) {
+    case 'CLEAR':  return isDaytime ? 'sunny-outline'       : 'moon-outline';
+    case 'CLOUDY': return 'cloud-outline';
+    case 'RAIN':   return 'rainy-outline';
+    case 'SNOW':   return 'snow-outline';
+    case 'STORM':  return 'thunderstorm-outline';
+    case 'FOG':    return 'water-outline';
+    default:       return 'partly-sunny-outline';
+  }
+}
+
+export function useWeather() {
+  const dispatch = useAppDispatch();
+  const { current, cached, isLoading } = useAppSelector(s => s.integrations.weather);
+
+  const refresh = useCallback(async () => {
+    // Prefer cached — avoids needing location permission on every load
+    const result = await dispatch(fetchCachedWeather());
+    if (result.meta.requestStatus === 'fulfilled') return;
+
+    // No cache: request location then fetch fresh data
+    try {
+      const { lat, lon } = await getLocation();
+      dispatch(fetchCurrentWeather({ lat, lon }));
+    } catch {
+      // Location denied or unavailable — weather signals stay hidden
+    }
+  }, [dispatch]);
+
+  useEffect(() => { refresh(); }, []);
+
+  const data = current ?? cached;
+  if (!data) return { weatherSignal: null, isLoading, refresh };
+
+  const w = data.weather;
+  const tempStr = `${Math.round(w.temperature_celsius)}°C`;
+
+  return {
+    weatherSignal: {
+      temp:      tempStr,
+      condition: w.condition,
+      icon:      conditionIcon(w.condition_type, data.day.is_daytime),
+      humidity:  w.humidity_percent,
+      feelsLike: Math.round(w.feels_like_celsius),
+      uvIndex:   w.uv_index,
+    },
+    isLoading,
+    refresh,
+  };
+}
