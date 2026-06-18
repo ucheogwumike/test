@@ -18,7 +18,7 @@ export interface ChangePasswordPayload {
   new_password: string;
 }
 
-// ─── Account ──────────────────────────────────────────────────────────────────
+// ─── Account API ──────────────────────────────────────────────────────────────────
 
 export const accountApi = {
   getProfile: () =>
