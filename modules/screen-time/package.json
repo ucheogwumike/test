@@ -1,0 +1,10 @@
+{
+  "name": "expo-screen-time",
+  "version": "1.0.0",
+  "description": "On-device screen time data for Reviel",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "peerDependencies": {
+    "expo-modules-core": "*"
+  }
+}

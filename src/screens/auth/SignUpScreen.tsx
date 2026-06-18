@@ -61,7 +61,10 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
   };
 
   const handleGoogleSignUp = async () => {
-    if (!termsAccepted) return;
+    if (!termsAccepted) {
+      setLocalError('Please accept the Terms of Use and Privacy Policy.');
+      return;
+    }
     setGoogleLoading(true);
     try {
       const redirectUri = Linking.createURL('auth/callback');
@@ -213,9 +216,9 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
         </View>
 
         <TouchableOpacity
-          style={[styles.googleButton, (googleLoading || !termsAccepted) && styles.disabled]}
+          style={[styles.googleButton, googleLoading && styles.disabled]}
           onPress={handleGoogleSignUp}
-          disabled={googleLoading || !termsAccepted}
+          disabled={googleLoading}
           activeOpacity={0.8}
         >
           {googleLoading ? (

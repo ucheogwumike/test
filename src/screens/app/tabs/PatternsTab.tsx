@@ -1,17 +1,545 @@
-import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import React, { useEffect, useState, useCallback } from 'react';
+import {
+  View, Text, TouchableOpacity, StyleSheet,
+  ScrollView, RefreshControl,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useAppDispatch } from '../../../hooks/useAppDispatch';
+import { useAppSelector } from '../../../hooks/useAppSelector';
+import {
+  fetchGoogleHealthStatus,
+  fetchHRV,
+  fetchRecentHeartRate,
+  fetchCalendarStatus,
+  fetchMeetings,
+  fetchMeetingDensity,
+  fetchAfterHours,
+} from '../../../store/slices/integrationsSlice';
+import { useScreenTime, fmtMinutes } from '../../../hooks/useScreenTime';
 
-export default function PatternsTab() {
+// ── Date helpers ──────────────────────────────────────────────────────────────
+
+function todayISO(): string {
+  return new Date().toISOString().split('T')[0];
+}
+
+function weekBounds(): { start: string; end: string } {
+  const now = new Date();
+  const monday = new Date(now);
+  monday.setDate(now.getDate() - ((now.getDay() + 6) % 7));
+  const sunday = new Date(monday);
+  sunday.setDate(monday.getDate() + 6);
+  return {
+    start: monday.toISOString().split('T')[0],
+    end:   sunday.toISOString().split('T')[0],
+  };
+}
+
+function calcAvgBPM(readings: { bpm: number }[]): number | null {
+  if (!readings.length) return null;
+  return Math.round(readings.reduce((s, r) => s + r.bpm, 0) / readings.length);
+}
+
+// ── Types ─────────────────────────────────────────────────────────────────────
+
+interface Signal {
+  id: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  value: string | null;
+  unit: string;
+}
+
+interface Insight {
+  icon: keyof typeof Ionicons.glyphMap;
+  text: string;
+}
+
+interface Props {
+  onOpenSettings: () => void;
+}
+
+// ── Signals expanded view ─────────────────────────────────────────────────────
+
+function SignalsView({ signals, onBack }: { signals: Signal[]; onBack: () => void }) {
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>Patterns</Text>
-      <Text style={styles.sub}>Your patterns will appear here.</Text>
+      <View style={styles.navHeader}>
+        <TouchableOpacity style={styles.backBtn} onPress={onBack} activeOpacity={0.7}>
+          <Ionicons name="chevron-back" size={22} color="rgba(255,255,255,0.9)" />
+        </TouchableOpacity>
+        <Text style={styles.navTitle}>Today's Signals</Text>
+        <View style={styles.navSpacer} />
+      </View>
+
+      <ScrollView
+        contentContainerStyle={styles.signalsScrollContent}
+        showsVerticalScrollIndicator={false}
+      >
+        <Text style={styles.sectionLabel}>TODAY'S SIGNALS</Text>
+        <View style={styles.signalGrid}>
+          {signals.map(sig => (
+            <View key={sig.id} style={[styles.signalCard, !sig.value && styles.signalCardDim]}>
+              <Ionicons
+                name={sig.icon}
+                size={20}
+                color={sig.value ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.25)'}
+              />
+              <Text style={[styles.signalValue, !sig.value && styles.signalValueDim]}>
+                {sig.value ?? '—'}
+                {sig.value && sig.unit
+                  ? <Text style={styles.signalUnit}> {sig.unit}</Text>
+                  : null}
+              </Text>
+              <Text style={[styles.signalLabel, !sig.value && styles.signalLabelDim]}>
+                {sig.label}
+              </Text>
+            </View>
+          ))}
+        </View>
+      </ScrollView>
     </View>
   );
 }
 
+// ── Empty state ───────────────────────────────────────────────────────────────
+
+const INTEGRATION_CARDS = [
+  { icon: 'heart-outline'          as const, title: 'Health & Fitness', sub: 'Fitbit, Apple HealthKit'     },
+  { icon: 'calendar-outline'       as const, title: 'Calendar',         sub: 'Google Calendar'             },
+  { icon: 'phone-portrait-outline' as const, title: 'Screen & Usage',   sub: 'Screen time, app activity'   },
+  { icon: 'musical-notes-outline'  as const, title: 'Music App',        sub: 'Spotify, Apple Music e.t.c'  },
+];
+
+function EmptyState({ onOpenSettings }: { onOpenSettings: () => void }) {
+  return (
+    <ScrollView contentContainerStyle={styles.emptyContainer} showsVerticalScrollIndicator={false}>
+      <Text style={styles.emptyTitle}>Your patterns will appear here</Text>
+      <Text style={styles.emptySubtitle}>
+        Once you connect your health and calendar apps, Reviel starts recognizing patterns in your energy, sleep, stress and focus.
+      </Text>
+
+      <View style={styles.integrationGrid}>
+        {INTEGRATION_CARDS.map(card => (
+          <View key={card.title} style={styles.integrationCard}>
+            <Ionicons name={card.icon} size={26} color="rgba(255,255,255,0.75)" />
+            <Text style={styles.integrationTitle}>{card.title}</Text>
+            <Text style={styles.integrationSub}>{card.sub}</Text>
+          </View>
+        ))}
+      </View>
+
+      <TouchableOpacity style={styles.goButton} onPress={onOpenSettings} activeOpacity={0.85}>
+        <Text style={styles.goButtonText}>Go to Integrations</Text>
+      </TouchableOpacity>
+    </ScrollView>
+  );
+}
+
+// ── Main component ────────────────────────────────────────────────────────────
+
+export default function PatternsTab({ onOpenSettings }: Props) {
+  const dispatch    = useAppDispatch();
+  const screenTime  = useScreenTime();
+  const [view, setView]             = useState<'main' | 'signals'>('main');
+  const [refreshing, setRefreshing] = useState(false);
+
+  const health   = useAppSelector(s => s.integrations.googleHealth);
+  const calendar = useAppSelector(s => s.integrations.calendar);
+
+  const healthConnected   = health.connected;
+  const calendarConnected = calendar.connected;
+  const anyConnected      = healthConnected || calendarConnected;
+
+  // still waiting for first status response
+  const isCheckingStatus = (health.isLoading && health.hrv === null && !healthConnected)
+                        || (calendar.isLoading && calendar.meetings.length === 0 && !calendarConnected);
+
+  // ── Data fetchers ─────────────────────────────────────────────────────────
+
+  const fetchStatuses = useCallback(() => {
+    dispatch(fetchGoogleHealthStatus());
+    dispatch(fetchCalendarStatus());
+  }, [dispatch]);
+
+  const fetchHealthData = useCallback(() => {
+    dispatch(fetchHRV({ date: todayISO() }));
+    dispatch(fetchRecentHeartRate({ hours: 24 }));
+  }, [dispatch]);
+
+  const fetchCalendarData = useCallback(() => {
+    const { start, end } = weekBounds();
+    dispatch(fetchMeetingDensity({ date: todayISO() }));
+    dispatch(fetchMeetings({ start_date: start, end_date: end }));
+    dispatch(fetchAfterHours({ start_date: start, end_date: end }));
+  }, [dispatch]);
+
+  useEffect(() => { fetchStatuses(); }, []);
+
+  useEffect(() => { if (healthConnected)   fetchHealthData();   }, [healthConnected]);
+  useEffect(() => { if (calendarConnected) fetchCalendarData(); }, [calendarConnected]);
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    fetchStatuses();
+    if (healthConnected)   fetchHealthData();
+    if (calendarConnected) fetchCalendarData();
+    await screenTime.refresh();
+    setRefreshing(false);
+  }, [healthConnected, calendarConnected, fetchStatuses, fetchHealthData, fetchCalendarData, screenTime.refresh]);
+
+  // ── Derived values ────────────────────────────────────────────────────────
+
+  const hrv            = health.hrv;
+  const heartRate      = health.heartRate;
+  const meetings       = calendar.meetings;
+  const meetingDensity = calendar.meetingDensity;
+  const afterHours     = calendar.afterHours;
+
+  const heartRateAvg    = heartRate ? calcAvgBPM(heartRate.readings) : null;
+  const todayMeetings   = meetingDensity?.count ?? null;
+  const afterHoursCount = afterHours.length;
+
+  // ── Signals list ──────────────────────────────────────────────────────────
+
+  const ALL_SIGNALS: Signal[] = [
+    { id: 'hrv',        icon: 'heart-outline',          label: 'HRV',                 value: hrv?.value        ? `${Math.round(hrv.value)}`   : null,  unit: 'ms'  },
+    { id: 'hr',         icon: 'heart',                  label: 'Resting HR',           value: heartRateAvg      ? `${heartRateAvg}`            : null,  unit: 'bpm' },
+    { id: 'sleep',      icon: 'moon-outline',           label: 'Sleep',                value: null,                                                     unit: 'hrs' },
+    { id: 'steps',      icon: 'walk-outline',           label: 'Steps',                value: null,                                                     unit: ''    },
+    { id: 'meetings',   icon: 'calendar-outline',       label: 'Meeting Density',      value: todayMeetings    !== null ? `${todayMeetings}`    : null,  unit: ''    },
+    { id: 'afterhours', icon: 'time-outline',           label: 'After hours meetings', value: calendarConnected ? `${afterHoursCount}`          : null,  unit: ''    },
+    { id: 'screentime', icon: 'phone-portrait-outline', label: 'Screen Time',      value: screenTime.totalMinutes       !== null ? fmtMinutes(screenTime.totalMinutes)       : null, unit: '' },
+    { id: 'latenight',  icon: 'eye-outline',            label: 'Late night usage', value: screenTime.lateNightMinutes   !== null ? fmtMinutes(screenTime.lateNightMinutes)   : null, unit: '' },
+    { id: 'doomscroll', icon: 'infinite-outline',       label: 'Doomscrolling',    value: screenTime.doomscrollingSessions !== null ? `${screenTime.doomscrollingSessions}` : null, unit: screenTime.doomscrollingSessions === 1 ? 'session' : 'sessions' },
+  ];
+
+  const summarySignals = ALL_SIGNALS.filter(s => s.value !== null).slice(0, 4);
+
+  // ── Insights ──────────────────────────────────────────────────────────────
+
+  const insights: Insight[] = [];
+
+  if (hrv?.value && hrv.value < 55) {
+    insights.push({ icon: 'heart-outline', text: "Your energy this week has been running quieter than last week's." });
+  }
+  if (todayMeetings !== null && todayMeetings >= 3) {
+    insights.push({ icon: 'calendar-outline', text: "Yesterday had a high meeting load — more back-to-backs than usual." });
+  }
+  if (afterHoursCount > 0) {
+    insights.push({ icon: 'time-outline', text: "You had meetings outside your usual work hours this week." });
+  }
+  if (heartRateAvg && heartRateAvg > 70) {
+    insights.push({ icon: 'pulse-outline', text: "Your resting heart rate has been slightly elevated recently." });
+  }
+  if (screenTime.lateNightMinutes !== null && screenTime.lateNightMinutes > 30) {
+    insights.push({ icon: 'phone-portrait-outline', text: "Late-night screen time has been higher than your recent average." });
+  }
+  if (screenTime.doomscrollingSessions !== null && screenTime.doomscrollingSessions > 3) {
+    insights.push({ icon: 'infinite-outline', text: "You've had several short app-switching sessions today — a sign of restlessness." });
+  }
+  if (anyConnected && insights.length === 0) {
+    insights.push({ icon: 'checkmark-circle-outline', text: "Your signals look balanced today. Keep building on it." });
+  }
+
+  // ── Weekly narrative ──────────────────────────────────────────────────────
+
+  const weeklyNarrative = (() => {
+    const parts: string[] = [];
+    if (meetings.length > 8 || meetingDensity?.load === 'high') parts.push("This week carried more than most.");
+    if (afterHoursCount > 1)                                     parts.push("Your evenings have been extending into work territory.");
+    if (hrv?.value && hrv.value < 55)                           parts.push("Your HRV has been quieter — a natural response to sustained effort.");
+    if (!parts.length) {
+      return anyConnected
+        ? "Your signals this week look steady. A good week to build on."
+        : "Connect your apps to see your weekly story here.";
+    }
+    return parts.join(" ") + " You've been here before. You know how to find your way back.";
+  })();
+
+  // ── Render ────────────────────────────────────────────────────────────────
+
+  if (view === 'signals') {
+    return <SignalsView signals={ALL_SIGNALS} onBack={() => setView('main')} />;
+  }
+
+  if (!anyConnected && !isCheckingStatus) {
+    return <EmptyState onOpenSettings={onOpenSettings} />;
+  }
+
+  return (
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.scrollContent}
+      showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={onRefresh}
+          tintColor="rgba(255,255,255,0.45)"
+        />
+      }
+    >
+      <Text style={styles.title}>Patterns</Text>
+
+      {/* ── This Week ─────────────────────────────────────────────────── */}
+      <View style={styles.weekCard}>
+        <Text style={styles.sectionLabel}>THIS WEEK</Text>
+        <Text style={styles.weekText}>{weeklyNarrative}</Text>
+      </View>
+
+      {/* ── Screen time permission banner (Android only, shown until granted) ── */}
+      {screenTime.supported && !screenTime.hasPermission && (
+        <TouchableOpacity
+          style={styles.permissionBanner}
+          onPress={screenTime.requestPermission}
+          activeOpacity={0.8}
+        >
+          <Ionicons name="phone-portrait-outline" size={18} color="rgba(255,255,255,0.85)" />
+          <View style={styles.permissionBannerBody}>
+            <Text style={styles.permissionBannerTitle}>Enable Screen Time signals</Text>
+            <Text style={styles.permissionBannerSub}>Tap to grant Usage Access in Settings</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.35)" />
+        </TouchableOpacity>
+      )}
+
+      {/* ── Today's Signals ───────────────────────────────────────────── */}
+      <View style={styles.sectionRow}>
+        <Text style={styles.sectionLabel}>TODAY'S SIGNALS</Text>
+        <TouchableOpacity style={styles.seeAllBtn} onPress={() => setView('signals')} activeOpacity={0.7}>
+          <Text style={styles.seeAllText}>See All</Text>
+          <Ionicons name="arrow-forward" size={13} color="rgba(255,255,255,0.55)" />
+        </TouchableOpacity>
+      </View>
+
+      <View style={styles.signalGrid}>
+        {summarySignals.length > 0
+          ? summarySignals.map(sig => (
+              <View key={sig.id} style={styles.signalCard}>
+                <Ionicons name={sig.icon} size={20} color="rgba(255,255,255,0.7)" />
+                <Text style={styles.signalValue}>
+                  {sig.value}
+                  {sig.unit ? <Text style={styles.signalUnit}> {sig.unit}</Text> : null}
+                </Text>
+                <Text style={styles.signalLabel}>{sig.label}</Text>
+              </View>
+            ))
+          : [0, 1, 2, 3].map(i => (
+              <View key={i} style={[styles.signalCard, styles.signalCardSkeleton]} />
+            ))
+        }
+      </View>
+
+      {/* ── What I've Noticed ─────────────────────────────────────────── */}
+      {insights.length > 0 && (
+        <>
+          <Text style={[styles.sectionLabel, styles.noticesLabel]}>WHAT I'VE NOTICED</Text>
+          <View style={styles.insightsList}>
+            {insights.map((insight, i) => (
+              <View key={i} style={styles.insightRow}>
+                <View style={styles.insightIconWrap}>
+                  <Ionicons name={insight.icon} size={16} color="rgba(255,255,255,0.75)" />
+                </View>
+                <Text style={styles.insightText}>{insight.text}</Text>
+              </View>
+            ))}
+          </View>
+        </>
+      )}
+    </ScrollView>
+  );
+}
+
+// ── Styles ────────────────────────────────────────────────────────────────────
+
+const CARD_BG     = 'rgba(255,255,255,0.07)';
+const CARD_BORDER = 'rgba(255,255,255,0.1)';
+
 const styles = StyleSheet.create({
-  container: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 },
-  title: { fontSize: 24, fontWeight: '700', color: '#ffffff', marginBottom: 10 },
-  sub: { fontSize: 15, color: 'rgba(255,255,255,0.6)', textAlign: 'center' },
+  container: { flex: 1 },
+
+  scrollContent: {
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 40,
+  },
+  signalsScrollContent: {
+    paddingHorizontal: 20,
+    paddingTop: 8,
+    paddingBottom: 32,
+  },
+
+  // ── Signals-view header ──
+  navHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 14,
+  },
+  backBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.18)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  navTitle: { fontSize: 17, fontWeight: '600', color: '#fff', letterSpacing: 0.2 },
+  navSpacer: { width: 38 },
+
+  // ── Main view ──
+  title: { fontSize: 28, fontWeight: '700', color: '#fff', marginBottom: 18 },
+
+  // ── This week card ──
+  weekCard: {
+    backgroundColor: CARD_BG,
+    borderWidth: 1,
+    borderColor: CARD_BORDER,
+    borderRadius: 18,
+    padding: 18,
+    marginBottom: 24,
+    gap: 10,
+  },
+  weekText: {
+    fontSize: 15,
+    color: 'rgba(255,255,255,0.72)',
+    lineHeight: 24,
+  },
+
+  // ── Section labels + row ──
+  sectionLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: 'rgba(255,255,255,0.45)',
+    letterSpacing: 0.9,
+    marginBottom: 12,
+  },
+  sectionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  seeAllBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  seeAllText: { fontSize: 13, color: 'rgba(255,255,255,0.55)', fontWeight: '500' },
+
+  // ── Signal grid ──
+  signalGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginBottom: 24,
+  },
+  signalCard: {
+    width: '47.5%',
+    backgroundColor: CARD_BG,
+    borderWidth: 1,
+    borderColor: CARD_BORDER,
+    borderRadius: 16,
+    padding: 16,
+    gap: 6,
+  },
+  signalCardDim: { opacity: 0.4 },
+  signalCardSkeleton: { height: 100, opacity: 0.25 },
+  signalValue: { fontSize: 26, fontWeight: '700', color: '#fff', lineHeight: 32 },
+  signalValueDim: { fontSize: 22, color: 'rgba(255,255,255,0.4)' },
+  signalUnit: { fontSize: 14, fontWeight: '400', color: 'rgba(255,255,255,0.55)' },
+  signalLabel: { fontSize: 13, color: 'rgba(255,255,255,0.5)' },
+  signalLabelDim: { color: 'rgba(255,255,255,0.3)' },
+
+  // ── Insights ──
+  noticesLabel: { marginTop: 4 },
+  insightsList: { gap: 10 },
+  insightRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 14,
+    backgroundColor: CARD_BG,
+    borderWidth: 1,
+    borderColor: CARD_BORDER,
+    borderRadius: 16,
+    padding: 16,
+  },
+  insightIconWrap: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+    marginTop: 1,
+  },
+  insightText: { flex: 1, fontSize: 14, color: 'rgba(255,255,255,0.78)', lineHeight: 22 },
+
+  // ── Empty state ──
+  emptyContainer: {
+    flexGrow: 1,
+    paddingHorizontal: 24,
+    paddingTop: 32,
+    paddingBottom: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyTitle: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: '#fff',
+    textAlign: 'center',
+    marginBottom: 12,
+  },
+  emptySubtitle: {
+    fontSize: 14,
+    color: 'rgba(255,255,255,0.55)',
+    textAlign: 'center',
+    lineHeight: 22,
+    marginBottom: 32,
+  },
+  integrationGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    width: '100%',
+    marginBottom: 32,
+  },
+  integrationCard: {
+    width: '47.5%',
+    backgroundColor: CARD_BG,
+    borderWidth: 1,
+    borderColor: CARD_BORDER,
+    borderRadius: 16,
+    padding: 16,
+    gap: 8,
+  },
+  integrationTitle: { fontSize: 14, fontWeight: '600', color: '#fff' },
+  integrationSub: { fontSize: 12, color: 'rgba(255,255,255,0.45)', lineHeight: 18 },
+  goButton: {
+    alignSelf: 'stretch',
+    backgroundColor: 'rgba(255,255,255,0.92)',
+    borderRadius: 50,
+    paddingVertical: 16,
+    alignItems: 'center',
+  },
+  goButtonText: { fontSize: 16, fontWeight: '600', color: '#0a1220' },
+
+  permissionBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: 'rgba(255,255,255,0.07)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+    borderRadius: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    marginBottom: 20,
+  },
+  permissionBannerBody: { flex: 1 },
+  permissionBannerTitle: { fontSize: 13, fontWeight: '600', color: 'rgba(255,255,255,0.9)' },
+  permissionBannerSub:   { fontSize: 11, color: 'rgba(255,255,255,0.45)', marginTop: 2 },
 });

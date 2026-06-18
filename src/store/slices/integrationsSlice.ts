@@ -117,7 +117,7 @@ export const fetchSpotifyStatus = createAsyncThunk(
   async (_, { rejectWithValue }) => {
     try {
       const { data } = await spotifyApi.getStatus();
-      return (data.data as any)?.is_connected ?? false;
+      return (data.data as any)?.connected ?? false;
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -142,7 +142,7 @@ export const fetchCalendarStatus = createAsyncThunk(
   async (_, { rejectWithValue }) => {
     try {
       const { data } = await calendarApi.getStatus();
-      return (data.data as any)?.is_connected ?? false;
+      return (data.data as any)?.connected ?? false;
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }

@@ -5,8 +5,9 @@ import BreathingExercise from '../resources/BreathingExercise';
 import GroundingExercise from '../resources/GroundingExercise';
 import CopingExercise    from '../resources/CopingExercise';
 import SleepSupport      from '../resources/SleepSupport';
+import ReachOutExercise  from '../resources/ReachOutExercise';
 
-type ResourceView = 'list' | 'breathing' | 'grounding' | 'coping' | 'sleep';
+type ResourceView = 'list' | 'breathing' | 'grounding' | 'coping' | 'sleep' | 'reachout';
 
 const RESOURCES: {
   id: Exclude<ResourceView, 'list'>;
@@ -38,6 +39,12 @@ const RESOURCES: {
     title: 'Sleep Support',
     description: 'Soothing sounds for rest and sleep.',
   },
+  {
+    id: 'reachout',
+    icon: 'people-outline',
+    title: 'Reach Out',
+    description: 'Some moments are too big for an app. We\'ll help you find the words.',
+  },
 ];
 
 export default function ResourcesTab() {
@@ -50,6 +57,7 @@ export default function ResourcesTab() {
     case 'grounding': return <GroundingExercise onBack={goBack} />;
     case 'coping':    return <CopingExercise    onBack={goBack} />;
     case 'sleep':     return <SleepSupport      onBack={goBack} />;
+    case 'reachout':  return <ReachOutExercise  onBack={goBack} />;
   }
 
   return (

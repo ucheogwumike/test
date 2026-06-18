@@ -59,7 +59,7 @@ export default function HomeScreen() {
   const renderTab = () => {
     switch (activeTab) {
       case 'Presence':  return <PresenceTab />;
-      case 'Patterns':  return <PatternsTab />;
+      case 'Patterns':  return <PatternsTab onOpenSettings={() => setSettingsOpen(true)} />;
       case 'History':   return <HistoryTab />;
       case 'Resources': return <ResourcesTab />;
     }
@@ -81,6 +81,9 @@ export default function HomeScreen() {
       <View style={styles.mainArea}>
         {activeTab === 'Resources' && (
           <View style={styles.resourcesOverlay} pointerEvents="none" />
+        )}
+        {activeTab === 'Patterns' && (
+          <View style={styles.patternsOverlay} pointerEvents="none" />
         )}
 
         {/* ── Header ───────────────────────────────────────────────────── */}
@@ -217,6 +220,10 @@ const styles = StyleSheet.create({
   resourcesOverlay: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(4, 12, 28, 0.88)',
+  },
+  patternsOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(4, 12, 28, 0.72)',
   },
 
   // ── Content ─────────────────────────────────────────────────────────────────

@@ -23,7 +23,7 @@ module.exports = {
       predictiveBackGestureEnabled: false,
       softwareKeyboardLayoutMode: 'resize',
       package: 'com.reviel.app',
-      permissions: ['android.permission.INTERNET'],
+      permissions: ['android.permission.INTERNET', 'android.permission.PACKAGE_USAGE_STATS'],
       intentFilters: [
         {
           action: 'VIEW',
@@ -40,6 +40,12 @@ module.exports = {
       'expo-font',
       'expo-secure-store',
       'expo-web-browser',
+      [
+        'expo-contacts',
+        {
+          contactsPermission: 'Allow Reviel to access your contacts so you can reach out to someone you trust.',
+        },
+      ],
     ],
     extra: {
       apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://server.reviel.app',
