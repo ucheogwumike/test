@@ -1,16 +1,27 @@
-import { configureStore } from '@reduxjs/toolkit';
+import { configureStore, combineReducers } from '@reduxjs/toolkit';
+import type { AnyAction } from '@reduxjs/toolkit';
 import authReducer         from './slices/authSlice';
 import appReducer          from './slices/appSlice';
 import integrationsReducer from './slices/integrationsSlice';
 import intelligenceReducer from './slices/intelligenceSlice';
 
+const combinedReducer = combineReducers({
+  auth:         authReducer,
+  app:          appReducer,
+  integrations: integrationsReducer,
+  intelligence: intelligenceReducer,
+});
+
+// On logout, pass undefined so every slice resets to its own initialState
+function rootReducer(state: ReturnType<typeof combinedReducer> | undefined, action: AnyAction) {
+  if (action.type === 'auth/logout/fulfilled') {
+    return combinedReducer(undefined, action);
+  }
+  return combinedReducer(state, action);
+}
+
 export const store = configureStore({
-  reducer: {
-    auth:         authReducer,
-    app:          appReducer,
-    integrations: integrationsReducer,
-    intelligence: intelligenceReducer,
-  },
+  reducer: rootReducer,
 });
 
 export type RootState   = ReturnType<typeof store.getState>;

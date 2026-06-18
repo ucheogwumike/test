@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity,
-  StyleSheet, ActivityIndicator, AppState,
+  StyleSheet, ActivityIndicator, AppState, Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
@@ -9,6 +9,8 @@ import { useAppSelector } from '../../../hooks/useAppSelector';
 import {
   connectGoogleHealth,
   connectCalendar,
+  disconnectGoogleHealth,
+  disconnectCalendar,
   fetchGoogleHealthStatus,
   fetchCalendarStatus,
 } from '../../../store/slices/integrationsSlice';
@@ -74,8 +76,28 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
   const isConnected = service === 'health' ? googleHealth.connected : calendar.connected;
   const isLoading   = service === 'health' ? googleHealth.isLoading : calendar.isLoading;
 
-  const [connecting, setConnecting] = useState(false);
+  const [connecting,    setConnecting]    = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
   const wasConnecting = useRef(false);
+
+  const handleDisconnect = () => {
+    Alert.alert(
+      `Disconnect ${config.subtitle}?`,
+      'Reviel will stop reading data from this source. You can reconnect at any time.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Disconnect',
+          style: 'destructive',
+          onPress: async () => {
+            setDisconnecting(true);
+            await dispatch(service === 'health' ? disconnectGoogleHealth() : disconnectCalendar());
+            setDisconnecting(false);
+          },
+        },
+      ],
+    );
+  };
 
   const fetchStatus = () => service === 'health'
     ? dispatch(fetchGoogleHealthStatus())
@@ -152,10 +174,23 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
 
         {/* CTA */}
         {isConnected ? (
-          <View style={styles.connectedBanner}>
-            <Ionicons name="checkmark-circle" size={20} color="#4ade80" />
-            <Text style={styles.connectedText}>Connected</Text>
-          </View>
+          <>
+            <View style={styles.connectedBanner}>
+              <Ionicons name="checkmark-circle" size={20} color="#4ade80" />
+              <Text style={styles.connectedText}>Connected</Text>
+            </View>
+            <TouchableOpacity
+              style={[styles.disconnectBtn, disconnecting && { opacity: 0.5 }]}
+              onPress={handleDisconnect}
+              disabled={disconnecting}
+              activeOpacity={0.7}
+            >
+              {disconnecting
+                ? <ActivityIndicator size="small" color="rgba(255,90,90,0.8)" />
+                : <Text style={styles.disconnectText}>Disconnect</Text>
+              }
+            </TouchableOpacity>
+          </>
         ) : (
           <TouchableOpacity
             style={[styles.connectBtn, (connecting || isLoading) && styles.connectBtnDisabled]}
@@ -301,5 +336,21 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     color: '#4ade80',
+  },
+
+  disconnectBtn: {
+    width: '100%',
+    borderRadius: 50,
+    paddingVertical: 17,
+    alignItems: 'center',
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255,90,90,0.3)',
+    backgroundColor: 'rgba(255,90,90,0.08)',
+  },
+  disconnectText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: 'rgba(255,90,90,0.9)',
   },
 });

@@ -1,12 +1,12 @@
 import React from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity,
-  StyleSheet, ActivityIndicator,
+  StyleSheet, ActivityIndicator, Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
-import { connectSpotify } from '../../../store/slices/integrationsSlice';
+import { connectSpotify, disconnectSpotify } from '../../../store/slices/integrationsSlice';
 import SettingsHeader from './SettingsHeader';
 import type { SettingsNavProps } from './types';
 
@@ -56,7 +56,24 @@ const MUSIC_OPTIONS: MusicOption[] = [
 
 export default function ChooseMusicAppScreen({ navigate, goBack }: SettingsNavProps) {
   const dispatch = useAppDispatch();
-  const spotify = useAppSelector(s => s.integrations.spotify);
+  const spotify  = useAppSelector(s => s.integrations.spotify);
+
+  const handleDisconnect = (service: string, label: string) => {
+    Alert.alert(
+      `Disconnect ${label}?`,
+      'Reviel will stop reading data from this source. You can reconnect at any time.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Disconnect',
+          style: 'destructive',
+          onPress: () => {
+            if (service === 'spotify') dispatch(disconnectSpotify());
+          },
+        },
+      ],
+    );
+  };
 
   return (
     <View style={{ flex: 1 }}>
@@ -85,9 +102,18 @@ export default function ChooseMusicAppScreen({ navigate, goBack }: SettingsNavPr
                   {isLoading ? (
                     <ActivityIndicator size="small" color="rgba(255,255,255,0.6)" />
                   ) : isConnected ? (
-                    <View style={styles.connectedBadge}>
-                      <View style={styles.greenDot} />
-                      <Text style={styles.connectedText}>Connected</Text>
+                    <View style={styles.connectedGroup}>
+                      <View style={styles.connectedBadge}>
+                        <View style={styles.greenDot} />
+                        <Text style={styles.connectedText}>Connected</Text>
+                      </View>
+                      <TouchableOpacity
+                        onPress={() => handleDisconnect(option.key, option.title)}
+                        activeOpacity={0.7}
+                        style={styles.disconnectBtn}
+                      >
+                        <Text style={styles.disconnectText}>Disconnect</Text>
+                      </TouchableOpacity>
                     </View>
                   ) : !option.available ? (
                     <View style={styles.comingSoon}>
@@ -200,6 +226,23 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#4ade80',
     fontWeight: '500',
+  },
+  connectedGroup: {
+    alignItems: 'flex-end',
+    gap: 6,
+  },
+  disconnectBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255,90,90,0.3)',
+    backgroundColor: 'rgba(255,90,90,0.08)',
+  },
+  disconnectText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: 'rgba(255,90,90,0.9)',
   },
 
   divider: {
