@@ -44,7 +44,7 @@ export const googleHealthApi = {
     ),
 
   getStatus: () =>
-    apiClient.get<ApiEnvelope<{ connected: boolean }>>('/api/account/v1/connect/google/health/status'),
+    apiClient.get<ApiEnvelope<{ is_connected: boolean }>>('/api/account/v1/connect/google/health/status'),
 
   disconnect: () =>
     apiClient.delete<ApiEnvelope>('/api/account/v1/connect/google/health/disconnect'),
@@ -69,7 +69,7 @@ export const spotifyApi = {
     ),
 
   getStatus: () =>
-    apiClient.get<ApiEnvelope<{ connected: boolean }>>('/api/account/v1/connect/spotify/status'),
+    apiClient.get<ApiEnvelope<{ is_connected: boolean }>>('/api/account/v1/connect/spotify/status'),
 
   disconnect: () =>
     apiClient.delete<ApiEnvelope>('/api/account/v1/connect/spotify/disconnect'),
@@ -85,7 +85,7 @@ export const calendarApi = {
     ),
 
   getStatus: () =>
-    apiClient.get<ApiEnvelope<{ connected: boolean }>>('/api/account/v1/connect/google/calendar/status'),
+    apiClient.get<ApiEnvelope<{ is_connected: boolean }>>('/api/account/v1/connect/google/calendar/status'),
 
   disconnect: () =>
     apiClient.delete<ApiEnvelope>('/api/account/v1/connect/google/calendar/disconnect'),
@@ -122,7 +122,7 @@ export const itunesApi = {
     apiClient.post<ApiEnvelope>('/api/account/v1/connect/itunes/connect', { user_token }),
 
   getStatus: () =>
-    apiClient.get<ApiEnvelope<{ connected: boolean }>>('/api/account/v1/connect/itunes/status'),
+    apiClient.get<ApiEnvelope<{ is_connected: boolean }>>('/api/account/v1/connect/itunes/status'),
 
   disconnect: () =>
     apiClient.delete<ApiEnvelope>('/api/account/v1/connect/itunes/disconnect'),

@@ -250,9 +250,15 @@ export default function ReachOutExercise({ onBack }: Props) {
           )}
 
           {permissionDenied && (
-            <Text style={styles.permissionNote}>
-              Contacts access denied — type a name above instead.
-            </Text>
+            <View style={styles.permissionRow}>
+              <Text style={styles.permissionNote}>
+                Contacts access denied — type a name above, or{' '}
+              </Text>
+              <TouchableOpacity onPress={() => Linking.openSettings()} activeOpacity={0.7}>
+                <Text style={styles.permissionLink}>open Settings</Text>
+              </TouchableOpacity>
+              <Text style={styles.permissionNote}> to allow access.</Text>
+            </View>
           )}
         </ScrollView>
 
@@ -533,10 +539,20 @@ const styles = StyleSheet.create({
     color: '#fff',
     marginBottom: 10,
   },
+  permissionRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    marginTop: 4,
+  },
   permissionNote: {
     fontSize: 13,
     color: 'rgba(255,180,80,0.8)',
-    marginTop: 4,
+  },
+  permissionLink: {
+    fontSize: 13,
+    color: 'rgba(255,180,80,0.8)',
+    textDecorationLine: 'underline',
   },
 
   // ── Contact picker screen ──
