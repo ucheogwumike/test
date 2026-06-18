@@ -325,6 +325,7 @@ const authSlice = createSlice({
         state.verificationToken = null;
         state.devCode           = null;
         state.setupComplete     = null;
+        state.isHydrating       = false;
       });
   },
 });
