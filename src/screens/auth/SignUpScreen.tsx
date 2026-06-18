@@ -3,12 +3,17 @@ import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
   KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator,
 } from 'react-native';
+import * as WebBrowser from 'expo-web-browser';
+import * as Linking from 'expo-linking';
 import { Ionicons, AntDesign } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { useAppSelector } from '../../hooks/useAppSelector';
-import { register, login, clearError } from '../../store/slices/authSlice';
+import { register, login, clearError, loginWithGoogle } from '../../store/slices/authSlice';
+import { oauthApi } from '../../api/auth';
 import type { SignUpScreenProps } from '../../types/navigation';
+
+WebBrowser.maybeCompleteAuthSession();
 
 export default function SignUpScreen({ navigation }: SignUpScreenProps) {
   const insets = useSafeAreaInsets();
@@ -24,6 +29,7 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
   const [showConfirm, setShowConfirm] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [localError, setLocalError] = useState('');
+  const [googleLoading, setGoogleLoading] = useState(false);
 
   const handleContinue = async () => {
     setLocalError('');
@@ -51,6 +57,28 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
         return;
       }
       navigation.navigate('VerifyEmail', { email: email.trim() });
+    }
+  };
+
+  const handleGoogleSignUp = async () => {
+    if (!termsAccepted) return;
+    setGoogleLoading(true);
+    try {
+      const redirectUri = Linking.createURL('auth/callback');
+      const { data } = await oauthApi.getGoogleAuthUrl(redirectUri);
+      const result = await WebBrowser.openAuthSessionAsync(data.data!.auth_url, redirectUri);
+      if (result.type === 'success') {
+        const { queryParams } = Linking.parse(result.url);
+        const token = queryParams?.token as string | undefined;
+        const sessionId = queryParams?.session_id as string | undefined;
+        if (token) {
+          dispatch(loginWithGoogle({ token, sessionId }));
+        }
+      }
+    } catch {
+      // auth failed — user can retry
+    } finally {
+      setGoogleLoading(false);
     }
   };
 
@@ -184,10 +212,20 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
           <View style={styles.dividerLine} />
         </View>
 
-        {/* Google — OAuth not yet wired up */}
-        <TouchableOpacity style={[styles.googleButton, styles.disabled]} disabled activeOpacity={0.8}>
-          <AntDesign name="google" size={20} color="#ffffff" style={{ marginRight: 10 }} />
-          <Text style={styles.googleText}>Sign Up with Google</Text>
+        <TouchableOpacity
+          style={[styles.googleButton, (googleLoading || !termsAccepted) && styles.disabled]}
+          onPress={handleGoogleSignUp}
+          disabled={googleLoading || !termsAccepted}
+          activeOpacity={0.8}
+        >
+          {googleLoading ? (
+            <ActivityIndicator color="#ffffff" />
+          ) : (
+            <>
+              <AntDesign name="google" size={20} color="#ffffff" style={{ marginRight: 10 }} />
+              <Text style={styles.googleText}>Sign Up with Google</Text>
+            </>
+          )}
         </TouchableOpacity>
 
         {/* Sign in link */}

@@ -7,7 +7,6 @@ import {
   itunesApi,
   weatherApi,
 } from '../../api/account';
-import { oauthApi } from '../../api/auth';
 import type {
   HRVData,
   HeartRateData,
@@ -69,7 +68,7 @@ export const fetchGoogleHealthStatus = createAsyncThunk(
   async (_, { rejectWithValue }) => {
     try {
       const { data } = await googleHealthApi.getStatus();
-      return (data.data as any)?.is_connected ?? false;
+      return (data.data as any)?.connected ?? false;
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -92,7 +91,7 @@ export const fetchHRV = createAsyncThunk<HRVData, { date: string }>(
   async ({ date }, { rejectWithValue }) => {
     try {
       const { data } = await googleHealthApi.getHRV(date);
-      return data.data as HRVData;
+      return data.data as unknown as HRVData;
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -104,7 +103,7 @@ export const fetchRecentHeartRate = createAsyncThunk<HeartRateData, { hours?: nu
   async ({ hours }, { rejectWithValue }) => {
     try {
       const { data } = await googleHealthApi.getRecentHeartRate(hours);
-      return data.data as HeartRateData;
+      return data.data as unknown as HeartRateData;
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -166,7 +165,7 @@ export const fetchMeetings = createAsyncThunk<Meeting[], { start_date: string; e
   async ({ start_date, end_date }, { rejectWithValue }) => {
     try {
       const { data } = await calendarApi.getMeetings(start_date, end_date);
-      return data.data as Meeting[];
+      return data.data as unknown as Meeting[];
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -178,7 +177,7 @@ export const fetchMeetingDensity = createAsyncThunk<MeetingDensity, { date: stri
   async ({ date }, { rejectWithValue }) => {
     try {
       const { data } = await calendarApi.getMeetingDensity(date);
-      return data.data as MeetingDensity;
+      return data.data as unknown as MeetingDensity;
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -213,7 +212,7 @@ export const fetchAfterHours = createAsyncThunk<Meeting[], { start_date: string;
   async ({ start_date, end_date }, { rejectWithValue }) => {
     try {
       const { data } = await calendarApi.getAfterHours(start_date, end_date);
-      return data.data as Meeting[];
+      return data.data as unknown as Meeting[];
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -275,7 +274,7 @@ export const fetchCurrentWeather = createAsyncThunk<WeatherData, { lat: number; 
   async ({ lat, lon }, { rejectWithValue }) => {
     try {
       const { data } = await weatherApi.getCurrent(lat, lon);
-      return data.data as WeatherData;
+      return data.data as unknown as WeatherData;
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -287,7 +286,7 @@ export const fetchCachedWeather = createAsyncThunk<WeatherData>(
   async (_, { rejectWithValue }) => {
     try {
       const { data } = await weatherApi.getCached();
-      return data.data as WeatherData;
+      return data.data as unknown as WeatherData;
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -300,7 +299,7 @@ export const connectGoogleHealth = createAsyncThunk(
   'integrations/googleHealth/connect',
   async (_, { rejectWithValue }) => {
     try {
-      const { data } = await oauthApi.getGoogleAuthUrl('reviel://integrations/callback?service=health');
+      const { data } = await googleHealthApi.getAuthUrl('reviel://integrations/callback?service=health');
       await Linking.openURL(data.data!.auth_url);
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed to open Google Health auth');

@@ -39,7 +39,7 @@ export const accountApi = {
 export const googleHealthApi = {
   getAuthUrl: (redirectUri: string) =>
     apiClient.get<ApiEnvelope<{ auth_url: string }>>(
-      '/api/account/v1/connect/google/health',
+      '/api/account/v1/connect/google/health/initiate',
       { params: { redirect_uri: redirectUri } },
     ),
 
