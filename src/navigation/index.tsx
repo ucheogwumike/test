@@ -14,14 +14,16 @@ import AuthNavigator from './AuthNavigator';
 import AppNavigator from './AppNavigator';
 import YoureInScreen from '../screens/auth/YoureInScreen';
 import OnboardingChatScreen from '../screens/auth/OnboardingChatScreen';
+import OnboardingLoadingScreen from '../screens/auth/OnboardingLoadingScreen';
 
 // Shown when a logged-in user is missing user_registration_stat
 const SetupStack = createNativeStackNavigator();
 function SetupNavigator() {
   return (
     <SetupStack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' }, gestureEnabled: false }}>
-      <SetupStack.Screen name="YoureIn"        component={YoureInScreen as any} />
-      <SetupStack.Screen name="OnboardingChat" component={OnboardingChatScreen as any} />
+      <SetupStack.Screen name="YoureIn"           component={YoureInScreen as any} />
+      <SetupStack.Screen name="OnboardingChat"    component={OnboardingChatScreen as any} />
+      <SetupStack.Screen name="OnboardingLoading" component={OnboardingLoadingScreen as any} />
     </SetupStack.Navigator>
   );
 }

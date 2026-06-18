@@ -117,11 +117,13 @@ function MessageRow({ message, showOptions, onOptionPress }: MessageRowProps) {
   return (
     <SlideIn>
       <View style={styles.messageRow}>
-        <View style={styles.userBubbleRow}>
-          <View style={styles.userBubble}>
-            <Text style={styles.userBubbleText}>{userText}</Text>
+        {userText ? (
+          <View style={styles.userBubbleRow}>
+            <View style={styles.userBubble}>
+              <Text style={styles.userBubbleText}>{userText}</Text>
+            </View>
           </View>
-        </View>
+        ) : null}
         <View style={styles.aiRow}>
           <Text style={styles.aiText}>{stripHtml(response.message)}</Text>
         </View>

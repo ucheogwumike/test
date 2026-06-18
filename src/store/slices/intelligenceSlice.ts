@@ -1,4 +1,4 @@
-import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
+import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { intelligenceApi } from '../../api/intelligence';
 import type { IntelligenceResponse } from '../../types/api';
 
@@ -85,6 +85,14 @@ const intelligenceSlice = createSlice({
       state.error = null;
       state.pendingUserText = null;
     },
+    seedWelcomeMessage: (state, action: PayloadAction<IntelligenceResponse>) => {
+      state.messages.push({
+        id: `welcome-${Date.now()}`,
+        userText: '',
+        response: action.payload,
+      });
+      state.lastResponse = action.payload;
+    },
   },
   extraReducers: (builder) => {
     builder
@@ -116,5 +124,5 @@ const intelligenceSlice = createSlice({
   },
 });
 
-export const { clearIntelligenceError, clearLastResponse, clearMessages } = intelligenceSlice.actions;
+export const { clearIntelligenceError, clearLastResponse, clearMessages, seedWelcomeMessage } = intelligenceSlice.actions;
 export default intelligenceSlice.reducer;

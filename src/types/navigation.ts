@@ -7,6 +7,12 @@ export type AuthStackParamList = {
   VerifyEmail: { email: string };
   YoureIn: undefined;
   OnboardingChat: undefined;
+  OnboardingLoading: {
+    preferredName: string;
+    currentState: string;
+    energyLevel: number;
+    sleepState: string;
+  };
   ForgotPassword: undefined;
 };
 
@@ -19,6 +25,7 @@ export type SignInScreenProps     = NativeStackScreenProps<AuthStackParamList, '
 export type SignUpScreenProps     = NativeStackScreenProps<AuthStackParamList, 'SignUp'>;
 export type VerifyEmailScreenProps = NativeStackScreenProps<AuthStackParamList, 'VerifyEmail'>;
 export type YoureInScreenProps          = NativeStackScreenProps<AuthStackParamList, 'YoureIn'>;
-export type OnboardingChatScreenProps   = NativeStackScreenProps<AuthStackParamList, 'OnboardingChat'>;
-export type ForgotPasswordScreenProps   = NativeStackScreenProps<AuthStackParamList, 'ForgotPassword'>;
+export type OnboardingChatScreenProps    = NativeStackScreenProps<AuthStackParamList, 'OnboardingChat'>;
+export type OnboardingLoadingScreenProps = NativeStackScreenProps<AuthStackParamList, 'OnboardingLoading'>;
+export type ForgotPasswordScreenProps    = NativeStackScreenProps<AuthStackParamList, 'ForgotPassword'>;
 export type HomeScreenProps       = NativeStackScreenProps<AppStackParamList, 'Home'>;

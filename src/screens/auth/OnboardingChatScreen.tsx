@@ -14,8 +14,6 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useAppDispatch } from '../../hooks/useAppDispatch';
-import { confirmAuth, markSetupComplete } from '../../store/slices/authSlice';
 import { accountApi } from '../../api/account';
 import type { OnboardingChatScreenProps } from '../../types/navigation';
 
@@ -150,9 +148,8 @@ function EnergyMeter({ value, onChange }: { value: number; onChange: (v: number)
 
 // ─── OnboardingChatScreen ─────────────────────────────────────────────────────
 
-export default function OnboardingChatScreen(_: OnboardingChatScreenProps) {
-  const insets   = useSafeAreaInsets();
-  const dispatch = useAppDispatch();
+export default function OnboardingChatScreen({ navigation }: OnboardingChatScreenProps) {
+  const insets = useSafeAreaInsets();
   const listRef  = useRef<FlatList>(null);
 
   const [items,       setItems]       = useState<ChatItem[]>([]);
@@ -205,7 +202,7 @@ export default function OnboardingChatScreen(_: OnboardingChatScreenProps) {
     addUserMessage(trimmed);
     setInputText('');
     addRevielMessage(
-      `Good to meet you, ${trimmed}. How are you feeling right now?`,
+      `Nice to meet you, ${trimmed}. How are you feeling right now?`,
       1000,
       'state',
     );
@@ -241,27 +238,25 @@ export default function OnboardingChatScreen(_: OnboardingChatScreenProps) {
     );
   };
 
-  const handleBegin = async () => {
+  const handleBegin = () => {
     setIsSubmitting(true);
-    try {
-      await accountApi.setup({
-        meta_data: {
-          user_registration_stat: {
-            user_preferred_name: answersRef.current.user_preferred_name,
-            user_current_state:  answersRef.current.user_current_state,
-            user_energy_level:   answersRef.current.user_energy_level,
-            user_sleep_state:    answersRef.current.user_sleep_state,
-          },
+    // Fire setup in background — don't block navigation
+    accountApi.setup({
+      meta_data: {
+        user_registration_stat: {
+          user_preferred_name: answersRef.current.user_preferred_name,
+          user_current_state:  answersRef.current.user_current_state,
+          user_energy_level:   answersRef.current.user_energy_level,
+          user_sleep_state:    answersRef.current.user_sleep_state,
         },
-      });
-    } catch {
-      // Non-blocking — proceed even if setup fails
-    }
-    // For new signups: confirmAuth moves pendingAuth → token
-    // For existing users routed here due to missing setup: confirmAuth is a no-op
-    // markSetupComplete tells RootNavigator to show the app
-    dispatch(confirmAuth());
-    dispatch(markSetupComplete());
+      },
+    }).catch(() => {});
+    navigation.navigate('OnboardingLoading', {
+      preferredName: answersRef.current.user_preferred_name,
+      currentState:  answersRef.current.user_current_state,
+      energyLevel:   answersRef.current.user_energy_level,
+      sleepState:    answersRef.current.user_sleep_state,
+    });
   };
 
   // ── Input area ───────────────────────────────────────────────────────────────
@@ -343,12 +338,32 @@ export default function OnboardingChatScreen(_: OnboardingChatScreenProps) {
 
     if (step === 'sleep') {
       return (
-        <View style={styles.chipGrid}>
-          {SLEEP_OPTIONS.map(opt => (
-            <TouchableOpacity key={opt} style={styles.chip} onPress={() => handleSleepSelect(opt)} activeOpacity={0.7}>
-              <Text style={styles.chipText}>{opt}</Text>
+        <View style={styles.stateContainer}>
+          <View style={styles.chipGrid}>
+            {SLEEP_OPTIONS.map(opt => (
+              <TouchableOpacity key={opt} style={styles.chip} onPress={() => handleSleepSelect(opt)} activeOpacity={0.7}>
+                <Text style={styles.chipText}>{opt}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+          <View style={styles.inputBar}>
+            <TextInput
+              style={styles.textInput}
+              placeholder="Or describe it yourself..."
+              placeholderTextColor="rgba(255,255,255,0.35)"
+              value={inputText}
+              onChangeText={setInputText}
+              onSubmitEditing={() => { if (inputText.trim()) { handleSleepSelect(inputText.trim()); setInputText(''); } }}
+              returnKeyType="done"
+            />
+            <TouchableOpacity
+              style={[styles.sendBtn, inputText.trim().length > 0 && styles.sendBtnActive]}
+              onPress={() => { if (inputText.trim()) { handleSleepSelect(inputText.trim()); setInputText(''); } }}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.sendBtnIcon}>↑</Text>
             </TouchableOpacity>
-          ))}
+          </View>
         </View>
       );
     }
