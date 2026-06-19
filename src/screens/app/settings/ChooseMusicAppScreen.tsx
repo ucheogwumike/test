@@ -1,13 +1,14 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity,
-  StyleSheet, ActivityIndicator, Alert,
+  StyleSheet, ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import { connectSpotify, disconnectSpotify } from '../../../store/slices/integrationsSlice';
 import SettingsHeader from './SettingsHeader';
+import AppModal from '../../../components/AppModal';
 import type { SettingsNavProps } from './types';
 
 interface MusicOption {
@@ -58,21 +59,11 @@ export default function ChooseMusicAppScreen({ navigate, goBack }: SettingsNavPr
   const dispatch = useAppDispatch();
   const spotify  = useAppSelector(s => s.integrations.spotify);
 
-  const handleDisconnect = (service: string, label: string) => {
-    Alert.alert(
-      `Disconnect ${label}?`,
-      'Reviel will stop reading data from this source. You can reconnect at any time.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Disconnect',
-          style: 'destructive',
-          onPress: () => {
-            if (service === 'spotify') dispatch(disconnectSpotify());
-          },
-        },
-      ],
-    );
+  const [pending, setPending] = useState<{ key: string; label: string } | null>(null);
+
+  const confirmDisconnect = () => {
+    if (pending?.key === 'spotify') dispatch(disconnectSpotify());
+    setPending(null);
   };
 
   return (
@@ -108,7 +99,7 @@ export default function ChooseMusicAppScreen({ navigate, goBack }: SettingsNavPr
                         <Text style={styles.connectedText}>Connected</Text>
                       </View>
                       <TouchableOpacity
-                        onPress={() => handleDisconnect(option.key, option.title)}
+                        onPress={() => setPending({ key: option.key, label: option.title })}
                         activeOpacity={0.7}
                         style={styles.disconnectBtn}
                       >
@@ -135,6 +126,17 @@ export default function ChooseMusicAppScreen({ navigate, goBack }: SettingsNavPr
           })}
         </View>
       </ScrollView>
+
+      <AppModal
+        visible={!!pending}
+        title={`Disconnect ${pending?.label ?? ''}?`}
+        message="Reviel will stop reading data from this source. You can reconnect at any time."
+        onDismiss={() => setPending(null)}
+        buttons={[
+          { label: 'Cancel', cancel: true },
+          { label: 'Disconnect', destructive: true, onPress: confirmDisconnect },
+        ]}
+      />
     </View>
   );
 }
