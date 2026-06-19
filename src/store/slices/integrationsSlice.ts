@@ -91,7 +91,10 @@ export const fetchHRV = createAsyncThunk<HRVData, { date: string }>(
   async ({ date }, { rejectWithValue }) => {
     try {
       const { data } = await googleHealthApi.getHRV(date);
-      return data.data as unknown as HRVData;
+      const raw = data.data as any;
+      // Server returns avg_hrv_rmssd_ms; reject when no wearable data exists
+      if (raw?.avg_hrv_rmssd_ms == null) return rejectWithValue('No HRV data');
+      return { date: raw.date as string, value: raw.avg_hrv_rmssd_ms as number };
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -103,7 +106,12 @@ export const fetchRecentHeartRate = createAsyncThunk<HeartRateData, { hours?: nu
   async ({ hours }, { rejectWithValue }) => {
     try {
       const { data } = await googleHealthApi.getRecentHeartRate(hours);
-      return data.data as unknown as HeartRateData;
+      // Server returns { "1_hour_ago": { avg_heart_rate_bpm, ... }, ... }
+      const raw = data.data as Record<string, { avg_heart_rate_bpm: number | null }>;
+      const readings = Object.values(raw)
+        .filter(h => h.avg_heart_rate_bpm !== null)
+        .map(h => ({ time: '', bpm: h.avg_heart_rate_bpm! }));
+      return { readings };
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
