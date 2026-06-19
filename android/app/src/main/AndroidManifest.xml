@@ -31,7 +31,7 @@
         <category android:name="android.intent.category.BROWSABLE"/>
         <data android:scheme="reviel"/>
       </intent-filter>
-      <intent-filter android:autoVerify="true" data-generated="true">
+      <intent-filter data-generated="true">
         <action android:name="android.intent.action.VIEW"/>
         <data android:scheme="reviel"/>
         <category android:name="android.intent.category.BROWSABLE"/>
