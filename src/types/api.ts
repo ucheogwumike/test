@@ -69,10 +69,13 @@ export interface HeartRateData {
 
 export interface Meeting {
   id: string;
-  title: string;
+  summary: string;
   start: string;
   end: string;
-  [key: string]: unknown;
+  is_all_day: boolean;
+  meeting_day?: string;
+  meeting_time?: string;
+  reason?: string;
 }
 
 export interface WorkDetails {
@@ -83,9 +86,11 @@ export interface WorkDetails {
 
 export interface MeetingDensity {
   date: string;
-  count: number;
-  load: string;
-  [key: string]: unknown;
+  total_meeting_count: number;
+  total_duration_minutes: number;
+  after_hours_meeting_count: number;
+  after_hours_duration_minutes: number;
+  hourly_meeting_counts: Record<string, number>;
 }
 
 export interface WeatherData {

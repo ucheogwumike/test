@@ -1,5 +1,36 @@
 require('dotenv').config();
 
+const { withAndroidManifest } = require('@expo/config-plugins');
+
+// PACKAGE_USAGE_STATS is a privileged permission — it must be declared with
+// tools:ignore="ProtectedPermissions" or the build tools may strip it, which
+// prevents the app from appearing in Android's Usage Access settings screen.
+const withUsageStatsPermission = (config) => {
+  return withAndroidManifest(config, (mod) => {
+    const manifest = mod.modResults.manifest;
+
+    if (!manifest.$) manifest.$ = {};
+    manifest.$['xmlns:tools'] = 'http://schemas.android.com/tools';
+
+    const permissions = manifest['uses-permission'] ?? [];
+    const alreadyAdded = permissions.some(
+      (p) => p.$?.['android:name'] === 'android.permission.PACKAGE_USAGE_STATS',
+    );
+
+    if (!alreadyAdded) {
+      permissions.push({
+        $: {
+          'android:name': 'android.permission.PACKAGE_USAGE_STATS',
+          'tools:ignore': 'ProtectedPermissions',
+        },
+      });
+      manifest['uses-permission'] = permissions;
+    }
+
+    return mod;
+  });
+};
+
 module.exports = {
   expo: {
     name: 'reviel',
@@ -26,7 +57,6 @@ module.exports = {
       permissions: [
         'android.permission.INTERNET',
         'android.permission.READ_CONTACTS',
-        'android.permission.PACKAGE_USAGE_STATS',
         'android.permission.ACCESS_COARSE_LOCATION',
       ],
       intentFilters: [
@@ -51,6 +81,7 @@ module.exports = {
           contactsPermission: 'Allow Reviel to access your contacts so you can reach out to someone you trust.',
         },
       ],
+      withUsageStatsPermission,
     ],
     extra: {
       apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://server.reviel.app',

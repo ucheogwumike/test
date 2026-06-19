@@ -204,7 +204,7 @@ export default function PatternsTab({ onOpenSettings }: Props) {
   const afterHours     = calendar.afterHours;
 
   const heartRateAvg    = heartRate ? calcAvgBPM(heartRate.readings) : null;
-  const todayMeetings   = meetingDensity?.count ?? null;
+  const todayMeetings   = meetingDensity?.total_meeting_count ?? null;
   const afterHoursCount = afterHours.length;
 
   // ── Signals list ──────────────────────────────────────────────────────────
@@ -257,7 +257,7 @@ export default function PatternsTab({ onOpenSettings }: Props) {
 
   const weeklyNarrative = (() => {
     const parts: string[] = [];
-    if (meetings.length > 8 || meetingDensity?.load === 'high') parts.push("This week carried more than most.");
+    if (meetings.length > 8 || (meetingDensity?.total_meeting_count ?? 0) >= 3) parts.push("This week carried more than most.");
     if (afterHoursCount > 1)                                     parts.push("Your evenings have been extending into work territory.");
     if (hrv?.value && hrv.value < 55)                           parts.push("Your HRV has been quieter — a natural response to sustained effort.");
     if (!parts.length) {

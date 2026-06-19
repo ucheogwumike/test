@@ -165,7 +165,7 @@ export const fetchMeetings = createAsyncThunk<Meeting[], { start_date: string; e
   async ({ start_date, end_date }, { rejectWithValue }) => {
     try {
       const { data } = await calendarApi.getMeetings(start_date, end_date);
-      return data.data as unknown as Meeting[];
+      return (data.data as any)?.events ?? [];
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -183,6 +183,7 @@ export const fetchMeetingDensity = createAsyncThunk<MeetingDensity, { date: stri
     }
   },
 );
+
 
 export const saveWorkDetails = createAsyncThunk<void, WorkDetails>(
   'integrations/calendar/saveWorkDetails',
@@ -212,7 +213,7 @@ export const fetchAfterHours = createAsyncThunk<Meeting[], { start_date: string;
   async ({ start_date, end_date }, { rejectWithValue }) => {
     try {
       const { data } = await calendarApi.getAfterHours(start_date, end_date);
-      return data.data as unknown as Meeting[];
+      return (data.data as any)?.after_hours_meetings ?? [];
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
