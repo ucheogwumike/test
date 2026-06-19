@@ -69,14 +69,33 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
     try {
       const redirectUri = Linking.createURL('auth/callback');
       const { data } = await oauthApi.getGoogleAuthUrl(redirectUri);
-      const result = await WebBrowser.openAuthSessionAsync(data.data!.auth_url, redirectUri);
-      if (result.type === 'success') {
-        const { queryParams } = Linking.parse(result.url);
+
+      let linkingResolve: ((url: string) => void) | null = null;
+      const linkingPromise = new Promise<string>(resolve => { linkingResolve = resolve; });
+      const sub = Linking.addEventListener('url', ({ url }) => {
+        if (url.startsWith(redirectUri) || url.startsWith('reviel://auth/callback')) {
+          linkingResolve?.(url);
+        }
+      });
+
+      const browserResult = await WebBrowser.openAuthSessionAsync(data.data!.auth_url, redirectUri);
+
+      let callbackUrl: string | null = null;
+      if (browserResult.type === 'success') {
+        callbackUrl = browserResult.url;
+      } else {
+        callbackUrl = await Promise.race([
+          linkingPromise,
+          new Promise<null>(r => setTimeout(() => r(null), 3000)),
+        ]);
+      }
+      sub.remove();
+
+      if (callbackUrl) {
+        const { queryParams } = Linking.parse(callbackUrl);
         const token = queryParams?.token as string | undefined;
         const sessionId = queryParams?.session_id as string | undefined;
-        if (token) {
-          dispatch(loginWithGoogle({ token, sessionId }));
-        }
+        if (token) dispatch(loginWithGoogle({ token, sessionId }));
       }
     } catch {
       // auth failed — user can retry
