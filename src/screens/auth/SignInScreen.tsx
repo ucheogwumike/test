@@ -24,9 +24,12 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [googleError, setGoogleError] = useState('');
 
   const handleGoogleSignIn = async () => {
+    setGoogleError('');
     setGoogleLoading(true);
+    let sub: { remove: () => void } | null = null;
     try {
       const redirectUri = Linking.createURL('auth/callback');
       const { data } = await oauthApi.getGoogleAuthUrl(redirectUri);
@@ -34,19 +37,38 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
       // On some Android devices Chrome Custom Tabs don't signal the redirect back to
       // openAuthSessionAsync (returns 'cancel' even when OAuth succeeded). Register a
       // Linking listener first so we can catch the deep link as a fallback.
+      // let linkingResolve: ((url: string) => void) | null = null;
+      // const linkingPromise = new Promise<string>(resolve => { linkingResolve = resolve; });
+      // const sub = Linking.addEventListener('url', ({ url }) => {
+      //   if (url.startsWith(redirectUri) || url.startsWith('reviel://auth/callback')) {
+      //     linkingResolve?.(url);
+      //   }
+      // });
       let linkingResolve: ((url: string) => void) | null = null;
-      const linkingPromise = new Promise<string>(resolve => { linkingResolve = resolve; });
-      const sub = Linking.addEventListener('url', ({ url }) => {
-        if (url.startsWith(redirectUri) || url.startsWith('reviel://auth/callback')) {
-          linkingResolve?.(url);
-        }
+      const linkingPromise = new Promise<string>((resolve) => {
+      linkingResolve = resolve;
+       });
+
+      sub = Linking.addEventListener('url', ({ url }) => {
+      // Use a more inclusive check to capture variations in schemes (Expo Go vs Production)
+      if (url.includes('auth/callback')) {
+        linkingResolve?.(url);
+      }
       });
 
-      const browserResult = await WebBrowser.openAuthSessionAsync(data.data!.auth_url, redirectUri);
+      const browserPromise = WebBrowser.openAuthSessionAsync(data.data!.auth_url, redirectUri);
+
+      const result = await Promise.race([
+      browserPromise,
+      linkingPromise.then(url => ({ type: 'success', url })),
+      new Promise<null>(r => setTimeout(() => r(null), 5000)), // Bumped to 5s for slower devices
+      ]);
+
+      // const browserResult = await WebBrowser.openAuthSessionAsync(data.data!.auth_url, redirectUri);
 
       let callbackUrl: string | null = null;
-      if (browserResult.type === 'success') {
-        callbackUrl = browserResult.url;
+      if (result && typeof result === 'object' && result.type === 'success') {
+      callbackUrl = result.url;
       } else {
         // Browser didn't capture the redirect — wait up to 3 s for the Linking event
         callbackUrl = await Promise.race([
@@ -54,17 +76,24 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
           new Promise<null>(r => setTimeout(() => r(null), 3000)),
         ]);
       }
+      if (sub) {
       sub.remove();
+      sub = null;
+    }
 
       if (callbackUrl) {
         const { queryParams } = Linking.parse(callbackUrl);
         const token = queryParams?.token as string | undefined;
         const sessionId = queryParams?.session_id as string | undefined;
         if (token) dispatch(loginWithGoogle({ token, sessionId }));
+      } else {
+        setGoogleError('Google sign-in failed. Please try again.');
       }
-    } catch {
+    } catch (error) {
       // auth failed — user can retry
+      console.error('Google Sign-In error:', error);
     } finally {
+      if (sub) sub.remove();
       setGoogleLoading(false);
     }
   };
@@ -92,9 +121,9 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
         <Text style={styles.title}>Welcome Back!</Text>
         <Text style={styles.subtitle}>Please sign in to continue using Reviel</Text>
 
-        {error ? (
+        {(error || googleError) ? (
           <View style={styles.errorBox}>
-            <Text style={styles.errorText}>{error}</Text>
+            <Text style={styles.errorText}>{error || googleError}</Text>
           </View>
         ) : null}
 

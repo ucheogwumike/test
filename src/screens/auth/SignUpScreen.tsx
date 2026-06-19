@@ -65,41 +65,59 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
       setLocalError('Please accept the Terms of Use and Privacy Policy.');
       return;
     }
+    setLocalError('');
     setGoogleLoading(true);
+    let sub: { remove: () => void } | null = null;
     try {
       const redirectUri = Linking.createURL('auth/callback');
       const { data } = await oauthApi.getGoogleAuthUrl(redirectUri);
 
       let linkingResolve: ((url: string) => void) | null = null;
-      const linkingPromise = new Promise<string>(resolve => { linkingResolve = resolve; });
-      const sub = Linking.addEventListener('url', ({ url }) => {
-        if (url.startsWith(redirectUri) || url.startsWith('reviel://auth/callback')) {
+      const linkingPromise = new Promise<string>((resolve) => {
+        linkingResolve = resolve;
+      });
+
+      sub = Linking.addEventListener('url', ({ url }) => {
+        if (url.includes('auth/callback')) {
           linkingResolve?.(url);
         }
       });
 
-      const browserResult = await WebBrowser.openAuthSessionAsync(data.data!.auth_url, redirectUri);
+      const browserPromise = WebBrowser.openAuthSessionAsync(data.data!.auth_url, redirectUri);
+
+      const result = await Promise.race([
+        browserPromise,
+        linkingPromise.then(url => ({ type: 'success', url })),
+        new Promise<null>(r => setTimeout(() => r(null), 5000)),
+      ]);
 
       let callbackUrl: string | null = null;
-      if (browserResult.type === 'success') {
-        callbackUrl = browserResult.url;
+      if (result && typeof result === 'object' && result.type === 'success') {
+        callbackUrl = result.url;
       } else {
         callbackUrl = await Promise.race([
           linkingPromise,
           new Promise<null>(r => setTimeout(() => r(null), 3000)),
         ]);
       }
-      sub.remove();
+
+      if (sub) {
+        sub.remove();
+        sub = null;
+      }
 
       if (callbackUrl) {
         const { queryParams } = Linking.parse(callbackUrl);
         const token = queryParams?.token as string | undefined;
         const sessionId = queryParams?.session_id as string | undefined;
         if (token) dispatch(loginWithGoogle({ token, sessionId }));
+      } else {
+        setLocalError('Google sign-up failed. Please try again.');
       }
     } catch {
       // auth failed — user can retry
     } finally {
+      if (sub) sub.remove();
       setGoogleLoading(false);
     }
   };
