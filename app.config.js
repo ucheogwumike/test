@@ -76,7 +76,7 @@ module.exports = {
       intentFilters: [
         {
           action: 'VIEW',
-          autoVerify: true,
+          autoVerify: false,
           data: [{ scheme: 'reviel' }],
           category: ['BROWSABLE', 'DEFAULT'],
         },
