@@ -30,21 +30,21 @@ export function useWeather() {
   const { current, cached, isLoading } = useAppSelector(s => s.integrations.weather);
 
   const refresh = useCallback(async () => {
-    // Prefer cached — avoids needing location permission on every load
-    const result = await dispatch(fetchCachedWeather());
-    if (result.meta.requestStatus === 'fulfilled') return;
+    // Load cached data immediately so the UI has something to show
+    dispatch(fetchCachedWeather());
 
-    // No cache: request location then fetch fresh data
+    // Always try to get real device location for an accurate reading
     try {
       const { lat, lon } = await getLocation();
       dispatch(fetchCurrentWeather({ lat, lon }));
     } catch {
-      // Location denied or unavailable — weather signals stay hidden
+      // Location denied or unavailable — cached value stays visible
     }
   }, [dispatch]);
 
   useEffect(() => { refresh(); }, []);
 
+  // Prefer the freshly-fetched location-based reading over the cached one
   const data = current ?? cached;
   if (!data) return { weatherSignal: null, isLoading, refresh };
 
