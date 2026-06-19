@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity,
-  StyleSheet, ActivityIndicator, AppState, Alert,
+  StyleSheet, ActivityIndicator, AppState,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
@@ -15,6 +15,7 @@ import {
   fetchCalendarStatus,
 } from '../../../store/slices/integrationsSlice';
 import SettingsHeader from './SettingsHeader';
+import AppModal from '../../../components/AppModal';
 import type { SettingsNavProps } from './types';
 
 type ServiceKey = 'health' | 'calendar';
@@ -40,8 +41,8 @@ const SERVICE_CONFIG: Record<ServiceKey, ServiceConfig> = {
     icon: 'fitness-outline',
     iconColor: 'rgba(80,180,120,0.6)',
     whatWeRead: [
-      { icon: 'pulse-outline',      title: 'Heart Rate Variability', desc: 'HRV reflects your nervous system recovery' },
-      { icon: 'heart-outline',      title: 'Recent Heart Rate',       desc: 'Elevated resting HR can signal stress' },
+      { icon: 'pulse-outline', title: 'Heart Rate Variability', desc: 'HRV reflects your nervous system recovery' },
+      { icon: 'heart-outline', title: 'Recent Heart Rate',      desc: 'Elevated resting HR can signal stress' },
     ],
     privacyNote: 'Raw health values are never stored. Only derived signals (e.g. "recovery low today") are used.',
     connectLabel: 'Connect Google Health',
@@ -55,8 +56,8 @@ const SERVICE_CONFIG: Record<ServiceKey, ServiceConfig> = {
     icon: 'calendar-outline',
     iconColor: 'rgba(80,130,255,0.6)',
     whatWeRead: [
-      { icon: 'layers-outline', title: 'Meeting Density',       desc: 'Number of events per day to detect cognitive overload' },
-      { icon: 'time-outline',   title: 'After-hours events',    desc: 'Late meetings signal burnout risk' },
+      { icon: 'layers-outline', title: 'Meeting Density',    desc: 'Number of events per day to detect cognitive overload' },
+      { icon: 'time-outline',   title: 'After-hours events', desc: 'Late meetings signal burnout risk' },
     ],
     privacyNote: 'Event titles, attendees, and meeting content are never read or stored. We only see timestamp and event count.',
     connectLabel: 'Connect Calendar',
@@ -66,9 +67,9 @@ const SERVICE_CONFIG: Record<ServiceKey, ServiceConfig> = {
 };
 
 export default function IntegrationDetailScreen({ navigate, goBack, params }: SettingsNavProps) {
-  const dispatch   = useAppDispatch();
-  const service    = (params?.service ?? 'calendar') as ServiceKey;
-  const config     = SERVICE_CONFIG[service] ?? SERVICE_CONFIG.calendar;
+  const dispatch = useAppDispatch();
+  const service  = (params?.service ?? 'calendar') as ServiceKey;
+  const config   = SERVICE_CONFIG[service] ?? SERVICE_CONFIG.calendar;
 
   const googleHealth = useAppSelector(s => s.integrations.googleHealth);
   const calendar     = useAppSelector(s => s.integrations.calendar);
@@ -76,27 +77,16 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
   const isConnected = service === 'health' ? googleHealth.connected : calendar.connected;
   const isLoading   = service === 'health' ? googleHealth.isLoading : calendar.isLoading;
 
-  const [connecting,    setConnecting]    = useState(false);
-  const [disconnecting, setDisconnecting] = useState(false);
+  const [connecting,      setConnecting]      = useState(false);
+  const [disconnecting,   setDisconnecting]   = useState(false);
+  const [confirmVisible,  setConfirmVisible]  = useState(false);
   const wasConnecting = useRef(false);
 
-  const handleDisconnect = () => {
-    Alert.alert(
-      `Disconnect ${config.subtitle}?`,
-      'Reviel will stop reading data from this source. You can reconnect at any time.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Disconnect',
-          style: 'destructive',
-          onPress: async () => {
-            setDisconnecting(true);
-            await dispatch(service === 'health' ? disconnectGoogleHealth() : disconnectCalendar());
-            setDisconnecting(false);
-          },
-        },
-      ],
-    );
+  const confirmDisconnect = async () => {
+    setConfirmVisible(false);
+    setDisconnecting(true);
+    await dispatch(service === 'health' ? disconnectGoogleHealth() : disconnectCalendar());
+    setDisconnecting(false);
   };
 
   const fetchStatus = () => service === 'health'
@@ -134,12 +124,12 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
   return (
     <View style={{ flex: 1 }}>
       <SettingsHeader title={config.subtitle} onBack={goBack} />
+
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        {/* Hero icon */}
         <View style={[styles.heroIcon, { backgroundColor: config.iconColor }]}>
           <Ionicons name={config.icon as any} size={36} color="#ffffff" />
         </View>
@@ -147,7 +137,6 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
         <Text style={styles.title}>{config.title}</Text>
         <Text style={styles.description}>{config.description}</Text>
 
-        {/* What we'll read */}
         <Text style={styles.sectionLabel}>WHAT WE'LL READ</Text>
         <View style={styles.card}>
           {config.whatWeRead.map((item, i) => (
@@ -166,13 +155,11 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
           ))}
         </View>
 
-        {/* Privacy note */}
         <View style={styles.privacyNote}>
           <Ionicons name="lock-closed-outline" size={14} color="rgba(255,255,255,0.45)" />
           <Text style={styles.privacyText}>{config.privacyNote}</Text>
         </View>
 
-        {/* CTA */}
         {isConnected ? (
           <>
             <View style={styles.connectedBanner}>
@@ -181,7 +168,7 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
             </View>
             <TouchableOpacity
               style={[styles.disconnectBtn, disconnecting && { opacity: 0.5 }]}
-              onPress={handleDisconnect}
+              onPress={() => setConfirmVisible(true)}
               disabled={disconnecting}
               activeOpacity={0.7}
             >
@@ -209,6 +196,17 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
           <Text style={styles.skipText}>Maybe Later</Text>
         </TouchableOpacity>
       </ScrollView>
+
+      <AppModal
+        visible={confirmVisible}
+        title={`Disconnect ${config.subtitle}?`}
+        message="Reviel will stop reading data from this source. You can reconnect at any time."
+        onDismiss={() => setConfirmVisible(false)}
+        buttons={[
+          { label: 'Cancel', cancel: true },
+          { label: 'Disconnect', destructive: true, onPress: confirmDisconnect },
+        ]}
+      />
     </View>
   );
 }
@@ -353,4 +351,5 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: 'rgba(255,90,90,0.9)',
   },
+
 });
