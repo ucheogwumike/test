@@ -2,21 +2,35 @@ require('dotenv').config();
 
 const { withAndroidManifest } = require('@expo/config-plugins');
 
-// PACKAGE_USAGE_STATS is a privileged permission — it must be declared with
-// tools:ignore="ProtectedPermissions" or the build tools may strip it, which
-// prevents the app from appearing in Android's Usage Access settings screen.
-const withUsageStatsPermission = (config) => {
+// Permissions that plugins inject but Reviel does not use.
+const BLOCKED_PERMISSIONS = new Set([
+  'android.permission.SYSTEM_ALERT_WINDOW',
+  'android.permission.RECORD_AUDIO',
+  'android.permission.MODIFY_AUDIO_SETTINGS',
+  'android.permission.WRITE_CONTACTS',
+  'android.permission.READ_EXTERNAL_STORAGE',
+  'android.permission.WRITE_EXTERNAL_STORAGE',
+]);
+
+const withAndroidPermissions = (config) => {
   return withAndroidManifest(config, (mod) => {
     const manifest = mod.modResults.manifest;
 
     if (!manifest.$) manifest.$ = {};
     manifest.$['xmlns:tools'] = 'http://schemas.android.com/tools';
 
+    // Remove unwanted permissions injected by third-party plugins
+    if (manifest['uses-permission']) {
+      manifest['uses-permission'] = manifest['uses-permission'].filter(
+        (p) => !BLOCKED_PERMISSIONS.has(p.$?.['android:name']),
+      );
+    }
+
+    // Add PACKAGE_USAGE_STATS with tools:ignore so the build tools don't strip it
     const permissions = manifest['uses-permission'] ?? [];
     const alreadyAdded = permissions.some(
       (p) => p.$?.['android:name'] === 'android.permission.PACKAGE_USAGE_STATS',
     );
-
     if (!alreadyAdded) {
       permissions.push({
         $: {
@@ -81,7 +95,7 @@ module.exports = {
           contactsPermission: 'Allow Reviel to access your contacts so you can reach out to someone you trust.',
         },
       ],
-      withUsageStatsPermission,
+      withAndroidPermissions,
     ],
     extra: {
       apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://server.reviel.app',
