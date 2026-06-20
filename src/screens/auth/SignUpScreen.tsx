@@ -9,8 +9,8 @@ import {
   Platform,
   ScrollView,
   ActivityIndicator,
+  AppState,
 } from "react-native";
-import * as WebBrowser from "expo-web-browser";
 import * as Linking from "expo-linking";
 import { Ionicons, AntDesign } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -24,8 +24,6 @@ import {
 } from "../../store/slices/authSlice";
 import { oauthApi } from "../../api/auth";
 import type { SignUpScreenProps } from "../../types/navigation";
-
-WebBrowser.maybeCompleteAuthSession();
 
 export default function SignUpScreen({ navigation }: SignUpScreenProps) {
   const insets = useSafeAreaInsets();
@@ -93,69 +91,64 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
     setLocalError("");
     setGoogleLoading(true);
 
-    let sub: { remove: () => void } | undefined;
+    let linkingSub: { remove: () => void } | undefined;
+    let appStateSub: { remove: () => void } | undefined;
+
+    const cleanup = () => {
+      linkingSub?.remove();
+      appStateSub?.remove();
+      linkingSub = undefined;
+      appStateSub = undefined;
+    };
 
     try {
       const redirectUri = Linking.createURL("auth/callback");
       const { data } = await oauthApi.getGoogleAuthUrl(redirectUri);
 
-      let linkingUrl: string | undefined;
-      let resolveLinking: (() => void) | undefined;
-
-      sub = Linking.addEventListener("url", ({ url }) => {
+      linkingSub = Linking.addEventListener("url", ({ url }) => {
         if (url.startsWith("reviel://auth/callback") || url.startsWith("reviel://oauth")) {
-          linkingUrl = url;
-          resolveLinking?.();
+          cleanup();
+
+          const query = url.split("?")[1] ?? "";
+          const params: Record<string, string> = {};
+          query.split("&").forEach((pair) => {
+            const [k, v] = pair.split("=");
+            if (k) params[decodeURIComponent(k)] = decodeURIComponent(v ?? "");
+          });
+          const token = params.token;
+          const sessionId = params.session_id;
+
+          if (!token) {
+            setLocalError("Invalid login response. Please try again.");
+            setGoogleLoading(false);
+            return;
+          }
+
+          dispatch(loginWithGoogle({ token, sessionId }));
+          setGoogleLoading(false);
         }
       });
 
-      const result = await WebBrowser.openAuthSessionAsync(
-        data.data!.auth_url,
-        redirectUri,
-      );
-
-      const rawUrl = result.type === "success" ? result.url : undefined;
-
-      // linkingUrl comes from the Android Intent and always carries the full URI
-      // including query params. rawUrl (from Chrome Custom Tabs) sometimes has
-      // params stripped on certain Android/Chrome versions, so prefer linkingUrl.
-      let callbackUrl: string | undefined = linkingUrl ?? rawUrl;
-
-      // On Samsung/Oppo, dismiss fires before the Intent is delivered to the app.
-      // Wait up to 10 s for the Linking event to arrive before giving up.
-      if (!callbackUrl) {
-        callbackUrl = await new Promise<string | undefined>((resolve) => {
-          resolveLinking = () => resolve(linkingUrl);
-          setTimeout(() => resolve(undefined), 10000);
-        });
-      }
-
-      sub.remove();
-      sub = undefined;
-
-      if (callbackUrl) {
-        const query = callbackUrl.split("?")[1] ?? "";
-        const params: Record<string, string> = {};
-        query.split("&").forEach((pair) => {
-          const [k, v] = pair.split("=");
-          if (k) params[decodeURIComponent(k)] = decodeURIComponent(v ?? "");
-        });
-        const token = params.token;
-        const sessionId = params.session_id;
-
-        if (!token) {
-          setLocalError("Invalid login response. Please try again.");
-          return;
+      let wentToBackground = false;
+      appStateSub = AppState.addEventListener("change", (nextState) => {
+        if (nextState === "background" || nextState === "inactive") {
+          wentToBackground = true;
+        } else if (nextState === "active" && wentToBackground) {
+          setTimeout(() => {
+            if (linkingSub) {
+              cleanup();
+              setGoogleLoading(false);
+              setLocalError("Google sign-up was cancelled. Please try again.");
+            }
+          }, 1000);
         }
+      });
 
-        dispatch(loginWithGoogle({ token, sessionId }));
-      } else {
-        setLocalError("Google sign-up was cancelled. Please try again.");
-      }
+      await Linking.openURL(data.data!.auth_url);
+
     } catch {
+      cleanup();
       setLocalError("Google sign-up failed. Please try again.");
-    } finally {
-      sub?.remove();
       setGoogleLoading(false);
     }
   };
