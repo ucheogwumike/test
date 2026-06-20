@@ -93,17 +93,19 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
     setLocalError("");
     setGoogleLoading(true);
 
+    let sub: { remove: () => void } | undefined;
+
     try {
       const redirectUri = Linking.createURL("auth/callback");
       const { data } = await oauthApi.getGoogleAuthUrl(redirectUri);
 
-      // Capture the redirect URL via Linking before the browser opens —
-      // on some Android devices Custom Tabs returns 'dismiss' even when
-      // OAuth completed, so we need this as a fallback.
       let linkingUrl: string | undefined;
-      const sub = Linking.addEventListener("url", ({ url }) => {
+      let resolveLinking: (() => void) | undefined;
+
+      sub = Linking.addEventListener("url", ({ url }) => {
         if (url.startsWith("reviel://auth/callback") || url.startsWith("reviel://oauth")) {
           linkingUrl = url;
+          resolveLinking?.();
         }
       });
 
@@ -113,14 +115,26 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
         { createTask: false },
       );
 
-      sub.remove();
+      let callbackUrl = result.type === "success" ? result.url : undefined;
 
-      const callbackUrl = (result.type === "success" ? result.url : undefined) ?? linkingUrl;
+      // On Samsung/Oppo, dismiss can fire before the deep link intent arrives.
+      // Give the OS a short grace window to deliver it before giving up.
+      if (!callbackUrl && !linkingUrl) {
+        callbackUrl = await new Promise<string | undefined>((resolve) => {
+          resolveLinking = () => resolve(linkingUrl);
+          setTimeout(() => resolve(undefined), 10000);
+        });
+      } else {
+        callbackUrl = callbackUrl ?? linkingUrl;
+      }
+
+      sub.remove();
+      sub = undefined;
 
       if (callbackUrl) {
         const query = callbackUrl.split("?")[1] ?? "";
         const params: Record<string, string> = {};
-        query.split("&").forEach(pair => {
+        query.split("&").forEach((pair) => {
           const [k, v] = pair.split("=");
           if (k) params[decodeURIComponent(k)] = decodeURIComponent(v ?? "");
         });
@@ -139,6 +153,7 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
     } catch {
       setLocalError("Google sign-up failed. Please try again.");
     } finally {
+      sub?.remove();
       setGoogleLoading(false);
     }
   };
