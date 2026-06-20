@@ -83,7 +83,7 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
         }
       });
 
-      const browserPromise = WebBrowser.openAuthSessionAsync(data.data!.auth_url, redirectUri);
+      const browserPromise = WebBrowser.openAuthSessionAsync(data.data!.auth_url, redirectUri, { createTask: false });
 
       const result = await Promise.race([
         browserPromise,
