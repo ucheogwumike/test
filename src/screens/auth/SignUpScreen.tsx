@@ -60,67 +60,111 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
     }
   };
 
+  // const handleGoogleSignUp = async () => {
+  //   if (!termsAccepted) {
+  //     setLocalError('Please accept the Terms of Use and Privacy Policy.');
+  //     return;
+  //   }
+  //   setLocalError('');
+  //   setGoogleLoading(true);
+  //   let sub: { remove: () => void } | null = null;
+  //   try {
+  //     const redirectUri = Linking.createURL('auth/callback');
+  //     const { data } = await oauthApi.getGoogleAuthUrl(redirectUri);
+
+  //     let linkingResolve: ((url: string) => void) | null = null;
+  //     const linkingPromise = new Promise<string>((resolve) => {
+  //       linkingResolve = resolve;
+  //     });
+
+  //     sub = Linking.addEventListener('url', ({ url }) => {
+  //       if (url.includes('auth/callback')) {
+  //         linkingResolve?.(url);
+  //       }
+  //     });
+
+  //     const browserPromise = WebBrowser.openAuthSessionAsync(data.data!.auth_url, redirectUri, { createTask: false });
+
+  //     const result = await Promise.race([
+  //       browserPromise,
+  //       linkingPromise.then(url => ({ type: 'success', url })),
+  //       new Promise<null>(r => setTimeout(() => r(null), 35000)),
+  //     ]);
+
+  //     let callbackUrl: string | null = null;
+  //     if (result && typeof result === 'object' && result.type === 'success') {
+  //       callbackUrl = result.url;
+  //     } else {
+  //       callbackUrl = await Promise.race([
+  //         linkingPromise,
+  //         new Promise<null>(r => setTimeout(() => r(null), 35000)),
+  //       ]);
+  //     }
+
+  //     if (sub) {
+  //       sub.remove();
+  //       sub = null;
+  //     }
+
+  //     if (callbackUrl) {
+  //       const { queryParams } = Linking.parse(callbackUrl);
+  //       const token = queryParams?.token as string | undefined;
+  //       const sessionId = queryParams?.session_id as string | undefined;
+  //       if (token) dispatch(loginWithGoogle({ token, sessionId }));
+  //     } else {
+  //       setLocalError('Google sign-up failed. Please try again.');
+  //     }
+  //   } catch {
+  //     // auth failed — user can retry
+  //   } finally {
+  //     if (sub) sub.remove();
+  //     setGoogleLoading(false);
+  //   }
+  // };
+
   const handleGoogleSignUp = async () => {
-    if (!termsAccepted) {
-      setLocalError('Please accept the Terms of Use and Privacy Policy.');
+  if (!termsAccepted) {
+    setLocalError('Please accept the Terms of Use and Privacy Policy.');
+    return;
+  }
+
+  setLocalError('');
+  setGoogleLoading(true);
+
+  try {
+    const redirectUri = Linking.createURL('auth/callback');
+
+    const { data } = await oauthApi.getGoogleAuthUrl(redirectUri);
+
+    const result = await WebBrowser.openAuthSessionAsync(
+      data.data!.auth_url,
+      redirectUri,
+      { createTask: false }
+    );
+
+    // ONLY accept success
+    if (result.type !== 'success') {
+      setLocalError('Google sign-up was cancelled. Please try again.');
       return;
     }
-    setLocalError('');
-    setGoogleLoading(true);
-    let sub: { remove: () => void } | null = null;
-    try {
-      const redirectUri = Linking.createURL('auth/callback');
-      const { data } = await oauthApi.getGoogleAuthUrl(redirectUri);
 
-      let linkingResolve: ((url: string) => void) | null = null;
-      const linkingPromise = new Promise<string>((resolve) => {
-        linkingResolve = resolve;
-      });
+    const { queryParams } = Linking.parse(result.url);
 
-      sub = Linking.addEventListener('url', ({ url }) => {
-        if (url.includes('auth/callback')) {
-          linkingResolve?.(url);
-        }
-      });
+    const token = queryParams?.token as string | undefined;
+    const sessionId = queryParams?.session_id as string | undefined;
 
-      const browserPromise = WebBrowser.openAuthSessionAsync(data.data!.auth_url, redirectUri, { createTask: false });
-
-      const result = await Promise.race([
-        browserPromise,
-        linkingPromise.then(url => ({ type: 'success', url })),
-        new Promise<null>(r => setTimeout(() => r(null), 35000)),
-      ]);
-
-      let callbackUrl: string | null = null;
-      if (result && typeof result === 'object' && result.type === 'success') {
-        callbackUrl = result.url;
-      } else {
-        callbackUrl = await Promise.race([
-          linkingPromise,
-          new Promise<null>(r => setTimeout(() => r(null), 35000)),
-        ]);
-      }
-
-      if (sub) {
-        sub.remove();
-        sub = null;
-      }
-
-      if (callbackUrl) {
-        const { queryParams } = Linking.parse(callbackUrl);
-        const token = queryParams?.token as string | undefined;
-        const sessionId = queryParams?.session_id as string | undefined;
-        if (token) dispatch(loginWithGoogle({ token, sessionId }));
-      } else {
-        setLocalError('Google sign-up failed. Please try again.');
-      }
-    } catch {
-      // auth failed — user can retry
-    } finally {
-      if (sub) sub.remove();
-      setGoogleLoading(false);
+    if (!token) {
+      setLocalError('Invalid login response. Please try again.');
+      return;
     }
-  };
+
+    dispatch(loginWithGoogle({ token, sessionId }));
+  } catch (e) {
+    setLocalError('Google sign-up failed. Please try again.');
+  } finally {
+    setGoogleLoading(false);
+  }
+};
 
   const displayError = localError || error;
 

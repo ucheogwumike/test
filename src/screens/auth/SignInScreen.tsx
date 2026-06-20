@@ -29,71 +29,35 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
   const handleGoogleSignIn = async () => {
     setGoogleError('');
     setGoogleLoading(true);
-    let sub: { remove: () => void } | null = null;
+
     try {
       const redirectUri = Linking.createURL('auth/callback');
       const { data } = await oauthApi.getGoogleAuthUrl(redirectUri);
 
-      // On some Android devices Chrome Custom Tabs don't signal the redirect back to
-      // openAuthSessionAsync (returns 'cancel' even when OAuth succeeded). Register a
-      // Linking listener first so we can catch the deep link as a fallback.
-      // let linkingResolve: ((url: string) => void) | null = null;
-      // const linkingPromise = new Promise<string>(resolve => { linkingResolve = resolve; });
-      // const sub = Linking.addEventListener('url', ({ url }) => {
-      //   if (url.startsWith(redirectUri) || url.startsWith('reviel://auth/callback')) {
-      //     linkingResolve?.(url);
-      //   }
-      // });
-      let linkingResolve: ((url: string) => void) | null = null;
-      const linkingPromise = new Promise<string>((resolve) => {
-      linkingResolve = resolve;
-       });
+      const result = await WebBrowser.openAuthSessionAsync(
+        data.data!.auth_url,
+        redirectUri,
+        { createTask: false },
+      );
 
-      sub = Linking.addEventListener('url', ({ url }) => {
-      // Use a more inclusive check to capture variations in schemes (Expo Go vs Production)
-      if (url.includes('auth/callback')) {
-        linkingResolve?.(url);
+      if (result.type !== 'success') {
+        setGoogleError('Google sign-in was cancelled. Please try again.');
+        return;
       }
-      });
 
-      const browserPromise = WebBrowser.openAuthSessionAsync(data.data!.auth_url, redirectUri,{ createTask: false });
+      const { queryParams } = Linking.parse(result.url);
+      const token = queryParams?.token as string | undefined;
+      const sessionId = queryParams?.session_id as string | undefined;
 
-      const result = await Promise.race([
-      browserPromise,
-      linkingPromise.then(url => ({ type: 'success', url })),
-      new Promise<null>(r => setTimeout(() => r(null), 35000)), // Bumped to 5s for slower devices
-      ]);
-
-      // const browserResult = await WebBrowser.openAuthSessionAsync(data.data!.auth_url, redirectUri);
-
-      let callbackUrl: string | null = null;
-      if (result && typeof result === 'object' && result.type === 'success') {
-      callbackUrl = result.url;
-      } else {
-        // Browser didn't capture the redirect — wait up to 3 s for the Linking event
-        callbackUrl = await Promise.race([
-          linkingPromise,
-          new Promise<null>(r => setTimeout(() => r(null), 35000)),
-        ]);
+      if (!token) {
+        setGoogleError('Invalid login response. Please try again.');
+        return;
       }
-      if (sub) {
-      sub.remove();
-      sub = null;
-    }
 
-      if (callbackUrl) {
-        const { queryParams } = Linking.parse(callbackUrl);
-        const token = queryParams?.token as string | undefined;
-        const sessionId = queryParams?.session_id as string | undefined;
-        if (token) dispatch(loginWithGoogle({ token, sessionId }));
-      } else {
-        setGoogleError('Google sign-in failed. Please try again.');
-      }
-    } catch (error) {
-      // auth failed — user can retry
-      console.error('Google Sign-In error:', error);
+      dispatch(loginWithGoogle({ token, sessionId }));
+    } catch {
+      setGoogleError('Google sign-in failed. Please try again.');
     } finally {
-      if (sub) sub.remove();
       setGoogleLoading(false);
     }
   };
