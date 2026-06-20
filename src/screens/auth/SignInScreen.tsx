@@ -64,17 +64,20 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
         { createTask: false },
       );
 
-      let callbackUrl = result.type === "success" ? result.url : undefined;
+      const rawUrl = result.type === "success" ? result.url : undefined;
 
-      // On Samsung/Oppo, dismiss can fire before the deep link intent arrives.
-      // Give the OS a short grace window to deliver it before giving up.
-      if (!callbackUrl && !linkingUrl) {
+      // linkingUrl comes from the Android Intent and always carries the full URI
+      // including query params. rawUrl (from Chrome Custom Tabs) sometimes has
+      // params stripped on certain Android/Chrome versions, so prefer linkingUrl.
+      let callbackUrl: string | undefined = linkingUrl ?? rawUrl;
+
+      // On Samsung/Oppo, dismiss fires before the Intent is delivered to the app.
+      // Wait up to 10 s for the Linking event to arrive before giving up.
+      if (!callbackUrl) {
         callbackUrl = await new Promise<string | undefined>((resolve) => {
           resolveLinking = () => resolve(linkingUrl);
           setTimeout(() => resolve(undefined), 10000);
         });
-      } else {
-        callbackUrl = callbackUrl ?? linkingUrl;
       }
 
       sub.remove();
