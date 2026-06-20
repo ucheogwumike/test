@@ -51,7 +51,9 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
       // OAuth completed, so we need this as a fallback.
       let linkingUrl: string | undefined;
       const sub = Linking.addEventListener("url", ({ url }) => {
-        if (url.startsWith("reviel://")) linkingUrl = url;
+        if (url.startsWith("reviel://auth/callback") || url.startsWith("reviel://oauth")) {
+          linkingUrl = url;
+        }
       });
 
       const result = await WebBrowser.openAuthSessionAsync(
@@ -65,9 +67,14 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
       const callbackUrl = (result.type === "success" ? result.url : undefined) ?? linkingUrl;
 
       if (callbackUrl) {
-        const { queryParams } = Linking.parse(callbackUrl);
-        const token = queryParams?.token as string | undefined;
-        const sessionId = queryParams?.session_id as string | undefined;
+        const query = callbackUrl.split("?")[1] ?? "";
+        const params: Record<string, string> = {};
+        query.split("&").forEach(pair => {
+          const [k, v] = pair.split("=");
+          if (k) params[decodeURIComponent(k)] = decodeURIComponent(v ?? "");
+        });
+        const token = params.token;
+        const sessionId = params.session_id;
 
         if (!token) {
           setGoogleError("Invalid login response. Please try again.");
