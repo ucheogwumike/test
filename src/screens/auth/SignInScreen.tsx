@@ -174,7 +174,7 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
 
         dispatch(loginWithGoogle({ token, sessionId }));
       } else {
-        setGoogleError("Google sign-in was cancelled. Please try again.");
+        setGoogleError(`Cancelled. result=${JSON.stringify(result)} url=${callbackUrl ?? "none"}`);
       }
     } catch (error) {
       console.error(error);
