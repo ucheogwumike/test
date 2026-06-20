@@ -142,23 +142,36 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
       { createTask: false }
     );
 
+    let callbackUrl: string | null = null;
+
     // ONLY accept success
-    if (result.type !== 'success') {
-      setLocalError('Google sign-up was cancelled. Please try again.');
-      return;
-    }
+    // if (result.type !== 'success') {
+    //   setLocalError('Google sign-up was cancelled. Please try again.');
+    //   return;
+    // }
 
-    const { queryParams } = Linking.parse(result.url);
-
-    const token = queryParams?.token as string | undefined;
-    const sessionId = queryParams?.session_id as string | undefined;
-
-    if (!token) {
-      setLocalError('Invalid login response. Please try again.');
-      return;
-    }
-
-    dispatch(loginWithGoogle({ token, sessionId }));
+    if (result.type === "success") {
+           callbackUrl = result.url;
+         }
+   
+         if (!callbackUrl) {
+           callbackUrl = await Linking.getInitialURL();
+         }
+   
+         if (callbackUrl) {
+           const { queryParams } = Linking.parse(callbackUrl);
+           const token = queryParams?.token as string | undefined;
+           const sessionId = queryParams?.session_id as string | undefined;
+   
+           if (!token) {
+             setLocalError("Invalid login response. Please try again.");
+             return;
+           }
+   
+           dispatch(loginWithGoogle({ token, sessionId }));
+         }else{
+           setLocalError(`Google sign-in failed. Please try again.${result.type}, ${JSON.stringify(result)}`);
+         }
   } catch (e) {
     setLocalError('Google sign-up failed. Please try again.');
   } finally {

@@ -1,17 +1,29 @@
-import React, { useState } from 'react';
+import React, { useState } from "react";
 import {
-  View, Text, Image, TextInput, TouchableOpacity, StyleSheet,
-  KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator,
-} from 'react-native';
-import * as WebBrowser from 'expo-web-browser';
-import * as Linking from 'expo-linking';
-import { Ionicons, AntDesign } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useAppDispatch } from '../../hooks/useAppDispatch';
-import { useAppSelector } from '../../hooks/useAppSelector';
-import { login, clearError, loginWithGoogle } from '../../store/slices/authSlice';
-import { oauthApi } from '../../api/auth';
-import type { SignInScreenProps } from '../../types/navigation';
+  View,
+  Text,
+  Image,
+  TextInput,
+  TouchableOpacity,
+  StyleSheet,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  ActivityIndicator,
+} from "react-native";
+import * as WebBrowser from "expo-web-browser";
+import * as Linking from "expo-linking";
+import { Ionicons, AntDesign } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useAppDispatch } from "../../hooks/useAppDispatch";
+import { useAppSelector } from "../../hooks/useAppSelector";
+import {
+  login,
+  clearError,
+  loginWithGoogle,
+} from "../../store/slices/authSlice";
+import { oauthApi } from "../../api/auth";
+import type { SignInScreenProps } from "../../types/navigation";
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -20,18 +32,18 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
   const dispatch = useAppDispatch();
   const { isLoading, error } = useAppSelector((s) => s.auth);
 
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
-  const [googleError, setGoogleError] = useState('');
+  const [googleError, setGoogleError] = useState("");
 
   const handleGoogleSignIn = async () => {
-    setGoogleError('');
+    setGoogleError("");
     setGoogleLoading(true);
 
     try {
-      const redirectUri = Linking.createURL('auth/callback');
+      const redirectUri = Linking.createURL("auth/callback");
       const { data } = await oauthApi.getGoogleAuthUrl(redirectUri);
 
       const result = await WebBrowser.openAuthSessionAsync(
@@ -40,23 +52,37 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
         { createTask: false },
       );
 
-      if (result.type !== 'success') {
-        setGoogleError(`Google sign-in was cancelled. Please try again.${result.type}, ${JSON.stringify(result)}`);
-        return;
+      let callbackUrl: string | null = null;
+
+      // if (result.type !== 'success') {
+      //   setGoogleError(`Google sign-in was cancelled. Please try again.${result.type}, ${JSON.stringify(result)}`);
+      //   return;
+      // }
+
+      if (result.type === "success") {
+        callbackUrl = result.url;
       }
 
-      const { queryParams } = Linking.parse(result.url);
-      const token = queryParams?.token as string | undefined;
-      const sessionId = queryParams?.session_id as string | undefined;
-
-      if (!token) {
-        setGoogleError('Invalid login response. Please try again.');
-        return;
+      if (!callbackUrl) {
+        callbackUrl = await Linking.getInitialURL();
       }
 
-      dispatch(loginWithGoogle({ token, sessionId }));
+      if (callbackUrl) {
+        const { queryParams } = Linking.parse(callbackUrl);
+        const token = queryParams?.token as string | undefined;
+        const sessionId = queryParams?.session_id as string | undefined;
+
+        if (!token) {
+          setGoogleError("Invalid login response. Please try again.");
+          return;
+        }
+
+        dispatch(loginWithGoogle({ token, sessionId }));
+      }else{
+        setGoogleError(`Google sign-in failed. Please try again.${result.type}, ${JSON.stringify(result)}`);
+      }
     } catch {
-      setGoogleError('Google sign-in failed. Please try again.');
+      setGoogleError("Google sign-in failed. Please try again.");
     } finally {
       setGoogleLoading(false);
     }
@@ -71,21 +97,30 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
   return (
     <KeyboardAvoidingView
       style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       <View style={styles.overlay} pointerEvents="none" />
       <ScrollView
-        contentContainerStyle={[styles.inner, { paddingTop: insets.top + 20, paddingBottom: insets.bottom + 32 }]}
+        contentContainerStyle={[
+          styles.inner,
+          { paddingTop: insets.top + 20, paddingBottom: insets.bottom + 32 },
+        ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
         {/* Logo */}
-        <Image source={require('../../../assets/Reviel.png')} style={styles.logo} resizeMode="contain" />
+        <Image
+          source={require("../../../assets/Reviel.png")}
+          style={styles.logo}
+          resizeMode="contain"
+        />
 
         <Text style={styles.title}>Welcome Back!</Text>
-        <Text style={styles.subtitle}>Please sign in to continue using Reviel</Text>
+        <Text style={styles.subtitle}>
+          Please sign in to continue using Reviel
+        </Text>
 
-        {(error || googleError) ? (
+        {error || googleError ? (
           <View style={styles.errorBox}>
             <Text style={styles.errorText}>{error || googleError}</Text>
           </View>
@@ -116,14 +151,21 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
             secureTextEntry={!showPassword}
             autoCapitalize="none"
           />
-          <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={styles.eyeBtn}>
-            <Ionicons name={showPassword ? 'eye' : 'eye-off'} size={20} color="rgba(255,255,255,0.55)" />
+          <TouchableOpacity
+            onPress={() => setShowPassword(!showPassword)}
+            style={styles.eyeBtn}
+          >
+            <Ionicons
+              name={showPassword ? "eye" : "eye-off"}
+              size={20}
+              color="rgba(255,255,255,0.55)"
+            />
           </TouchableOpacity>
         </View>
 
         {/* Forgot password */}
         <TouchableOpacity
-          onPress={() => navigation.navigate('ForgotPassword')}
+          onPress={() => navigation.navigate("ForgotPassword")}
           style={styles.forgotRow}
         >
           <Text style={styles.forgotText}>Forgot Password?</Text>
@@ -160,16 +202,24 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
             <ActivityIndicator color="#ffffff" />
           ) : (
             <>
-              <AntDesign name="google" size={20} color="#ffffff" style={{ marginRight: 10 }} />
+              <AntDesign
+                name="google"
+                size={20}
+                color="#ffffff"
+                style={{ marginRight: 10 }}
+              />
               <Text style={styles.googleText}>Continue with Google</Text>
             </>
           )}
         </TouchableOpacity>
 
         {/* Create account link */}
-        <TouchableOpacity onPress={() => navigation.navigate('SignUp')} style={styles.createRow}>
+        <TouchableOpacity
+          onPress={() => navigation.navigate("SignUp")}
+          style={styles.createRow}
+        >
           <Text style={styles.createText}>
-            Don't have an account?{' '}
+            Don't have an account?{" "}
             <Text style={styles.createBold}>Create One</Text>
           </Text>
         </TouchableOpacity>
@@ -178,14 +228,14 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
   );
 }
 
-const INPUT_BG = 'rgba(255,255,255,0.14)';
-const INPUT_BORDER = 'rgba(255,255,255,0.2)';
+const INPUT_BG = "rgba(255,255,255,0.14)";
+const INPUT_BORDER = "rgba(255,255,255,0.2)";
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
   overlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(4, 12, 28, 0.88)',
+    backgroundColor: "rgba(4, 12, 28, 0.88)",
   },
   inner: { paddingHorizontal: 24 },
 
@@ -197,29 +247,29 @@ const styles = StyleSheet.create({
 
   title: {
     fontSize: 30,
-    fontWeight: '800',
-    color: '#ffffff',
+    fontWeight: "800",
+    color: "#ffffff",
     marginBottom: 8,
     letterSpacing: -0.3,
   },
   subtitle: {
     fontSize: 15,
-    color: 'rgba(255,255,255,0.7)',
+    color: "rgba(255,255,255,0.7)",
     marginBottom: 28,
   },
 
   errorBox: {
-    backgroundColor: 'rgba(239,68,68,0.18)',
+    backgroundColor: "rgba(239,68,68,0.18)",
     borderRadius: 12,
     padding: 12,
     marginBottom: 16,
   },
-  errorText: { color: '#fca5a5', fontSize: 14 },
+  errorText: { color: "#fca5a5", fontSize: 14 },
 
   label: {
-    color: 'rgba(255,255,255,0.85)',
+    color: "rgba(255,255,255,0.85)",
     fontSize: 14,
-    fontWeight: '500',
+    fontWeight: "500",
     marginBottom: 8,
     marginTop: 16,
   },
@@ -229,13 +279,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 15,
     fontSize: 16,
-    color: '#ffffff',
+    color: "#ffffff",
     borderWidth: 1,
     borderColor: INPUT_BORDER,
   },
   inputRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     backgroundColor: INPUT_BG,
     borderRadius: 14,
     borderWidth: 1,
@@ -246,41 +296,45 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 15,
     fontSize: 16,
-    color: '#ffffff',
+    color: "#ffffff",
   },
   eyeBtn: { paddingHorizontal: 14 },
 
-  forgotRow: { alignItems: 'flex-end', marginTop: 10, marginBottom: 24 },
-  forgotText: { color: '#ffffff', fontSize: 14, fontWeight: '500' },
+  forgotRow: { alignItems: "flex-end", marginTop: 10, marginBottom: 24 },
+  forgotText: { color: "#ffffff", fontSize: 14, fontWeight: "500" },
 
   signInButton: {
-    backgroundColor: '#ffffff',
+    backgroundColor: "#ffffff",
     borderRadius: 100,
     paddingVertical: 18,
-    alignItems: 'center',
+    alignItems: "center",
     marginBottom: 20,
   },
   disabled: { opacity: 0.5 },
-  signInText: { fontSize: 17, fontWeight: '600', color: '#1b3f6a' },
+  signInText: { fontSize: 17, fontWeight: "600", color: "#1b3f6a" },
 
-  divider: { flexDirection: 'row', alignItems: 'center', marginBottom: 16 },
-  dividerLine: { flex: 1, height: 1, backgroundColor: 'rgba(255,255,255,0.2)' },
-  dividerText: { color: 'rgba(255,255,255,0.6)', fontSize: 14, marginHorizontal: 12 },
+  divider: { flexDirection: "row", alignItems: "center", marginBottom: 16 },
+  dividerLine: { flex: 1, height: 1, backgroundColor: "rgba(255,255,255,0.2)" },
+  dividerText: {
+    color: "rgba(255,255,255,0.6)",
+    fontSize: 14,
+    marginHorizontal: 12,
+  },
 
   googleButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.14)',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(255,255,255,0.14)",
     borderRadius: 100,
     paddingVertical: 16,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
+    borderColor: "rgba(255,255,255,0.2)",
     marginBottom: 32,
   },
-  googleText: { fontSize: 16, fontWeight: '500', color: '#ffffff' },
+  googleText: { fontSize: 16, fontWeight: "500", color: "#ffffff" },
 
-  createRow: { alignItems: 'center' },
-  createText: { fontSize: 15, color: 'rgba(255,255,255,0.65)' },
-  createBold: { color: '#ffffff', fontWeight: '600' },
+  createRow: { alignItems: "center" },
+  createText: { fontSize: 15, color: "rgba(255,255,255,0.65)" },
+  createBold: { color: "#ffffff", fontWeight: "600" },
 });
