@@ -38,6 +38,78 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
   const [googleLoading, setGoogleLoading] = useState(false);
   const [googleError, setGoogleError] = useState("");
 
+  // const handleGoogleSignIn = async () => {
+  //   setGoogleError("");
+  //   setGoogleLoading(true);
+
+  //   let sub: { remove: () => void } | undefined;
+
+  //   try {
+  //     const redirectUri = Linking.createURL("auth/callback");
+  //     const { data } = await oauthApi.getGoogleAuthUrl(redirectUri);
+
+  //     let linkingUrl: string | undefined;
+  //     let resolveLinking: (() => void) | undefined;
+
+  //     sub = Linking.addEventListener("url", ({ url }) => {
+  //       if (url.startsWith("reviel://auth/callback") || url.startsWith("reviel://oauth")) {
+  //         linkingUrl = url;
+  //         resolveLinking?.();
+  //       }
+  //     });
+
+  //     const result = await WebBrowser.openAuthSessionAsync(
+  //       data.data!.auth_url,
+  //       redirectUri,
+  //       { createTask: false },
+  //     );
+
+  //     const rawUrl = result.type === "success" ? result.url : undefined;
+
+  //     // linkingUrl comes from the Android Intent and always carries the full URI
+  //     // including query params. rawUrl (from Chrome Custom Tabs) sometimes has
+  //     // params stripped on certain Android/Chrome versions, so prefer linkingUrl.
+  //     let callbackUrl: string | undefined = linkingUrl ?? rawUrl;
+
+  //     // On Samsung/Oppo, dismiss fires before the Intent is delivered to the app.
+  //     // Wait up to 10 s for the Linking event to arrive before giving up.
+  //     if (!callbackUrl) {
+  //       callbackUrl = await new Promise<string | undefined>((resolve) => {
+  //         resolveLinking = () => resolve(linkingUrl);
+  //         setTimeout(() => resolve(undefined), 10000);
+  //       });
+  //     }
+
+  //     sub.remove();
+  //     sub = undefined;
+
+  //     if (callbackUrl) {
+  //       const query = callbackUrl.split("?")[1] ?? "";
+  //       const params: Record<string, string> = {};
+  //       query.split("&").forEach((pair) => {
+  //         const [k, v] = pair.split("=");
+  //         if (k) params[decodeURIComponent(k)] = decodeURIComponent(v ?? "");
+  //       });
+  //       const token = params.token;
+  //       const sessionId = params.session_id;
+
+  //       if (!token) {
+  //         setGoogleError("Invalid login response. Please try again.");
+  //         return;
+  //       }
+
+  //       dispatch(loginWithGoogle({ token, sessionId }));
+  //     } else {
+  //       setGoogleError("Google sign-in was cancelled. Please try again.");
+  //     }
+  //   } catch {
+  //     setGoogleError("Google sign-in failed. Please try again.");
+  //   } finally {
+  //     sub?.remove();
+  //     setGoogleLoading(false);
+  //   }
+  // };
+
   const handleGoogleSignIn = async () => {
     setGoogleError("");
     setGoogleLoading(true);
@@ -48,13 +120,19 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
       const redirectUri = Linking.createURL("auth/callback");
       const { data } = await oauthApi.getGoogleAuthUrl(redirectUri);
 
-      let linkingUrl: string | undefined;
-      let resolveLinking: (() => void) | undefined;
+      let resolveLinking: ((url: string) => void) | undefined;
+
+      // Create a pending promise that resolves dynamically only when the event listener catches the URL
+      const linkingPromise = new Promise<string | undefined>((resolve) => {
+        resolveLinking = (url) => resolve(url);
+        // Fallback safety timeout if the user manually dismissed or closed the window
+        setTimeout(() => resolve(undefined), 10000);
+      });
 
       sub = Linking.addEventListener("url", ({ url }) => {
         if (url.startsWith("reviel://auth/callback") || url.startsWith("reviel://oauth")) {
-          linkingUrl = url;
-          resolveLinking?.();
+          // FIX: Safely pass the active, freshly generated url back to the promise
+          resolveLinking?.(url);
         }
       });
 
@@ -64,22 +142,18 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
         { createTask: false },
       );
 
+      // Raw URL parsed from Chrome Custom Tabs layout engines
       const rawUrl = result.type === "success" ? result.url : undefined;
+      
+      let callbackUrl: string | undefined = rawUrl;
 
-      // linkingUrl comes from the Android Intent and always carries the full URI
-      // including query params. rawUrl (from Chrome Custom Tabs) sometimes has
-      // params stripped on certain Android/Chrome versions, so prefer linkingUrl.
-      let callbackUrl: string | undefined = linkingUrl ?? rawUrl;
-
-      // On Samsung/Oppo, dismiss fires before the Intent is delivered to the app.
-      // Wait up to 10 s for the Linking event to arrive before giving up.
+      // FIX: If Chrome/Custom tabs reports 'dismiss' (Common on Samsung/Oppo), 
+      // await the internal native OS linking Intent stream instead.
       if (!callbackUrl) {
-        callbackUrl = await new Promise<string | undefined>((resolve) => {
-          resolveLinking = () => resolve(linkingUrl);
-          setTimeout(() => resolve(undefined), 10000);
-        });
+        callbackUrl = await linkingPromise;
       }
 
+      // Cleanup subscription safely
       sub.remove();
       sub = undefined;
 
@@ -102,14 +176,14 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
       } else {
         setGoogleError("Google sign-in was cancelled. Please try again.");
       }
-    } catch {
+    } catch (error) {
+      console.error(error);
       setGoogleError("Google sign-in failed. Please try again.");
     } finally {
       sub?.remove();
       setGoogleLoading(false);
     }
   };
-
   const handleSignIn = () => {
     dispatch(clearError());
     // Token is set directly in Redux on success → RootNavigator switches to AppNavigator
