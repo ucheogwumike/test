@@ -88,7 +88,7 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
       const result = await Promise.race([
         browserPromise,
         linkingPromise.then(url => ({ type: 'success', url })),
-        new Promise<null>(r => setTimeout(() => r(null), 5000)),
+        new Promise<null>(r => setTimeout(() => r(null), 35000)),
       ]);
 
       let callbackUrl: string | null = null;
@@ -97,7 +97,7 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
       } else {
         callbackUrl = await Promise.race([
           linkingPromise,
-          new Promise<null>(r => setTimeout(() => r(null), 3000)),
+          new Promise<null>(r => setTimeout(() => r(null), 35000)),
         ]);
       }
 

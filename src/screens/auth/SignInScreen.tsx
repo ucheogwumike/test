@@ -61,7 +61,7 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
       const result = await Promise.race([
       browserPromise,
       linkingPromise.then(url => ({ type: 'success', url })),
-      new Promise<null>(r => setTimeout(() => r(null), 5000)), // Bumped to 5s for slower devices
+      new Promise<null>(r => setTimeout(() => r(null), 35000)), // Bumped to 5s for slower devices
       ]);
 
       // const browserResult = await WebBrowser.openAuthSessionAsync(data.data!.auth_url, redirectUri);
@@ -73,7 +73,7 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
         // Browser didn't capture the redirect — wait up to 3 s for the Linking event
         callbackUrl = await Promise.race([
           linkingPromise,
-          new Promise<null>(r => setTimeout(() => r(null), 3000)),
+          new Promise<null>(r => setTimeout(() => r(null), 35000)),
         ]);
       }
       if (sub) {
