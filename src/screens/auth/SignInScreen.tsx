@@ -46,26 +46,23 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
       const redirectUri = Linking.createURL("auth/callback");
       const { data } = await oauthApi.getGoogleAuthUrl(redirectUri);
 
+      // Capture the redirect URL via Linking before the browser opens —
+      // on some Android devices Custom Tabs returns 'dismiss' even when
+      // OAuth completed, so we need this as a fallback.
+      let linkingUrl: string | undefined;
+      const sub = Linking.addEventListener("url", ({ url }) => {
+        if (url.startsWith("reviel://")) linkingUrl = url;
+      });
+
       const result = await WebBrowser.openAuthSessionAsync(
         data.data!.auth_url,
         redirectUri,
         { createTask: false },
       );
 
-      let callbackUrl: string | null = null;
+      sub.remove();
 
-      // if (result.type !== 'success') {
-      //   setGoogleError(`Google sign-in was cancelled. Please try again.${result.type}, ${JSON.stringify(result)}`);
-      //   return;
-      // }
-
-      if (result.type === "success") {
-        callbackUrl = result.url;
-      }
-
-      if (!callbackUrl) {
-        callbackUrl = await Linking.getInitialURL();
-      }
+      const callbackUrl = (result.type === "success" ? result.url : undefined) ?? linkingUrl;
 
       if (callbackUrl) {
         const { queryParams } = Linking.parse(callbackUrl);
@@ -78,8 +75,8 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
         }
 
         dispatch(loginWithGoogle({ token, sessionId }));
-      }else{
-        setGoogleError(`Google sign-in failed. Please try again.${result.type}, ${JSON.stringify(result)}`);
+      } else {
+        setGoogleError("Google sign-in was cancelled. Please try again.");
       }
     } catch {
       setGoogleError("Google sign-in failed. Please try again.");
