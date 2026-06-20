@@ -139,7 +139,6 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
       const result = await WebBrowser.openAuthSessionAsync(
         data.data!.auth_url,
         redirectUri,
-        { createTask: false },
       );
 
       // Raw URL parsed from Chrome Custom Tabs layout engines

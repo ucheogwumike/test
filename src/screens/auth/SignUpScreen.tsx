@@ -112,7 +112,6 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
       const result = await WebBrowser.openAuthSessionAsync(
         data.data!.auth_url,
         redirectUri,
-        { createTask: false },
       );
 
       const rawUrl = result.type === "success" ? result.url : undefined;
