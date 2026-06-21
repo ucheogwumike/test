@@ -12,6 +12,17 @@ const BLOCKED_PERMISSIONS = new Set([
   'android.permission.WRITE_EXTERNAL_STORAGE',
 ]);
 
+const withSingleTaskLaunchMode = (config) => {
+  return withAndroidManifest(config, (mod) => {
+    const activities = mod.modResults.manifest.application?.[0]?.activity ?? [];
+    const main = activities.find((a) => a.$?.['android:name'] === '.MainActivity');
+    if (main) {
+      main.$['android:launchMode'] = 'singleTask';
+    }
+    return mod;
+  });
+};
+
 const withAndroidPermissions = (config) => {
   return withAndroidManifest(config, (mod) => {
     const manifest = mod.modResults.manifest;
@@ -96,6 +107,7 @@ module.exports = {
         },
       ],
       withAndroidPermissions,
+      withSingleTaskLaunchMode,
     ],
     extra: {
       apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://server.reviel.app',

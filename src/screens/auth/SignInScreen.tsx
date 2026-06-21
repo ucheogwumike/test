@@ -10,9 +10,11 @@ import {
   Platform,
   ScrollView,
   ActivityIndicator,
-  AppState,
 } from "react-native";
+import * as WebBrowser from "expo-web-browser";
 import * as Linking from "expo-linking";
+
+WebBrowser.maybeCompleteAuthSession();
 import { Ionicons, AntDesign } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppDispatch } from "../../hooks/useAppDispatch";
@@ -40,65 +42,63 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
     setGoogleError("");
     setGoogleLoading(true);
 
-    let linkingSub: { remove: () => void } | undefined;
-    let appStateSub: { remove: () => void } | undefined;
-
-    const cleanup = () => {
-      linkingSub?.remove();
-      appStateSub?.remove();
-      linkingSub = undefined;
-      appStateSub = undefined;
-    };
+    let sub: { remove: () => void } | undefined;
 
     try {
       const redirectUri = Linking.createURL("auth/callback");
       const { data } = await oauthApi.getGoogleAuthUrl(redirectUri);
 
-      linkingSub = Linking.addEventListener("url", ({ url }) => {
+      let resolveLinking: ((url: string) => void) | undefined;
+
+      const linkingPromise = new Promise<string | undefined>((resolve) => {
+        resolveLinking = (url) => resolve(url);
+        setTimeout(() => resolve(undefined), 10000);
+      });
+
+      sub = Linking.addEventListener("url", ({ url }) => {
         if (url.startsWith("reviel://auth/callback") || url.startsWith("reviel://oauth")) {
-          cleanup();
-
-          const query = url.split("?")[1] ?? "";
-          const params: Record<string, string> = {};
-          query.split("&").forEach((pair) => {
-            const [k, v] = pair.split("=");
-            if (k) params[decodeURIComponent(k)] = decodeURIComponent(v ?? "");
-          });
-          const token = params.token;
-          const sessionId = params.session_id;
-
-          if (!token) {
-            setGoogleError("Invalid login response. Please try again.");
-            setGoogleLoading(false);
-            return;
-          }
-
-          dispatch(loginWithGoogle({ token, sessionId }));
-          setGoogleLoading(false);
+          resolveLinking?.(url);
         }
       });
 
-      let wentToBackground = false;
-      appStateSub = AppState.addEventListener("change", (nextState) => {
-        if (nextState === "background" || nextState === "inactive") {
-          wentToBackground = true;
-        } else if (nextState === "active" && wentToBackground) {
-          // Give the Linking event 1s to arrive before treating as cancelled
-          setTimeout(() => {
-            if (linkingSub) {
-              cleanup();
-              setGoogleLoading(false);
-              setGoogleError("Google sign-in was cancelled. Please try again.");
-            }
-          }, 1000);
+      const result = await WebBrowser.openAuthSessionAsync(
+        data.data!.auth_url,
+        redirectUri,
+      );
+
+      const rawUrl = result.type === "success" ? result.url : undefined;
+      let callbackUrl: string | undefined = rawUrl;
+
+      if (!callbackUrl) {
+        callbackUrl = await linkingPromise;
+      }
+
+      sub.remove();
+      sub = undefined;
+
+      if (callbackUrl) {
+        const query = callbackUrl.split("?")[1] ?? "";
+        const params: Record<string, string> = {};
+        query.split("&").forEach((pair) => {
+          const [k, v] = pair.split("=");
+          if (k) params[decodeURIComponent(k)] = decodeURIComponent(v ?? "");
+        });
+        const token = params.token;
+        const sessionId = params.session_id;
+
+        if (!token) {
+          setGoogleError("Invalid login response. Please try again.");
+          return;
         }
-      });
 
-      await Linking.openURL(data.data!.auth_url);
-
+        dispatch(loginWithGoogle({ token, sessionId }));
+      } else {
+        setGoogleError("Google sign-in was cancelled. Please try again.");
+      }
     } catch {
-      cleanup();
       setGoogleError("Google sign-in failed. Please try again.");
+    } finally {
+      sub?.remove();
       setGoogleLoading(false);
     }
   };
