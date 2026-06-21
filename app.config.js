@@ -1,6 +1,6 @@
 require('dotenv').config();
 
-const { withAndroidManifest } = require('@expo/config-plugins');
+const { withAndroidManifest, withMainActivity } = require('@expo/config-plugins');
 
 // Permissions that plugins inject but Reviel does not use.
 const BLOCKED_PERMISSIONS = new Set([
@@ -11,6 +11,29 @@ const BLOCKED_PERMISSIONS = new Set([
   'android.permission.READ_EXTERNAL_STORAGE',
   'android.permission.WRITE_EXTERNAL_STORAGE',
 ]);
+
+const withOnNewIntent = (config) => {
+  return withMainActivity(config, (mod) => {
+    const contents = mod.modResults.contents;
+
+    if (contents.includes('onNewIntent')) return mod;
+
+    // Add import after the last import line
+    let patched = contents.replace(
+      /((?:import [^\n]+\n)+)/,
+      '$1import android.content.Intent\n'
+    );
+
+    // Insert method before the final closing brace of the class
+    patched = patched.replace(
+      /\n}\s*$/,
+      '\n\n  override fun onNewIntent(intent: Intent) {\n    super.onNewIntent(intent)\n    setIntent(intent)\n  }\n}\n'
+    );
+
+    mod.modResults.contents = patched;
+    return mod;
+  });
+};
 
 const withSingleTaskLaunchMode = (config) => {
   return withAndroidManifest(config, (mod) => {
@@ -108,6 +131,7 @@ module.exports = {
       ],
       withAndroidPermissions,
       withSingleTaskLaunchMode,
+      withOnNewIntent,
     ],
     extra: {
       apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://server.reviel.app',
