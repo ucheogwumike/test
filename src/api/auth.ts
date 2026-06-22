@@ -16,10 +16,10 @@ export interface RegisterPayload {
 }
 
 export const oauthApi = {
-  getGoogleAuthUrl: (redirectUri: string) =>
+  getGoogleAuthUrl: () =>
     apiClient.get<ApiEnvelope<{ auth_url: string; state: string }>>(
       '/api/auth/v1/connect/google',
-      { params: { redirect_uri: redirectUri } },
+      // { params: { redirect_uri: redirectUri } },
     ),
 };
 

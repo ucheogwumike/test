@@ -38,70 +38,104 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
   const [googleLoading, setGoogleLoading] = useState(false);
   const [googleError, setGoogleError] = useState("");
 
+  // const handleGoogleSignIn = async () => {
+  //   setGoogleError("");
+  //   setGoogleLoading(true);
+
+  //   let sub: { remove: () => void } | undefined;
+
+  //   try {
+  //     const redirectUri = Linking.createURL("auth/callback");
+  //     const { data } = await oauthApi.getGoogleAuthUrl(redirectUri);
+
+  //     let resolveLinking: ((url: string) => void) | undefined;
+
+  //     const linkingPromise = new Promise<string | undefined>((resolve) => {
+  //       resolveLinking = (url) => resolve(url);
+  //       setTimeout(() => resolve(undefined), 10000);
+  //     });
+
+  //     sub = Linking.addEventListener("url", ({ url }) => {
+  //       if (url.startsWith("reviel://auth/callback") || url.startsWith("reviel://oauth")) {
+  //         resolveLinking?.(url);
+  //       }
+  //     });
+
+  //     const result = await WebBrowser.openAuthSessionAsync(
+  //       data.data!.auth_url,
+  //       redirectUri,
+  //     );
+
+  //     const rawUrl = result.type === "success" ? result.url : undefined;
+  //     let callbackUrl: string | undefined = rawUrl;
+
+  //     if (!callbackUrl) {
+  //       callbackUrl = await linkingPromise;
+  //     }
+
+  //     sub.remove();
+  //     sub = undefined;
+
+  //     if (callbackUrl) {
+  //       const query = callbackUrl.split("?")[1] ?? "";
+  //       const params: Record<string, string> = {};
+  //       query.split("&").forEach((pair) => {
+  //         const [k, v] = pair.split("=");
+  //         if (k) params[decodeURIComponent(k)] = decodeURIComponent(v ?? "");
+  //       });
+  //       const token = params.token;
+  //       const sessionId = params.session_id;
+
+  //       if (!token) {
+  //         setGoogleError("Invalid login response. Please try again.");
+  //         return;
+  //       }
+
+  //       dispatch(loginWithGoogle({ token, sessionId }));
+  //     } else {
+  //       setGoogleError("Google sign-in was cancelled. Please try again.");
+  //     }
+  //   } catch {
+  //     setGoogleError("Google sign-in failed. Please try again.");
+  //   } finally {
+  //     sub?.remove();
+  //     setGoogleLoading(false);
+  //   }
+  // };
   const handleGoogleSignIn = async () => {
-    setGoogleError("");
-    setGoogleLoading(true);
+  setGoogleError("");
+  setGoogleLoading(true);
 
-    let sub: { remove: () => void } | undefined;
+  try {
+    const redirectUri = process.env.EXPO_PUBLIC_OAUTH_REDIRECT!;
+    const { data } = await oauthApi.getGoogleAuthUrl();
 
-    try {
-      const redirectUri = Linking.createURL("auth/callback");
-      const { data } = await oauthApi.getGoogleAuthUrl(redirectUri);
+    const result = await WebBrowser.openAuthSessionAsync(
+      data.data!.auth_url,
+      redirectUri
+    );
 
-      let resolveLinking: ((url: string) => void) | undefined;
-
-      const linkingPromise = new Promise<string | undefined>((resolve) => {
-        resolveLinking = (url) => resolve(url);
-        setTimeout(() => resolve(undefined), 10000);
-      });
-
-      sub = Linking.addEventListener("url", ({ url }) => {
-        if (url.startsWith("reviel://auth/callback") || url.startsWith("reviel://oauth")) {
-          resolveLinking?.(url);
-        }
-      });
-
-      const result = await WebBrowser.openAuthSessionAsync(
-        data.data!.auth_url,
-        redirectUri,
-      );
-
-      const rawUrl = result.type === "success" ? result.url : undefined;
-      let callbackUrl: string | undefined = rawUrl;
-
-      if (!callbackUrl) {
-        callbackUrl = await linkingPromise;
-      }
-
-      sub.remove();
-      sub = undefined;
-
-      if (callbackUrl) {
-        const query = callbackUrl.split("?")[1] ?? "";
-        const params: Record<string, string> = {};
-        query.split("&").forEach((pair) => {
-          const [k, v] = pair.split("=");
-          if (k) params[decodeURIComponent(k)] = decodeURIComponent(v ?? "");
-        });
-        const token = params.token;
-        const sessionId = params.session_id;
-
-        if (!token) {
-          setGoogleError("Invalid login response. Please try again.");
-          return;
-        }
-
-        dispatch(loginWithGoogle({ token, sessionId }));
-      } else {
-        setGoogleError("Google sign-in was cancelled. Please try again.");
-      }
-    } catch {
-      setGoogleError("Google sign-in failed. Please try again.");
-    } finally {
-      sub?.remove();
-      setGoogleLoading(false);
+    if (result.type !== "success") {
+      setGoogleError("Google sign-in was cancelled. Please try again.");
+      return;
     }
-  };
+
+    const url = new URL(result.url);
+    const token = url.searchParams.get("token");
+
+    if (!token) {
+      setGoogleError("Invalid login response. Please try again.");
+      return;
+    }
+
+    dispatch(loginWithGoogle({ token }));
+  } catch {
+    setGoogleError("Google sign-in failed. Please try again.");
+  } finally {
+    setGoogleLoading(false);
+  }
+};
+
   const handleSignIn = () => {
     dispatch(clearError());
     // Token is set directly in Redux on success → RootNavigator switches to AppNavigator
