@@ -108,6 +108,7 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
 
   try {
     const redirectUri = process.env.EXPO_PUBLIC_OAUTH_REDIRECT!;
+    let check = redirectUri;
     const { data } = await oauthApi.getGoogleAuthUrl();
 
     const result = await WebBrowser.openAuthSessionAsync(
@@ -116,7 +117,7 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
     );
 
     if (result.type !== "success") {
-      setGoogleError(`Google sign-in was cancelled. Please try again.\n error: ${JSON.stringify(result)}, ${JSON.stringify(data)}, ${(redirectUri)}`);
+      setGoogleError(`Google sign-in was cancelled. Please try again.\n error: ${JSON.stringify(result)}, ${JSON.stringify(data)}, ${(redirectUri)}, ${check}`);
       return;
     }
 
