@@ -11,6 +11,7 @@ import {
   ActivityIndicator,
 } from "react-native";
 import * as WebBrowser from "expo-web-browser";
+import * as Linking from "expo-linking";
 
 WebBrowser.maybeCompleteAuthSession();
 import { Ionicons, AntDesign } from "@expo/vector-icons";
@@ -92,14 +93,43 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
     setLocalError("");
     setGoogleLoading(true);
 
+    let sub: { remove: () => void } | undefined;
+
     try {
-      const redirectUri = process.env.EXPO_PUBLIC_OAUTH_REDIRECT!;
+      const redirectUri = "reviel://auth/callback";//process.env.EXPO_PUBLIC_OAUTH_REDIRECT!;
       const { data } = await oauthApi.getGoogleAuthUrl();
 
-      const result = await WebBrowser.openAuthSessionAsync(
-        data.data!.auth_url,
-        redirectUri,
-      );
+         let resolveLinking: ((url: string) => void) | undefined;
+          const linkingPromise = new Promise<string | undefined>((resolve) => {
+            resolveLinking = resolve;
+            setTimeout(() => resolve(undefined), 15000); // 15s timeout
+          });
+      
+          sub = Linking.addEventListener("url", ({ url }) => {
+            if (url.startsWith("reviel://auth/callback")) {
+              resolveLinking?.(url);
+            }
+          });
+      
+         const result = await WebBrowser.openAuthSessionAsync(
+              data.data!.auth_url,
+              redirectUri
+            );
+        
+            let callbackUrl: string | undefined;
+        
+            if (result.type === "success") {
+              callbackUrl = result.url;           // standard Android/iOS
+            } else {
+              callbackUrl = await linkingPromise; // Samsung/Oppo fallback
+            }
+        
+            sub.remove();
+            sub = undefined;
+      if (!callbackUrl) {
+      setLocalError(`Google sign-up was cancelled. Please try again.${JSON.stringify(result)}, ${JSON.stringify(linkingPromise)},${callbackUrl},${redirectUri}`);
+      return;
+    }
 
       if (result.type !== "success") {
         setLocalError("Google sign-up was cancelled. Please try again.");
