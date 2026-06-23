@@ -102,26 +102,49 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
   //     setGoogleLoading(false);
   //   }
   // };
-  const handleGoogleSignIn = async () => {
+const handleGoogleSignIn = async () => {
   setGoogleError("");
   setGoogleLoading(true);
+  let sub: { remove: () => void } | undefined;
 
   try {
-    const redirectUri = process.env.EXPO_PUBLIC_OAUTH_REDIRECT || 'https://server.reviel.app/auth/bridge';
-    let check = redirectUri;
+    const redirectUri = "https://server.reviel.app/auth/bridge";
     const { data } = await oauthApi.getGoogleAuthUrl();
+
+    let resolveLinking: ((url: string) => void) | undefined;
+    const linkingPromise = new Promise<string | undefined>((resolve) => {
+      resolveLinking = resolve;
+      setTimeout(() => resolve(undefined), 15000); // 15s timeout
+    });
+
+    sub = Linking.addEventListener("url", ({ url }) => {
+      if (url.startsWith("reviel://auth/callback")) {
+        resolveLinking?.(url);
+      }
+    });
 
     const result = await WebBrowser.openAuthSessionAsync(
       data.data!.auth_url,
       redirectUri
     );
 
-    if (result.type !== "success") {
-      setGoogleError(`Google sign-in was cancelled. Please try again.\n error: ${JSON.stringify(result)}, ${JSON.stringify(data)}, ${(redirectUri)}, ${check}`);
+    let callbackUrl: string | undefined;
+
+    if (result.type === "success") {
+      callbackUrl = result.url;           // standard Android/iOS
+    } else {
+      callbackUrl = await linkingPromise; // Samsung/Oppo fallback
+    }
+
+    sub.remove();
+    sub = undefined;
+
+    if (!callbackUrl) {
+      setGoogleError(`Google sign-in was cancelled. Please try again.${JSON.stringify(result)}, ${JSON.stringify(linkingPromise)},${callbackUrl},${redirectUri}`);
       return;
     }
 
-    const url = new URL(result.url);
+    const url = new URL(callbackUrl);
     const token = url.searchParams.get("token");
 
     if (!token) {
@@ -133,6 +156,7 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
   } catch {
     setGoogleError("Google sign-in failed. Please try again.");
   } finally {
+    sub?.remove();
     setGoogleLoading(false);
   }
 };
