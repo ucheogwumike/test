@@ -107,7 +107,7 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
   setGoogleLoading(true);
 
   try {
-    const redirectUri = process.env.EXPO_PUBLIC_OAUTH_REDIRECT;
+    const redirectUri = process.env.EXPO_PUBLIC_OAUTH_REDIRECT || 'https://server.reviel.app/auth/bridge';
     let check = redirectUri;
     const { data } = await oauthApi.getGoogleAuthUrl();
 
