@@ -108,7 +108,7 @@ const handleGoogleSignIn = async () => {
   let sub: { remove: () => void } | undefined;
 
   try {
-    const redirectUri = "https://server.reviel.app/auth/bridge";
+    const redirectUri = "reviel://auth/callback";
     const { data } = await oauthApi.getGoogleAuthUrl();
 
     let resolveLinking: ((url: string) => void) | undefined;
