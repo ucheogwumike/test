@@ -116,7 +116,7 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
     );
 
     if (result.type !== "success") {
-      setGoogleError("Google sign-in was cancelled. Please try again.");
+      setGoogleError(`Google sign-in was cancelled. Please try again.\n error: ${JSON.stringify(result)}, ${JSON.stringify(data)}, ${(redirectUri)}`);
       return;
     }
 
