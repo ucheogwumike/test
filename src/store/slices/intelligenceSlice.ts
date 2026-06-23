@@ -85,6 +85,9 @@ const intelligenceSlice = createSlice({
       state.error = null;
       state.pendingUserText = null;
     },
+    deleteMessage: (state, action: PayloadAction<string>) => {
+      state.messages = state.messages.filter(m => m.id !== action.payload);
+    },
     seedWelcomeMessage: (state, action: PayloadAction<IntelligenceResponse>) => {
       state.messages.push({
         id: `welcome-${Date.now()}`,
@@ -124,5 +127,5 @@ const intelligenceSlice = createSlice({
   },
 });
 
-export const { clearIntelligenceError, clearLastResponse, clearMessages, seedWelcomeMessage } = intelligenceSlice.actions;
+export const { clearIntelligenceError, clearLastResponse, clearMessages, deleteMessage, seedWelcomeMessage } = intelligenceSlice.actions;
 export default intelligenceSlice.reducer;

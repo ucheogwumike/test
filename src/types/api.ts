@@ -56,6 +56,34 @@ export interface HRVData {
   [key: string]: unknown;
 }
 
+export interface DailySteps {
+  date: string;
+  steps: number;
+}
+
+export interface StepsData {
+  days: number;
+  total_steps: number;
+  daily: DailySteps[];
+}
+
+export interface SleepStageMinutes {
+  awake: number;
+  sleep: number;
+  out_of_bed: number;
+  light: number;
+  deep: number;
+  rem: number;
+}
+
+export interface SleepData {
+  days: number;
+  total_sleep_minutes: number;
+  stage_minutes: SleepStageMinutes;
+  segments_count: number;
+  sources_found: number;
+}
+
 export interface HeartRateReading {
   time: string;
   bpm: number;

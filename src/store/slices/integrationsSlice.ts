@@ -10,6 +10,8 @@ import {
 import type {
   HRVData,
   HeartRateData,
+  StepsData,
+  SleepData,
   Meeting,
   WorkDetails,
   MeetingDensity,
@@ -28,6 +30,8 @@ interface IntegrationsState {
   googleHealth: ServiceState & {
     hrv: HRVData | null;
     heartRate: HeartRateData | null;
+    steps: StepsData | null;
+    sleep: SleepData | null;
   };
   spotify: ServiceState;
   calendar: ServiceState & {
@@ -54,7 +58,7 @@ const serviceBase = (): ServiceState => ({
 });
 
 const initialState: IntegrationsState = {
-  googleHealth: { ...serviceBase(), hrv: null, heartRate: null },
+  googleHealth: { ...serviceBase(), hrv: null, heartRate: null, steps: null, sleep: null },
   spotify:      { ...serviceBase() },
   calendar:     { ...serviceBase(), meetings: [], workDetails: null, meetingDensity: null, afterHours: [] },
   itunes:       { ...serviceBase(), developerToken: null },
@@ -112,6 +116,30 @@ export const fetchRecentHeartRate = createAsyncThunk<HeartRateData, { hours?: nu
         .filter(h => h.avg_heart_rate_bpm !== null)
         .map(h => ({ time: '', bpm: h.avg_heart_rate_bpm! }));
       return { readings };
+    } catch (e: any) {
+      return rejectWithValue(e.response?.data?.message ?? 'Failed');
+    }
+  },
+);
+
+export const fetchSteps = createAsyncThunk<StepsData, { days?: number }>(
+  'integrations/googleHealth/steps',
+  async ({ days }, { rejectWithValue }) => {
+    try {
+      const { data } = await googleHealthApi.getSteps(days);
+      return data.data as unknown as StepsData;
+    } catch (e: any) {
+      return rejectWithValue(e.response?.data?.message ?? 'Failed');
+    }
+  },
+);
+
+export const fetchSleep = createAsyncThunk<SleepData, { days?: number }>(
+  'integrations/googleHealth/sleep',
+  async ({ days }, { rejectWithValue }) => {
+    try {
+      const { data } = await googleHealthApi.getSleep(days);
+      return data.data as unknown as SleepData;
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -369,6 +397,14 @@ const integrationsSlice = createSlice({
       .addCase(fetchRecentHeartRate.pending,   (s) => { s.googleHealth.isLoading = true;  s.googleHealth.error = null; })
       .addCase(fetchRecentHeartRate.fulfilled, (s, a) => { s.googleHealth.isLoading = false; s.googleHealth.heartRate = a.payload; })
       .addCase(fetchRecentHeartRate.rejected,  (s, a) => { s.googleHealth.isLoading = false; s.googleHealth.error = a.payload as string; })
+
+      .addCase(fetchSteps.pending,   (s) => { s.googleHealth.isLoading = true;  s.googleHealth.error = null; })
+      .addCase(fetchSteps.fulfilled, (s, a) => { s.googleHealth.isLoading = false; s.googleHealth.steps = a.payload; })
+      .addCase(fetchSteps.rejected,  (s, a) => { s.googleHealth.isLoading = false; s.googleHealth.error = a.payload as string; })
+
+      .addCase(fetchSleep.pending,   (s) => { s.googleHealth.isLoading = true;  s.googleHealth.error = null; })
+      .addCase(fetchSleep.fulfilled, (s, a) => { s.googleHealth.isLoading = false; s.googleHealth.sleep = a.payload; })
+      .addCase(fetchSleep.rejected,  (s, a) => { s.googleHealth.isLoading = false; s.googleHealth.error = a.payload as string; })
 
       // ── Spotify ────────────────────────────────────────────────────────────
       .addCase(fetchSpotifyStatus.pending,   (s) => { s.spotify.isLoading = true;  s.spotify.error = null; })

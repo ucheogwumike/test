@@ -20,9 +20,24 @@ export interface ChangePasswordPayload {
 
 // ─── Account API ──────────────────────────────────────────────────────────────────
 
+export interface ChatSession {
+  chat_id: string;
+  owner_user_id: string;
+  meta_data: Record<string, unknown>;
+  is_deleted: boolean;
+  deleted_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export const accountApi = {
   getProfile: () =>
     apiClient.get<ApiEnvelope<{ user: User }>>('/api/account/v1/profile/information'),
+
+  getChatHistory: () =>
+    apiClient.get<{ success: boolean; count: number; data: { chats: ChatSession[] } }>(
+      '/api/account/v1/user/chat/history',
+    ),
 
   setup: (payload: SetupPayload) =>
     apiClient.put<ApiEnvelope>('/api/account/v1/user/setup', payload),
@@ -57,6 +72,12 @@ export const googleHealthApi = {
       '/api/account/v1/connect/google/health/heart-rate/recent',
       hours !== undefined ? { params: { hours } } : undefined,
     ),
+
+  getSteps: (days?: number) =>
+    apiClient.get<ApiEnvelope>('/api/account/v1/connect/google/health/steps', days !== undefined ? { params: { days } } : undefined),
+
+  getSleep: (days?: number) =>
+    apiClient.get<ApiEnvelope>('/api/account/v1/connect/google/health/sleep', days !== undefined ? { params: { days } } : undefined),
 };
 
 // ─── Spotify ──────────────────────────────────────────────────────────────────
