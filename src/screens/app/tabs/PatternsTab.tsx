@@ -10,6 +10,8 @@ import {
   fetchGoogleHealthStatus,
   fetchHRV,
   fetchRecentHeartRate,
+  fetchSteps,
+  fetchSleep,
   fetchCalendarStatus,
   fetchMeetings,
   fetchMeetingDensity,
@@ -168,6 +170,8 @@ export default function PatternsTab({ onOpenSettings }: Props) {
   const fetchHealthData = useCallback(() => {
     dispatch(fetchHRV({ date: todayISO() }));
     dispatch(fetchRecentHeartRate({ hours: 24 }));
+    dispatch(fetchSteps({}));
+    dispatch(fetchSleep({}));
   }, [dispatch]);
 
   const fetchCalendarData = useCallback(() => {
@@ -199,6 +203,8 @@ export default function PatternsTab({ onOpenSettings }: Props) {
 
   const hrv            = health.hrv;
   const heartRate      = health.heartRate;
+  const steps          = health.steps;
+  const sleep          = health.sleep;
   const meetings       = calendar.meetings;
   const meetingDensity = calendar.meetingDensity;
   const afterHours     = calendar.afterHours;
@@ -212,8 +218,8 @@ export default function PatternsTab({ onOpenSettings }: Props) {
   const ALL_SIGNALS: Signal[] = [
     { id: 'hrv',        icon: 'heart-outline',          label: 'HRV',                 value: hrv?.value        ? `${Math.round(hrv.value)}`   : null,  unit: 'ms'  },
     { id: 'hr',         icon: 'heart',                  label: 'Resting HR',           value: heartRateAvg      ? `${heartRateAvg}`            : null,  unit: 'bpm' },
-    { id: 'sleep',      icon: 'moon-outline',           label: 'Sleep',                value: null,                                                     unit: 'hrs' },
-    { id: 'steps',      icon: 'walk-outline',           label: 'Steps',                value: null,                                                     unit: ''    },
+    { id: 'sleep',  icon: 'moon-outline', label: 'Sleep', value: sleep ? `${(sleep.total_sleep_minutes / 60).toFixed(1)}` : null, unit: 'hrs' },
+    { id: 'steps',  icon: 'walk-outline', label: 'Steps', value: steps ? `${steps.total_steps.toLocaleString()}` : null, unit: '' },
     { id: 'meetings',   icon: 'calendar-outline',       label: 'Meeting Density',      value: todayMeetings    !== null ? `${todayMeetings}`    : null,  unit: ''    },
     { id: 'afterhours', icon: 'time-outline',           label: 'After hours meetings', value: calendarConnected ? `${afterHoursCount}`          : null,  unit: ''    },
     { id: 'screentime', icon: 'phone-portrait-outline', label: 'Screen Time',      value: screenTime.totalMinutes       !== null ? fmtMinutes(screenTime.totalMinutes)       : null, unit: '' },
