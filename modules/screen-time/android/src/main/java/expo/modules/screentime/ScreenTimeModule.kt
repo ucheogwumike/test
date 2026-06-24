@@ -97,10 +97,24 @@ class ScreenTimeModule : Module() {
     val totalMs = dailyStats.filter { it.totalTimeInForeground > 0 }
                             .sumOf { it.totalTimeInForeground }
 
-    // Late-night screen time
-    val lateStats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, lateNightStart, endTime)
-    val lateNightMs = lateStats.filter { it.totalTimeInForeground > 0 }
-                               .sumOf { it.totalTimeInForeground }
+    // Late-night screen time — must use events because queryUsageStats with INTERVAL_DAILY
+    // always returns the full-day total regardless of the queried start time.
+    val lateEvents = usm.queryEvents(lateNightStart, endTime)
+    val lateFgTs = mutableMapOf<String, Long>()
+    var lateNightMs = 0L
+    val lateEvent = UsageEvents.Event()
+    while (lateEvents.hasNextEvent()) {
+      lateEvents.getNextEvent(lateEvent)
+      when (lateEvent.eventType) {
+        UsageEvents.Event.MOVE_TO_FOREGROUND -> lateFgTs[lateEvent.packageName] = lateEvent.timeStamp
+        UsageEvents.Event.MOVE_TO_BACKGROUND -> {
+          val fg = lateFgTs.remove(lateEvent.packageName) ?: continue
+          lateNightMs += lateEvent.timeStamp - fg
+        }
+      }
+    }
+    // Any app still in foreground at query time
+    lateFgTs.forEach { (_, fgStart) -> lateNightMs += endTime - fgStart }
 
     // Doomscrolling: app sessions shorter than 3 minutes over the last 6 hours.
     // Each such short session = one "open and immediately leave" micro-use.

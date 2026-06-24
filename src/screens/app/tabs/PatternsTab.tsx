@@ -4,6 +4,7 @@ import {
   ScrollView, RefreshControl,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect } from '@react-navigation/native';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import {
@@ -14,8 +15,10 @@ import {
   fetchSleep,
   fetchCalendarStatus,
   fetchMeetings,
+  fetchTodayMeetings,
   fetchMeetingDensity,
   fetchAfterHours,
+  fetchWorkDetails,
 } from '../../../store/slices/integrationsSlice';
 import { useScreenTime, fmtMinutes } from '../../../hooks/useScreenTime';
 import { useWeather } from '../../../hooks/useWeather';
@@ -51,6 +54,7 @@ interface Signal {
   label: string;
   value: string | null;
   unit: string;
+  connected?: boolean;
 }
 
 interface Insight {
@@ -81,24 +85,27 @@ function SignalsView({ signals, onBack }: { signals: Signal[]; onBack: () => voi
       >
         <Text style={styles.sectionLabel}>TODAY'S SIGNALS</Text>
         <View style={styles.signalGrid}>
-          {signals.map(sig => (
-            <View key={sig.id} style={[styles.signalCard, !sig.value && styles.signalCardDim]}>
-              <Ionicons
-                name={sig.icon}
-                size={20}
-                color={sig.value ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.25)'}
-              />
-              <Text style={[styles.signalValue, !sig.value && styles.signalValueDim]}>
-                {sig.value ?? '—'}
-                {sig.value && sig.unit
-                  ? <Text style={styles.signalUnit}> {sig.unit}</Text>
-                  : null}
-              </Text>
-              <Text style={[styles.signalLabel, !sig.value && styles.signalLabelDim]}>
-                {sig.label}
-              </Text>
-            </View>
-          ))}
+          {signals.map(sig => {
+            const dim = !sig.value && !sig.connected;
+            return (
+              <View key={sig.id} style={[styles.signalCard, dim && styles.signalCardDim]}>
+                <Ionicons
+                  name={sig.icon}
+                  size={20}
+                  color={dim ? 'rgba(255,255,255,0.25)' : 'rgba(255,255,255,0.75)'}
+                />
+                <Text style={[styles.signalValue, dim && styles.signalValueDim]}>
+                  {sig.value ?? '—'}
+                  {sig.value && sig.unit
+                    ? <Text style={styles.signalUnit}> {sig.unit}</Text>
+                    : null}
+                </Text>
+                <Text style={[styles.signalLabel, dim && styles.signalLabelDim]}>
+                  {sig.label}
+                </Text>
+              </View>
+            );
+          })}
         </View>
       </ScrollView>
     </View>
@@ -176,13 +183,24 @@ export default function PatternsTab({ onOpenSettings }: Props) {
 
   const fetchCalendarData = useCallback(() => {
     const { start, end } = weekBounds();
+    dispatch(fetchWorkDetails());
+    dispatch(fetchTodayMeetings());
     dispatch(fetchMeetingDensity({ date: todayISO() }));
     dispatch(fetchMeetings({ start_date: start, end_date: end }));
     dispatch(fetchAfterHours({ start_date: start, end_date: end }));
   }, [dispatch]);
 
-  useEffect(() => { fetchStatuses(); }, []);
+  // Refetch everything each time the screen is focused
+  useFocusEffect(
+    useCallback(() => {
+      dispatch(fetchGoogleHealthStatus());
+      dispatch(fetchCalendarStatus());
+      if (healthConnected)   fetchHealthData();
+      if (calendarConnected) fetchCalendarData();
+    }, [healthConnected, calendarConnected, fetchHealthData, fetchCalendarData, dispatch]),
+  );
 
+  // Initial load: when status flips to connected for the first time, fetch data
   useEffect(() => { if (healthConnected)   fetchHealthData();   }, [healthConnected]);
   useEffect(() => { if (calendarConnected) fetchCalendarData(); }, [calendarConnected]);
 
@@ -206,6 +224,8 @@ export default function PatternsTab({ onOpenSettings }: Props) {
   const steps          = health.steps;
   const sleep          = health.sleep;
   const meetings       = calendar.meetings;
+  const todayMeetingsList = calendar.todayMeetings;
+  const workDetails    = calendar.workDetails;
   const meetingDensity = calendar.meetingDensity;
   const afterHours     = calendar.afterHours;
 
@@ -216,15 +236,15 @@ export default function PatternsTab({ onOpenSettings }: Props) {
   // ── Signals list ──────────────────────────────────────────────────────────
 
   const ALL_SIGNALS: Signal[] = [
-    { id: 'hrv',        icon: 'heart-outline',          label: 'HRV',                 value: hrv?.value        ? `${Math.round(hrv.value)}`   : null,  unit: 'ms'  },
-    { id: 'hr',         icon: 'heart',                  label: 'Resting HR',           value: heartRateAvg      ? `${heartRateAvg}`            : null,  unit: 'bpm' },
-    { id: 'sleep',  icon: 'moon-outline', label: 'Sleep', value: sleep ? `${(sleep.total_sleep_minutes / 60).toFixed(1)}` : null, unit: 'hrs' },
-    { id: 'steps',  icon: 'walk-outline', label: 'Steps', value: steps ? `${steps.total_steps.toLocaleString()}` : null, unit: '' },
-    { id: 'meetings',   icon: 'calendar-outline',       label: 'Meeting Density',      value: todayMeetings    !== null ? `${todayMeetings}`    : null,  unit: ''    },
-    { id: 'afterhours', icon: 'time-outline',           label: 'After hours meetings', value: calendarConnected ? `${afterHoursCount}`          : null,  unit: ''    },
-    { id: 'screentime', icon: 'phone-portrait-outline', label: 'Screen Time',      value: screenTime.totalMinutes       !== null ? fmtMinutes(screenTime.totalMinutes)       : null, unit: '' },
-    { id: 'latenight',  icon: 'eye-outline',            label: 'Late night usage', value: screenTime.lateNightMinutes   !== null ? fmtMinutes(screenTime.lateNightMinutes)   : null, unit: '' },
-    { id: 'doomscroll', icon: 'infinite-outline',       label: 'Doomscrolling',    value: screenTime.doomscrollingSessions !== null ? `${screenTime.doomscrollingSessions}` : null, unit: screenTime.doomscrollingSessions === 1 ? 'session' : 'sessions' },
+    { id: 'hrv',        icon: 'heart-outline',          label: 'HRV',                 value: hrv?.value        ? `${Math.round(hrv.value)}`   : null,  unit: 'ms',  connected: healthConnected },
+    { id: 'hr',         icon: 'heart',                  label: 'Resting HR',           value: heartRateAvg      ? `${heartRateAvg}`            : null,  unit: 'bpm', connected: healthConnected },
+    { id: 'sleep',      icon: 'moon-outline',           label: 'Sleep',                value: sleep             ? `${(sleep.total_sleep_minutes / 60).toFixed(1)}` : null, unit: 'hrs', connected: healthConnected },
+    { id: 'steps',      icon: 'walk-outline',           label: 'Steps',                value: steps             ? `${steps.total_steps.toLocaleString()}` : null, unit: '', connected: healthConnected },
+    { id: 'meetings',   icon: 'calendar-outline',       label: 'Meeting Density',      value: todayMeetings    !== null ? `${todayMeetings}`    : null,  unit: '',    connected: calendarConnected },
+    { id: 'afterhours', icon: 'time-outline',           label: 'After hours meetings', value: calendarConnected ? `${afterHoursCount}`          : null,  unit: '',    connected: calendarConnected },
+    { id: 'screentime', icon: 'phone-portrait-outline', label: 'Screen Time',          value: screenTime.totalMinutes          !== null ? fmtMinutes(screenTime.totalMinutes)          : null, unit: '' },
+    { id: 'latenight',  icon: 'eye-outline',            label: 'Late night usage',     value: screenTime.lateNightMinutes      !== null ? fmtMinutes(screenTime.lateNightMinutes)      : null, unit: '' },
+    { id: 'doomscroll', icon: 'infinite-outline',       label: 'Doomscrolling',        value: screenTime.doomscrollingSessions !== null ? `${screenTime.doomscrollingSessions}`        : null, unit: screenTime.doomscrollingSessions === 1 ? 'session' : 'sessions' },
     { id: 'weather',    icon: (weather.weatherSignal?.icon ?? 'partly-sunny-outline') as any, label: 'Weather', value: weather.weatherSignal ? `${weather.weatherSignal.temp}  ${weather.weatherSignal.condition}` : null, unit: '' },
   ];
 
@@ -348,6 +368,66 @@ export default function PatternsTab({ onOpenSettings }: Props) {
         }
       </View>
 
+      {/* ── Today's Meetings ──────────────────────────────────────────── */}
+      {calendarConnected && (
+        <>
+          <Text style={[styles.sectionLabel, styles.noticesLabel]}>TODAY'S MEETINGS</Text>
+          {todayMeetingsList.length === 0 ? (
+            <View style={styles.emptyMeetingsCard}>
+              <Ionicons name="calendar-outline" size={20} color="rgba(255,255,255,0.25)" />
+              <Text style={styles.emptyMeetingsText}>No meetings scheduled for today</Text>
+            </View>
+          ) : (
+            <View style={styles.meetingsList}>
+              {todayMeetingsList.map((m, i) => (
+                <View key={m.id ?? i} style={styles.meetingRow}>
+                  <View style={styles.meetingDot} />
+                  <View style={styles.meetingBody}>
+                    <Text style={styles.meetingTitle} numberOfLines={1}>{m.summary}</Text>
+                    {(m.meeting_time || m.start) ? (
+                      <Text style={styles.meetingTime}>
+                        {m.meeting_time ?? new Date(m.start).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
+                      </Text>
+                    ) : null}
+                  </View>
+                  {m.reason ? (
+                    <View style={styles.afterHoursBadge}>
+                      <Text style={styles.afterHoursBadgeText}>After hours</Text>
+                    </View>
+                  ) : null}
+                </View>
+              ))}
+            </View>
+          )}
+        </>
+      )}
+
+      {/* ── Work Details ──────────────────────────────────────────────── */}
+      {calendarConnected && workDetails && (
+        <>
+          <Text style={[styles.sectionLabel, styles.noticesLabel]}>WORK SCHEDULE</Text>
+          <View style={styles.workCard}>
+            <View style={styles.workRow}>
+              <Ionicons name="time-outline" size={16} color="rgba(255,255,255,0.55)" />
+              <Text style={styles.workLabel}>Start</Text>
+              <Text style={styles.workValue}>{workDetails.work_start}</Text>
+            </View>
+            <View style={styles.workDivider} />
+            <View style={styles.workRow}>
+              <Ionicons name="time-outline" size={16} color="rgba(255,255,255,0.55)" />
+              <Text style={styles.workLabel}>End</Text>
+              <Text style={styles.workValue}>{workDetails.work_end}</Text>
+            </View>
+            <View style={styles.workDivider} />
+            <View style={styles.workRow}>
+              <Ionicons name="globe-outline" size={16} color="rgba(255,255,255,0.55)" />
+              <Text style={styles.workLabel}>Timezone</Text>
+              <Text style={styles.workValue}>{workDetails.timezone}</Text>
+            </View>
+          </View>
+        </>
+      )}
+
       {/* ── What I've Noticed ─────────────────────────────────────────── */}
       {insights.length > 0 && (
         <>
@@ -468,6 +548,74 @@ const styles = StyleSheet.create({
   signalUnit: { fontSize: 14, fontWeight: '400', color: 'rgba(255,255,255,0.55)' },
   signalLabel: { fontSize: 13, color: 'rgba(255,255,255,0.5)' },
   signalLabelDim: { color: 'rgba(255,255,255,0.3)' },
+
+  // ── Today's meetings ──
+  emptyMeetingsCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: CARD_BG,
+    borderWidth: 1,
+    borderColor: CARD_BORDER,
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 24,
+  },
+  emptyMeetingsText: { fontSize: 14, color: 'rgba(255,255,255,0.35)' },
+  meetingsList: {
+    backgroundColor: CARD_BG,
+    borderWidth: 1,
+    borderColor: CARD_BORDER,
+    borderRadius: 16,
+    overflow: 'hidden',
+    marginBottom: 24,
+  },
+  meetingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    gap: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.06)',
+  },
+  meetingDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: 'rgba(255,255,255,0.45)',
+    flexShrink: 0,
+  },
+  meetingBody: { flex: 1 },
+  meetingTitle: { fontSize: 14, fontWeight: '500', color: 'rgba(255,255,255,0.85)', marginBottom: 2 },
+  meetingTime: { fontSize: 12, color: 'rgba(255,255,255,0.4)' },
+  afterHoursBadge: {
+    backgroundColor: 'rgba(239,68,68,0.18)',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  afterHoursBadgeText: { fontSize: 11, color: '#fca5a5', fontWeight: '600' },
+
+  // ── Work schedule ──
+  workCard: {
+    backgroundColor: CARD_BG,
+    borderWidth: 1,
+    borderColor: CARD_BORDER,
+    borderRadius: 16,
+    overflow: 'hidden',
+    marginBottom: 24,
+  },
+  workRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    gap: 10,
+  },
+  workDivider: { height: 1, backgroundColor: 'rgba(255,255,255,0.06)', marginHorizontal: 16 },
+  workLabel: { flex: 1, fontSize: 14, color: 'rgba(255,255,255,0.5)' },
+  workValue: { fontSize: 14, fontWeight: '500', color: 'rgba(255,255,255,0.85)' },
 
   // ── Insights ──
   noticesLabel: { marginTop: 4 },

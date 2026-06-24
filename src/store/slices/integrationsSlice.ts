@@ -36,6 +36,7 @@ interface IntegrationsState {
   spotify: ServiceState;
   calendar: ServiceState & {
     meetings: Meeting[];
+    todayMeetings: Meeting[];
     workDetails: WorkDetails | null;
     meetingDensity: MeetingDensity | null;
     afterHours: Meeting[];
@@ -60,7 +61,7 @@ const serviceBase = (): ServiceState => ({
 const initialState: IntegrationsState = {
   googleHealth: { ...serviceBase(), hrv: null, heartRate: null, steps: null, sleep: null },
   spotify:      { ...serviceBase() },
-  calendar:     { ...serviceBase(), meetings: [], workDetails: null, meetingDensity: null, afterHours: [] },
+  calendar:     { ...serviceBase(), meetings: [], todayMeetings: [], workDetails: null, meetingDensity: null, afterHours: [] },
   itunes:       { ...serviceBase(), developerToken: null },
   weather:      { current: null, cached: null, isLoading: false, error: null },
 };
@@ -111,7 +112,7 @@ export const fetchRecentHeartRate = createAsyncThunk<HeartRateData, { hours?: nu
     try {
       const { data } = await googleHealthApi.getRecentHeartRate(hours);
       // Server returns { "1_hour_ago": { avg_heart_rate_bpm, ... }, ... }
-      const raw = data.data as Record<string, { avg_heart_rate_bpm: number | null }>;
+      const raw = data.data as unknown as Record<string, { avg_heart_rate_bpm: number | null }>;
       const readings = Object.values(raw)
         .filter(h => h.avg_heart_rate_bpm !== null)
         .map(h => ({ time: '', bpm: h.avg_heart_rate_bpm! }));
@@ -201,6 +202,19 @@ export const fetchMeetings = createAsyncThunk<Meeting[], { start_date: string; e
   async ({ start_date, end_date }, { rejectWithValue }) => {
     try {
       const { data } = await calendarApi.getMeetings(start_date, end_date);
+      return (data.data as any)?.events ?? [];
+    } catch (e: any) {
+      return rejectWithValue(e.response?.data?.message ?? 'Failed');
+    }
+  },
+);
+
+export const fetchTodayMeetings = createAsyncThunk<Meeting[]>(
+  'integrations/calendar/todayMeetings',
+  async (_, { rejectWithValue }) => {
+    try {
+      const today = new Date().toISOString().split('T')[0];
+      const { data } = await calendarApi.getMeetings(today, today);
       return (data.data as any)?.events ?? [];
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
@@ -423,6 +437,9 @@ const integrationsSlice = createSlice({
       .addCase(fetchMeetings.pending,   (s) => { s.calendar.isLoading = true;  s.calendar.error = null; })
       .addCase(fetchMeetings.fulfilled, (s, a) => { s.calendar.isLoading = false; s.calendar.meetings = a.payload; })
       .addCase(fetchMeetings.rejected,  (s, a) => { s.calendar.isLoading = false; s.calendar.error = a.payload as string; })
+
+      .addCase(fetchTodayMeetings.fulfilled, (s, a) => { s.calendar.todayMeetings = a.payload; })
+      .addCase(fetchTodayMeetings.rejected,  (s) =>    { s.calendar.todayMeetings = []; })
 
       .addCase(fetchMeetingDensity.pending,   (s) => { s.calendar.isLoading = true;  s.calendar.error = null; })
       .addCase(fetchMeetingDensity.fulfilled, (s, a) => { s.calendar.isLoading = false; s.calendar.meetingDensity = a.payload; })

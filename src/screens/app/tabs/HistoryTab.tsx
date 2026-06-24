@@ -29,9 +29,18 @@ function formatDateLabel(iso: string): string {
   return date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
 }
 
-function getMetaString(meta: Record<string, unknown>, key: string): string {
-  const val = meta?.[key];
-  return typeof val === 'string' ? val : '';
+function stripHtml(html: string): string {
+  return html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+}
+
+function getMetaTitle(meta: Record<string, unknown>): string {
+  return typeof meta?.query === 'string' ? meta.query : 'Conversation';
+}
+
+function getMetaPreview(meta: Record<string, unknown>): string {
+  const response = meta?.response as Record<string, unknown> | undefined;
+  const msg = response?.message;
+  return typeof msg === 'string' ? stripHtml(msg) : '';
 }
 
 // ─── Delete Modal ─────────────────────────────────────────────────────────────
@@ -76,20 +85,17 @@ function DeleteModal({ visible, onCancel, onConfirm }: DeleteModalProps) {
 // ─── Session Card ─────────────────────────────────────────────────────────────
 
 function SessionCard({ session, onDelete }: { session: ChatSession; onDelete: () => void }) {
-  const title   = getMetaString(session.meta_data, 'title')
-               || getMetaString(session.meta_data, 'first_message')
-               || getMetaString(session.meta_data, 'user_message')
-               || 'Conversation';
-  const preview = getMetaString(session.meta_data, 'preview')
-               || getMetaString(session.meta_data, 'ai_message')
-               || getMetaString(session.meta_data, 'summary');
+  const title   = getMetaTitle(session.meta_data);
+  const preview = getMetaPreview(session.meta_data);
 
   return (
     <View style={styles.card}>
       <View style={styles.cardTop}>
         <View style={styles.timeRow}>
           <Ionicons name="time-outline" size={13} color="rgba(255,255,255,0.45)" />
-          <Text style={styles.timeText}>{formatTime(session.created_at)}</Text>
+          <Text style={styles.timeText}>
+            {formatTime((session.meta_data?.timestamp as string | undefined) ?? session.created_at)}
+          </Text>
         </View>
         <TouchableOpacity
           onPress={onDelete}

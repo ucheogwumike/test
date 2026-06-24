@@ -96,48 +96,43 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
     let sub: { remove: () => void } | undefined;
 
     try {
-      const redirectUri = "reviel://auth/callback";//process.env.EXPO_PUBLIC_OAUTH_REDIRECT!;
+      const redirectUri = "https://server.reviel.app/auth/bridge";
       const { data } = await oauthApi.getGoogleAuthUrl();
 
-         let resolveLinking: ((url: string) => void) | undefined;
-          const linkingPromise = new Promise<string | undefined>((resolve) => {
-            resolveLinking = resolve;
-            setTimeout(() => resolve(undefined), 15000); // 15s timeout
-          });
-      
-          sub = Linking.addEventListener("url", ({ url }) => {
-            if (url.startsWith("reviel://auth/callback")) {
-              resolveLinking?.(url);
-            }
-          });
-      
-         const result = await WebBrowser.openAuthSessionAsync(
-              data.data!.auth_url,
-              redirectUri
-            );
-        
-            let callbackUrl: string | undefined;
-        
-            if (result.type === "success") {
-              callbackUrl = result.url;           // standard Android/iOS
-            } else {
-              callbackUrl = await linkingPromise; // Samsung/Oppo fallback
-            }
-        
-            sub.remove();
-            sub = undefined;
-      if (!callbackUrl) {
-      setLocalError(`Google sign-up was cancelled. Please try again.${JSON.stringify(result)}, ${JSON.stringify(linkingPromise)},${callbackUrl},${redirectUri}`);
-      return;
-    }
+      let resolveLinking: ((url: string) => void) | undefined;
+      const linkingPromise = new Promise<string | undefined>((resolve) => {
+        resolveLinking = resolve;
+        setTimeout(() => resolve(undefined), 15000);
+      });
 
-      if (result.type !== "success") {
+      sub = Linking.addEventListener("url", ({ url }) => {
+        if (url.startsWith("https://server.reviel.app/auth/bridge")) {
+          resolveLinking?.(url);
+        }
+      });
+
+      const result = await WebBrowser.openAuthSessionAsync(
+        data.data!.auth_url,
+        redirectUri
+      );
+
+      let callbackUrl: string | undefined;
+
+      if (result.type === "success") {
+        callbackUrl = result.url;
+      } else {
+        callbackUrl = await linkingPromise;
+      }
+
+      sub.remove();
+      sub = undefined;
+
+      if (!callbackUrl) {
         setLocalError("Google sign-up was cancelled. Please try again.");
         return;
       }
 
-      const url = new URL(result.url);
-      const token = url.searchParams.get("token");
+      const token = new URL(callbackUrl).searchParams.get("token");
 
       if (!token) {
         setLocalError("Invalid login response. Please try again.");
@@ -148,6 +143,7 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
     } catch {
       setLocalError("Google sign-up failed. Please try again.");
     } finally {
+      sub?.remove();
       setGoogleLoading(false);
     }
   };

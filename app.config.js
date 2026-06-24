@@ -110,8 +110,8 @@ module.exports = {
       intentFilters: [
         {
           action: 'VIEW',
-          autoVerify: false,
-          data: [{ scheme: 'reviel' }],
+          autoVerify: true,
+          data: [{ scheme: 'https', host: 'server.reviel.app', pathPrefix: '/auth/bridge' }],
           category: ['BROWSABLE', 'DEFAULT'],
         },
       ],
@@ -137,6 +137,9 @@ module.exports = {
       apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://server.reviel.app',
       apiKey:     process.env.EXPO_PUBLIC_API_KEY     ?? '',
       oauthRedirect: process.env.EXPO_PUBLIC_OAUTH_REDIRECT ?? 'https://server.reviel.app/auth/bridge',
+       "eas": {
+        "projectId": "8362d6f0-7923-4191-850e-2a2db8a79cc5"
+      }
     },
   },
 };

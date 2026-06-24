@@ -108,17 +108,17 @@ const handleGoogleSignIn = async () => {
   let sub: { remove: () => void } | undefined;
 
   try {
-    const redirectUri = "reviel://auth/callback";
+    const redirectUri = "https://server.reviel.app/auth/bridge";
     const { data } = await oauthApi.getGoogleAuthUrl();
 
     let resolveLinking: ((url: string) => void) | undefined;
     const linkingPromise = new Promise<string | undefined>((resolve) => {
       resolveLinking = resolve;
-      setTimeout(() => resolve(undefined), 15000); // 15s timeout
+      setTimeout(() => resolve(undefined), 15000);
     });
 
     sub = Linking.addEventListener("url", ({ url }) => {
-      if (url.startsWith("reviel://auth/callback")) {
+      if (url.startsWith("https://server.reviel.app/auth/bridge")) {
         resolveLinking?.(url);
       }
     });
@@ -131,21 +131,20 @@ const handleGoogleSignIn = async () => {
     let callbackUrl: string | undefined;
 
     if (result.type === "success") {
-      callbackUrl = result.url;           // standard Android/iOS
+      callbackUrl = result.url;
     } else {
-      callbackUrl = await linkingPromise; // Samsung/Oppo fallback
+      callbackUrl = await linkingPromise;
     }
 
     sub.remove();
     sub = undefined;
 
     if (!callbackUrl) {
-      setGoogleError(`Google sign-in was cancelled. Please try again.${JSON.stringify(result)}, ${JSON.stringify(linkingPromise)},${callbackUrl},${redirectUri}`);
+      setGoogleError("Google sign-in was cancelled. Please try again.");
       return;
     }
 
-    const url = new URL(callbackUrl);
-    const token = url.searchParams.get("token");
+    const token = new URL(callbackUrl).searchParams.get("token");
 
     if (!token) {
       setGoogleError("Invalid login response. Please try again.");
