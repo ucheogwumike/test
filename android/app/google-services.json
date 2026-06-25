@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "761523792489",
+    "project_id": "reviel-833db",
+    "storage_bucket": "reviel-833db.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:761523792489:android:723052da4187652ce090f8",
+        "android_client_info": {
+          "package_name": "com.reviel.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA4-WRkD-EZfNKFyDc7tbB06ciTs3B9wbM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

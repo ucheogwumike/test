@@ -1,5 +1,5 @@
 import apiClient from './client';
-import type { ApiEnvelope, User, WorkDetails, WeatherData } from '../types/api';
+import type { ApiEnvelope, User, WorkDetails, WeatherData, SpotifyListeningData } from '../types/api';
 
 export interface SetupPayload {
   phone?: string;
@@ -94,6 +94,9 @@ export const spotifyApi = {
 
   disconnect: () =>
     apiClient.delete<ApiEnvelope>('/api/account/v1/connect/spotify/disconnect'),
+
+  getListeningData: () =>
+    apiClient.get<ApiEnvelope<SpotifyListeningData>>('/api/account/v1/connect/spotify/listening'),
 };
 
 // ─── Google Calendar ──────────────────────────────────────────────────────────
@@ -157,6 +160,13 @@ export const weatherApi = {
 
   getCached: () =>
     apiClient.get<ApiEnvelope<WeatherData>>('/api/account/v1/weather/cached'),
+};
+
+// ─── Notifications ────────────────────────────────────────────────────────────
+
+export const notificationsApi = {
+  registerPushToken: (push_token: string) =>
+    apiClient.post<ApiEnvelope>('/api/notifications/v1/register', { push_token }),
 };
 
 // ─── Screen Time ──────────────────────────────────────────────────────────────

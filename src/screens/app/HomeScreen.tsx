@@ -85,6 +85,9 @@ export default function HomeScreen() {
         {activeTab === 'Patterns' && (
           <View style={styles.patternsOverlay} pointerEvents="none" />
         )}
+        {activeTab === 'History' && (
+          <View style={styles.patternsOverlay} pointerEvents="none" />
+        )}
 
         {/* ── Header ───────────────────────────────────────────────────── */}
         <View style={styles.header}>

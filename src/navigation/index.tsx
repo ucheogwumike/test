@@ -10,6 +10,8 @@ import {
   fetchCalendarStatus,
   fetchSpotifyStatus,
 } from '../store/slices/integrationsSlice';
+import { registerForPushNotifications } from '../services/notifications';
+import { notificationsApi } from '../api/account';
 import AuthNavigator from './AuthNavigator';
 import AppNavigator from './AppNavigator';
 import YoureInScreen from '../screens/auth/YoureInScreen';
@@ -68,6 +70,14 @@ export default function RootNavigator() {
       dispatch(checkSetup());
     }
   }, [isHydrating, token]);
+
+  // Register for push notifications once the user is fully authenticated
+  useEffect(() => {
+    if (!token || setupComplete !== true) return;
+    registerForPushNotifications().then((pushToken) => {
+      if (pushToken) notificationsApi.registerPushToken(pushToken).catch(() => {});
+    });
+  }, [token, setupComplete]);
 
   // Handle OAuth deep links
   useEffect(() => {

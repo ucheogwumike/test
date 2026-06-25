@@ -12,6 +12,13 @@ const BLOCKED_PERMISSIONS = new Set([
   'android.permission.WRITE_EXTERNAL_STORAGE',
 ]);
 
+const HEALTH_CONNECT_PERMISSIONS = [
+  'android.permission.health.READ_HEART_RATE_VARIABILITY',
+  'android.permission.health.READ_STEPS',
+  'android.permission.health.READ_SLEEP',
+  'android.permission.health.READ_HEART_RATE',
+];
+
 const withOnNewIntent = (config) => {
   return withMainActivity(config, (mod) => {
     const contents = mod.modResults.contents;
@@ -72,7 +79,23 @@ const withAndroidPermissions = (config) => {
           'tools:ignore': 'ProtectedPermissions',
         },
       });
-      manifest['uses-permission'] = permissions;
+    }
+
+    // Add Health Connect read permissions
+    for (const name of HEALTH_CONNECT_PERMISSIONS) {
+      if (!permissions.some((p) => p.$?.['android:name'] === name)) {
+        permissions.push({ $: { 'android:name': name } });
+      }
+    }
+    manifest['uses-permission'] = permissions;
+
+    // Add <queries> block so the app can detect Health Connect
+    if (!manifest.queries) manifest.queries = [];
+    const alreadyQueried = manifest.queries.some(
+      (q) => q.package?.[0]?.$?.['android:name'] === 'com.google.android.apps.healthdata',
+    );
+    if (!alreadyQueried) {
+      manifest.queries.push({ package: [{ $: { 'android:name': 'com.google.android.apps.healthdata' } }] });
     }
 
     return mod;
@@ -93,6 +116,7 @@ module.exports = {
       bundleIdentifier: 'com.reviel.app',
     },
     android: {
+      googleServicesFile: './android/app/google-services.json',
       adaptiveIcon: {
         backgroundColor: '#E6F4FE',
         foregroundImage: './assets/android-icon-foreground.png',
@@ -120,6 +144,8 @@ module.exports = {
       favicon: './assets/favicon.png',
     },
     plugins: [
+      'expo-notifications',
+      'react-native-health-connect',
       'expo-font',
       'expo-secure-store',
       'expo-web-browser',

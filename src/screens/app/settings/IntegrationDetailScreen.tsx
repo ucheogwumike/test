@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity,
-  StyleSheet, ActivityIndicator, AppState,
+  StyleSheet, ActivityIndicator, AppState, Modal, Pressable,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
@@ -14,6 +14,7 @@ import {
   fetchGoogleHealthStatus,
   fetchCalendarStatus,
 } from '../../../store/slices/integrationsSlice';
+import type { HealthSource } from '../../../store/slices/integrationsSlice';
 import SettingsHeader from './SettingsHeader';
 import AppModal from '../../../components/AppModal';
 import type { SettingsNavProps } from './types';
@@ -45,8 +46,8 @@ const SERVICE_CONFIG: Record<ServiceKey, ServiceConfig> = {
       { icon: 'heart-outline', title: 'Recent Heart Rate',      desc: 'Elevated resting HR can signal stress' },
     ],
     privacyNote: 'Raw health values are never stored. Only derived signals (e.g. "recovery low today") are used.',
-    connectLabel: 'Connect Google Health',
-    successTitle: 'Google Health Connected',
+    connectLabel: 'Connect Health',
+    successTitle: 'Health Connected',
     successDesc: 'Reviel will now read your health metrics to build a clearer picture of your resilience.',
   },
   calendar: {
@@ -66,6 +67,30 @@ const SERVICE_CONFIG: Record<ServiceKey, ServiceConfig> = {
   },
 };
 
+// ── Source picker option ───────────────────────────────────────────────────────
+
+interface SourceOption {
+  source: HealthSource;
+  icon: string;
+  title: string;
+  desc: string;
+}
+
+const SOURCE_OPTIONS: SourceOption[] = [
+  {
+    source: 'api',
+    icon: 'cloud-outline',
+    title: 'Google Health API',
+    desc: 'Connect via your Google account. Reads data synced to Google Fit from wearables and apps.',
+  },
+  {
+    source: 'health_connect',
+    icon: 'phone-portrait-outline',
+    title: 'Android Health Connect',
+    desc: 'Read directly from this device. Works offline — no Google account needed after setup.',
+  },
+];
+
 export default function IntegrationDetailScreen({ navigate, goBack, params }: SettingsNavProps) {
   const dispatch = useAppDispatch();
   const service  = (params?.service ?? 'calendar') as ServiceKey;
@@ -77,10 +102,13 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
   const isConnected = service === 'health' ? googleHealth.connected : calendar.connected;
   const isLoading   = service === 'health' ? googleHealth.isLoading : calendar.isLoading;
 
-  const [connecting,      setConnecting]      = useState(false);
-  const [disconnecting,   setDisconnecting]   = useState(false);
-  const [confirmVisible,  setConfirmVisible]  = useState(false);
-  const wasConnecting = useRef(false);
+  const [connecting,         setConnecting]         = useState(false);
+  const [disconnecting,      setDisconnecting]      = useState(false);
+  const [confirmVisible,     setConfirmVisible]     = useState(false);
+  const [sourcePickerVisible, setSourcePickerVisible] = useState(false);
+
+  const wasConnecting      = useRef(false);
+  const connectingSourceRef = useRef<HealthSource | null>(null);
 
   const confirmDisconnect = async () => {
     setConfirmVisible(false);
@@ -93,13 +121,14 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
     ? dispatch(fetchGoogleHealthStatus())
     : dispatch(fetchCalendarStatus());
 
+  // AppState listener — only handles the 'api' OAuth return flow
   useEffect(() => {
     const sub = AppState.addEventListener('change', async (state) => {
-      if (state === 'active' && wasConnecting.current) {
+      if (state === 'active' && wasConnecting.current && connectingSourceRef.current === 'api') {
         wasConnecting.current = false;
         setConnecting(false);
         const result = await fetchStatus();
-        const nowConnected = result.payload === true;
+        const nowConnected = (result.payload as any)?.connected === true;
         if (nowConnected) {
           navigate('integration-success', {
             title: config.successTitle,
@@ -111,13 +140,53 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
     return () => sub.remove();
   }, [service]);
 
-  const handleConnect = async () => {
+  const handleHealthConnect = async (source: HealthSource) => {
+    setSourcePickerVisible(false);
+    setConnecting(true);
+    connectingSourceRef.current = source;
+
+    if (source === 'api') {
+      // Opens browser — AppState listener handles the rest when user returns
+      wasConnecting.current = true;
+      const result = await dispatch(connectGoogleHealth({ source }));
+      if ((result as any).meta?.requestStatus === 'rejected') {
+        setConnecting(false);
+        wasConnecting.current = false;
+      }
+    } else {
+      // Health Connect permission dialog is in-app — check status immediately after
+      const result = await dispatch(connectGoogleHealth({ source }));
+      if ((result as any).meta?.requestStatus === 'rejected') {
+        setConnecting(false);
+        return;
+      }
+      const statusResult = await fetchStatus();
+      setConnecting(false);
+      const nowConnected = (statusResult.payload as any)?.connected === true;
+      if (nowConnected) {
+        navigate('integration-success', {
+          title: config.successTitle,
+          desc:  config.successDesc,
+        });
+      }
+    }
+  };
+
+  const handleCalendarConnect = async () => {
     setConnecting(true);
     wasConnecting.current = true;
-    const result = await dispatch(service === 'health' ? connectGoogleHealth() : connectCalendar());
+    const result = await dispatch(connectCalendar());
     if ((result as any).meta?.requestStatus === 'rejected') {
       setConnecting(false);
       wasConnecting.current = false;
+    }
+  };
+
+  const handleConnectPress = () => {
+    if (service === 'health') {
+      setSourcePickerVisible(true);
+    } else {
+      handleCalendarConnect();
     }
   };
 
@@ -181,7 +250,7 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
         ) : (
           <TouchableOpacity
             style={[styles.connectBtn, (connecting || isLoading) && styles.connectBtnDisabled]}
-            onPress={handleConnect}
+            onPress={handleConnectPress}
             activeOpacity={0.8}
             disabled={connecting || isLoading}
           >
@@ -197,6 +266,7 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
         </TouchableOpacity>
       </ScrollView>
 
+      {/* ── Disconnect confirmation ───────────────────────────────────────── */}
       <AppModal
         visible={confirmVisible}
         title={`Disconnect ${config.subtitle}?`}
@@ -207,6 +277,49 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
           { label: 'Disconnect', destructive: true, onPress: confirmDisconnect },
         ]}
       />
+
+      {/* ── Health source picker ──────────────────────────────────────────── */}
+      <Modal
+        transparent
+        animationType="fade"
+        visible={sourcePickerVisible}
+        onRequestClose={() => setSourcePickerVisible(false)}
+      >
+        <Pressable style={styles.pickerBackdrop} onPress={() => setSourcePickerVisible(false)}>
+          <Pressable style={styles.pickerCard}>
+            <Text style={styles.pickerTitle}>How should we read your health data?</Text>
+            <Text style={styles.pickerSubtitle}>Choose your preferred data source</Text>
+
+            <View style={styles.pickerOptions}>
+              {SOURCE_OPTIONS.map(opt => (
+                <TouchableOpacity
+                  key={opt.source}
+                  style={styles.sourceOption}
+                  onPress={() => handleHealthConnect(opt.source)}
+                  activeOpacity={0.75}
+                >
+                  <View style={styles.sourceIconWrap}>
+                    <Ionicons name={opt.icon as any} size={22} color="rgba(255,255,255,0.85)" />
+                  </View>
+                  <View style={styles.sourceBody}>
+                    <Text style={styles.sourceTitle}>{opt.title}</Text>
+                    <Text style={styles.sourceDesc}>{opt.desc}</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.3)" />
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <TouchableOpacity
+              style={styles.pickerCancel}
+              onPress={() => setSourcePickerVisible(false)}
+              activeOpacity={0.6}
+            >
+              <Text style={styles.pickerCancelText}>Cancel</Text>
+            </TouchableOpacity>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -352,4 +465,68 @@ const styles = StyleSheet.create({
     color: 'rgba(255,90,90,0.9)',
   },
 
+  // ── Source picker modal ──
+  pickerBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.7)',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    padding: 16,
+    paddingBottom: 32,
+  },
+  pickerCard: {
+    width: '100%',
+    backgroundColor: '#111d35',
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+    padding: 24,
+  },
+  pickerTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#ffffff',
+    textAlign: 'center',
+    marginBottom: 6,
+  },
+  pickerSubtitle: {
+    fontSize: 13,
+    color: 'rgba(255,255,255,0.45)',
+    textAlign: 'center',
+    marginBottom: 24,
+  },
+  pickerOptions: {
+    gap: 10,
+    marginBottom: 20,
+  },
+  sourceOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    backgroundColor: 'rgba(255,255,255,0.07)',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    padding: 16,
+  },
+  sourceIconWrap: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  sourceBody: { flex: 1, gap: 4 },
+  sourceTitle: { fontSize: 15, fontWeight: '600', color: '#ffffff' },
+  sourceDesc:  { fontSize: 12, color: 'rgba(255,255,255,0.5)', lineHeight: 17 },
+  pickerCancel: {
+    alignItems: 'center',
+    paddingVertical: 6,
+  },
+  pickerCancelText: {
+    fontSize: 15,
+    color: 'rgba(255,255,255,0.4)',
+  },
 });

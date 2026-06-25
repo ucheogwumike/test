@@ -33,10 +33,6 @@ function stripHtml(html: string): string {
   return html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
 }
 
-function getMetaTitle(meta: Record<string, unknown>): string {
-  return typeof meta?.query === 'string' ? meta.query : 'Conversation';
-}
-
 function getMetaPreview(meta: Record<string, unknown>): string {
   const response = meta?.response as Record<string, unknown> | undefined;
   const msg = response?.message;
@@ -85,8 +81,8 @@ function DeleteModal({ visible, onCancel, onConfirm }: DeleteModalProps) {
 // ─── Session Card ─────────────────────────────────────────────────────────────
 
 function SessionCard({ session, onDelete }: { session: ChatSession; onDelete: () => void }) {
-  const title   = getMetaTitle(session.meta_data);
-  const preview = getMetaPreview(session.meta_data);
+  const userMsg = typeof session.meta_data?.query === 'string' ? session.meta_data.query : null;
+  const aiMsg   = getMetaPreview(session.meta_data);
 
   return (
     <View style={styles.card}>
@@ -106,10 +102,26 @@ function SessionCard({ session, onDelete }: { session: ChatSession; onDelete: ()
         </TouchableOpacity>
       </View>
 
-      <Text style={styles.cardTitle} numberOfLines={2}>{title}</Text>
-      {!!preview && (
-        <Text style={styles.cardPreview} numberOfLines={2}>{preview}</Text>
-      )}
+      <ScrollView
+        style={styles.chatScroll}
+        nestedScrollEnabled
+        showsVerticalScrollIndicator={false}
+      >
+        {!!userMsg && (
+          <View style={styles.bubbleRowRight}>
+            <View style={styles.bubbleUser}>
+              <Text style={styles.bubbleUserText}>{userMsg}</Text>
+            </View>
+          </View>
+        )}
+        {!!aiMsg && (
+          <View style={styles.bubbleRowLeft}>
+            <View style={styles.bubbleAI}>
+              <Text style={styles.bubbleAIText}>{aiMsg}</Text>
+            </View>
+          </View>
+        )}
+      </ScrollView>
     </View>
   );
 }
@@ -145,8 +157,6 @@ export default function HistoryTab() {
 
   return (
     <View style={styles.root}>
-      <View style={styles.overlay} pointerEvents="none" />
-
       <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
         <Text style={styles.headerTitle}>History</Text>
       </View>
@@ -201,11 +211,6 @@ export default function HistoryTab() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-
-  overlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(4, 12, 28, 0.72)',
-  },
 
   header: {
     paddingHorizontal: 20,
@@ -275,17 +280,44 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: 'rgba(255,255,255,0.45)',
   },
-  cardTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#ffffff',
-    lineHeight: 20,
-    marginBottom: 5,
+  chatScroll: {
+    maxHeight: 220,
   },
-  cardPreview: {
+  bubbleRowRight: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    marginBottom: 8,
+  },
+  bubbleRowLeft: {
+    flexDirection: 'row',
+    justifyContent: 'flex-start',
+    marginBottom: 8,
+  },
+  bubbleUser: {
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    borderRadius: 14,
+    borderBottomRightRadius: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    maxWidth: '80%',
+  },
+  bubbleUserText: {
     fontSize: 13,
-    color: 'rgba(255,255,255,0.5)',
-    lineHeight: 18,
+    color: '#ffffff',
+    lineHeight: 19,
+  },
+  bubbleAI: {
+    backgroundColor: 'rgba(255,255,255,0.07)',
+    borderRadius: 14,
+    borderBottomLeftRadius: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    maxWidth: '80%',
+  },
+  bubbleAIText: {
+    fontSize: 13,
+    color: 'rgba(255,255,255,0.72)',
+    lineHeight: 19,
   },
 
   modalBackdrop: {

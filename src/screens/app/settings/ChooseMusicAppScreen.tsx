@@ -1,12 +1,16 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity,
-  StyleSheet, ActivityIndicator,
+  StyleSheet, ActivityIndicator, AppState,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
-import { connectSpotify, disconnectSpotify } from '../../../store/slices/integrationsSlice';
+import {
+  connectSpotify,
+  disconnectSpotify,
+  fetchSpotifyStatus,
+} from '../../../store/slices/integrationsSlice';
 import SettingsHeader from './SettingsHeader';
 import AppModal from '../../../components/AppModal';
 import type { SettingsNavProps } from './types';
@@ -27,7 +31,7 @@ const MUSIC_OPTIONS: MusicOption[] = [
     iconColor: '#1DB954',
     bgColor: 'rgba(29,185,84,0.2)',
     title: 'Spotify',
-    available: false,
+    available: true,
   },
   {
     key: 'apple',
@@ -59,11 +63,42 @@ export default function ChooseMusicAppScreen({ navigate, goBack }: SettingsNavPr
   const dispatch = useAppDispatch();
   const spotify  = useAppSelector(s => s.integrations.spotify);
 
-  const [pending, setPending] = useState<{ key: string; label: string } | null>(null);
+  const [connecting, setConnecting] = useState(false);
+  const [pending,    setPending]    = useState<{ key: string; label: string } | null>(null);
+
+  const wasConnecting = useRef(false);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', async (state) => {
+      if (state === 'active' && wasConnecting.current) {
+        wasConnecting.current = false;
+        setConnecting(false);
+        const result = await dispatch(fetchSpotifyStatus());
+        const nowConnected = result.payload === true;
+        if (nowConnected) {
+          navigate('integration-success', {
+            title: 'Spotify Connected',
+            desc: "Reviel will now track your listening patterns to understand your mood and energy levels.",
+          });
+        }
+      }
+    });
+    return () => sub.remove();
+  }, []);
 
   const confirmDisconnect = () => {
     if (pending?.key === 'spotify') dispatch(disconnectSpotify());
     setPending(null);
+  };
+
+  const handleSpotifyConnect = async () => {
+    setConnecting(true);
+    wasConnecting.current = true;
+    const result = await dispatch(connectSpotify());
+    if ((result as any).meta?.requestStatus === 'rejected') {
+      setConnecting(false);
+      wasConnecting.current = false;
+    }
   };
 
   return (
@@ -80,8 +115,9 @@ export default function ChooseMusicAppScreen({ navigate, goBack }: SettingsNavPr
 
         <View style={styles.list}>
           {MUSIC_OPTIONS.map((option, i) => {
-            const isConnected = option.key === 'spotify' && spotify.connected;
-            const isLoading   = option.key === 'spotify' && spotify.isLoading;
+            const isSpotify   = option.key === 'spotify';
+            const isConnected = isSpotify && spotify.connected;
+            const isLoading   = isSpotify && (spotify.isLoading || connecting);
 
             return (
               <View key={option.key} style={styles.row}>
@@ -113,7 +149,7 @@ export default function ChooseMusicAppScreen({ navigate, goBack }: SettingsNavPr
                   ) : (
                     <TouchableOpacity
                       style={styles.connectBtn}
-                      onPress={() => dispatch(connectSpotify())}
+                      onPress={isSpotify ? handleSpotifyConnect : undefined}
                       activeOpacity={0.7}
                     >
                       <Text style={styles.connectText}>Connect</Text>

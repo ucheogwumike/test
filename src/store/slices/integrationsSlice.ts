@@ -1,5 +1,6 @@
-import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
+import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { Linking } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   googleHealthApi,
   spotifyApi,
@@ -7,6 +8,7 @@ import {
   itunesApi,
   weatherApi,
 } from '../../api/account';
+import * as healthConnect from '../../services/healthConnect';
 import type {
   HRVData,
   HeartRateData,
@@ -16,7 +18,11 @@ import type {
   WorkDetails,
   MeetingDensity,
   WeatherData,
+  SpotifyListeningData,
 } from '../../types/api';
+
+const HEALTH_SOURCE_KEY = 'reviel_health_source';
+export type HealthSource = 'api' | 'health_connect';
 
 // ─── State ────────────────────────────────────────────────────────────────────
 
@@ -32,8 +38,11 @@ interface IntegrationsState {
     heartRate: HeartRateData | null;
     steps: StepsData | null;
     sleep: SleepData | null;
+    source: HealthSource | null;
   };
-  spotify: ServiceState;
+  spotify: ServiceState & {
+    listening: SpotifyListeningData | null;
+  };
   calendar: ServiceState & {
     meetings: Meeting[];
     todayMeetings: Meeting[];
@@ -59,8 +68,8 @@ const serviceBase = (): ServiceState => ({
 });
 
 const initialState: IntegrationsState = {
-  googleHealth: { ...serviceBase(), hrv: null, heartRate: null, steps: null, sleep: null },
-  spotify:      { ...serviceBase() },
+  googleHealth: { ...serviceBase(), hrv: null, heartRate: null, steps: null, sleep: null, source: null },
+  spotify:      { ...serviceBase(), listening: null },
   calendar:     { ...serviceBase(), meetings: [], todayMeetings: [], workDetails: null, meetingDensity: null, afterHours: [] },
   itunes:       { ...serviceBase(), developerToken: null },
   weather:      { current: null, cached: null, isLoading: false, error: null },
@@ -68,12 +77,26 @@ const initialState: IntegrationsState = {
 
 // ─── Google Health thunks ─────────────────────────────────────────────────────
 
-export const fetchGoogleHealthStatus = createAsyncThunk(
+export const fetchGoogleHealthStatus = createAsyncThunk<{ connected: boolean; source: HealthSource | null }>(
   'integrations/googleHealth/status',
-  async (_, { rejectWithValue }) => {
+  async (_, { getState, rejectWithValue }) => {
     try {
+      let source = (getState() as any).integrations.googleHealth.source as HealthSource | null;
+      if (!source) {
+        const stored = await AsyncStorage.getItem(HEALTH_SOURCE_KEY);
+        source = (stored as HealthSource) ?? null;
+      }
+      if (!source) return { connected: false, source: null };
+
+      if (source === 'health_connect') {
+        const connected = await healthConnect.checkPermissions();
+        return { connected, source };
+      }
+
+      // source === 'api'
       const { data } = await googleHealthApi.getStatus();
-      return (data.data as any)?.is_connected ?? false;
+      const connected = (data.data as any)?.is_connected ?? false;
+      return { connected, source };
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -82,22 +105,30 @@ export const fetchGoogleHealthStatus = createAsyncThunk(
 
 export const disconnectGoogleHealth = createAsyncThunk(
   'integrations/googleHealth/disconnect',
-  async (_, { rejectWithValue }) => {
-    try {
-      await googleHealthApi.disconnect();
-    } catch (e: any) {
-      return rejectWithValue(e.response?.data?.message ?? 'Failed');
+  async (_, { getState }) => {
+    const source = (getState() as any).integrations.googleHealth.source as HealthSource | null;
+    await AsyncStorage.removeItem(HEALTH_SOURCE_KEY);
+    if (source === 'api') {
+      try { await googleHealthApi.disconnect(); } catch {}
+    } else if (source === 'health_connect') {
+      try { await healthConnect.revokePermissions(); } catch {}
     }
   },
 );
 
 export const fetchHRV = createAsyncThunk<HRVData, { date: string }>(
   'integrations/googleHealth/hrv',
-  async ({ date }, { rejectWithValue }) => {
+  async ({ date }, { getState, rejectWithValue }) => {
+    const source = (getState() as any).integrations.googleHealth.source as HealthSource | null;
     try {
+      if (source === 'health_connect') {
+        const result = await healthConnect.readHRV(date);
+        if (!result) return rejectWithValue('No HRV data');
+        return result;
+      }
+      // api
       const { data } = await googleHealthApi.getHRV(date);
       const raw = data.data as any;
-      // Server returns avg_hrv_rmssd_ms; reject when no wearable data exists
       if (raw?.avg_hrv_rmssd_ms == null) return rejectWithValue('No HRV data');
       return { date: raw.date as string, value: raw.avg_hrv_rmssd_ms as number };
     } catch (e: any) {
@@ -108,10 +139,16 @@ export const fetchHRV = createAsyncThunk<HRVData, { date: string }>(
 
 export const fetchRecentHeartRate = createAsyncThunk<HeartRateData, { hours?: number }>(
   'integrations/googleHealth/heartRate',
-  async ({ hours }, { rejectWithValue }) => {
+  async ({ hours }, { getState, rejectWithValue }) => {
+    const source = (getState() as any).integrations.googleHealth.source as HealthSource | null;
     try {
+      if (source === 'health_connect') {
+        const result = await healthConnect.readHeartRate(hours ?? 24);
+        if (!result) return rejectWithValue('No heart rate data');
+        return result;
+      }
+      // api
       const { data } = await googleHealthApi.getRecentHeartRate(hours);
-      // Server returns { "1_hour_ago": { avg_heart_rate_bpm, ... }, ... }
       const raw = data.data as unknown as Record<string, { avg_heart_rate_bpm: number | null }>;
       const readings = Object.values(raw)
         .filter(h => h.avg_heart_rate_bpm !== null)
@@ -125,8 +162,15 @@ export const fetchRecentHeartRate = createAsyncThunk<HeartRateData, { hours?: nu
 
 export const fetchSteps = createAsyncThunk<StepsData, { days?: number }>(
   'integrations/googleHealth/steps',
-  async ({ days }, { rejectWithValue }) => {
+  async ({ days }, { getState, rejectWithValue }) => {
+    const source = (getState() as any).integrations.googleHealth.source as HealthSource | null;
     try {
+      if (source === 'health_connect') {
+        const result = await healthConnect.readSteps(days ?? 7);
+        if (!result) return rejectWithValue('No steps data');
+        return result;
+      }
+      // api
       const { data } = await googleHealthApi.getSteps(days);
       return data.data as unknown as StepsData;
     } catch (e: any) {
@@ -137,8 +181,15 @@ export const fetchSteps = createAsyncThunk<StepsData, { days?: number }>(
 
 export const fetchSleep = createAsyncThunk<SleepData, { days?: number }>(
   'integrations/googleHealth/sleep',
-  async ({ days }, { rejectWithValue }) => {
+  async ({ days }, { getState, rejectWithValue }) => {
+    const source = (getState() as any).integrations.googleHealth.source as HealthSource | null;
     try {
+      if (source === 'health_connect') {
+        const result = await healthConnect.readSleep(days ?? 7);
+        if (!result) return rejectWithValue('No sleep data');
+        return result;
+      }
+      // api
       const { data } = await googleHealthApi.getSleep(days);
       return data.data as unknown as SleepData;
     } catch (e: any) {
@@ -166,6 +217,18 @@ export const disconnectSpotify = createAsyncThunk(
   async (_, { rejectWithValue }) => {
     try {
       await spotifyApi.disconnect();
+    } catch (e: any) {
+      return rejectWithValue(e.response?.data?.message ?? 'Failed');
+    }
+  },
+);
+
+export const fetchSpotifyListening = createAsyncThunk<SpotifyListeningData>(
+  'integrations/spotify/listening',
+  async (_, { rejectWithValue }) => {
+    try {
+      const { data } = await spotifyApi.getListeningData();
+      return data.data as SpotifyListeningData;
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -346,14 +409,23 @@ export const fetchCachedWeather = createAsyncThunk<WeatherData>(
 
 // ─── Integration OAuth thunks ─────────────────────────────────────────────────
 
-export const connectGoogleHealth = createAsyncThunk(
+export const connectGoogleHealth = createAsyncThunk<void, { source: HealthSource }>(
   'integrations/googleHealth/connect',
-  async (_, { rejectWithValue }) => {
+  async ({ source }, { rejectWithValue }) => {
     try {
-      const { data } = await googleHealthApi.getAuthUrl('reviel://integrations/callback?service=health');
-      await Linking.openURL(data.data!.auth_url);
+      await AsyncStorage.setItem(HEALTH_SOURCE_KEY, source);
+      if (source === 'api') {
+        const { data } = await googleHealthApi.getAuthUrl('reviel://integrations/callback?service=health');
+        await Linking.openURL(data.data!.auth_url);
+      } else {
+        await healthConnect.requestPermissions();
+      }
     } catch (e: any) {
-      return rejectWithValue(e.response?.data?.message ?? 'Failed to open Google Health auth');
+      return rejectWithValue(
+        source === 'api'
+          ? (e.response?.data?.message ?? 'Failed to open Google Health auth')
+          : 'Failed to request Health Connect permissions',
+      );
     }
   },
 );
@@ -390,19 +462,29 @@ const integrationsSlice = createSlice({
   reducers: {
     clearIntegrationError: (
       state,
-      action: { payload: 'googleHealth' | 'spotify' | 'calendar' | 'itunes' | 'weather' },
+      action: PayloadAction<'googleHealth' | 'spotify' | 'calendar' | 'itunes' | 'weather'>,
     ) => {
       state[action.payload].error = null;
+    },
+    setGoogleHealthSource: (state, action: PayloadAction<HealthSource | null>) => {
+      state.googleHealth.source = action.payload;
     },
   },
   extraReducers: (builder) => {
     builder
       // ── Google Health ──────────────────────────────────────────────────────
       .addCase(fetchGoogleHealthStatus.pending,   (s) => { s.googleHealth.isLoading = true;  s.googleHealth.error = null; })
-      .addCase(fetchGoogleHealthStatus.fulfilled, (s, a) => { s.googleHealth.isLoading = false; s.googleHealth.connected = a.payload; })
+      .addCase(fetchGoogleHealthStatus.fulfilled, (s, a) => {
+        s.googleHealth.isLoading = false;
+        s.googleHealth.connected = a.payload.connected;
+        if (a.payload.source) s.googleHealth.source = a.payload.source;
+      })
       .addCase(fetchGoogleHealthStatus.rejected,  (s, a) => { s.googleHealth.isLoading = false; s.googleHealth.error = a.payload as string; })
 
-      .addCase(disconnectGoogleHealth.fulfilled, (s) => { s.googleHealth.connected = false; })
+      .addCase(disconnectGoogleHealth.fulfilled, (s) => {
+        s.googleHealth.connected = false;
+        s.googleHealth.source = null;
+      })
 
       .addCase(fetchHRV.pending,   (s) => { s.googleHealth.isLoading = true;  s.googleHealth.error = null; })
       .addCase(fetchHRV.fulfilled, (s, a) => { s.googleHealth.isLoading = false; s.googleHealth.hrv = a.payload; })
@@ -425,7 +507,11 @@ const integrationsSlice = createSlice({
       .addCase(fetchSpotifyStatus.fulfilled, (s, a) => { s.spotify.isLoading = false; s.spotify.connected = a.payload; })
       .addCase(fetchSpotifyStatus.rejected,  (s, a) => { s.spotify.isLoading = false; s.spotify.error = a.payload as string; })
 
-      .addCase(disconnectSpotify.fulfilled, (s) => { s.spotify.connected = false; })
+      .addCase(disconnectSpotify.fulfilled, (s) => { s.spotify.connected = false; s.spotify.listening = null; })
+
+      .addCase(fetchSpotifyListening.pending,   (s) => { s.spotify.isLoading = true;  s.spotify.error = null; })
+      .addCase(fetchSpotifyListening.fulfilled, (s, a) => { s.spotify.isLoading = false; s.spotify.listening = a.payload; })
+      .addCase(fetchSpotifyListening.rejected,  (s, a) => { s.spotify.isLoading = false; s.spotify.error = a.payload as string; })
 
       // ── Calendar ───────────────────────────────────────────────────────────
       .addCase(fetchCalendarStatus.pending,   (s) => { s.calendar.isLoading = true;  s.calendar.error = null; })
@@ -473,5 +559,5 @@ const integrationsSlice = createSlice({
   },
 });
 
-export const { clearIntegrationError } = integrationsSlice.actions;
+export const { clearIntegrationError, setGoogleHealthSource } = integrationsSlice.actions;
 export default integrationsSlice.reducer;

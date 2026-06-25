@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet,
   ScrollView, RefreshControl,
@@ -19,9 +19,12 @@ import {
   fetchMeetingDensity,
   fetchAfterHours,
   fetchWorkDetails,
+  fetchSpotifyStatus,
+  fetchSpotifyListening,
 } from '../../../store/slices/integrationsSlice';
 import { useScreenTime, fmtMinutes } from '../../../hooks/useScreenTime';
 import { useWeather } from '../../../hooks/useWeather';
+import { intelligenceApi } from '../../../api/intelligence';
 
 // ── Date helpers ──────────────────────────────────────────────────────────────
 
@@ -146,6 +149,21 @@ function EmptyState({ onOpenSettings }: { onOpenSettings: () => void }) {
   );
 }
 
+// ── AI patterns types ─────────────────────────────────────────────────────────
+
+interface AIPatterns {
+  narrative: string;
+  insights: Array<{ category: string; text: string }>;
+}
+
+const CATEGORY_ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
+  health:   'heart-outline',
+  calendar: 'calendar-outline',
+  screen:   'phone-portrait-outline',
+  music:    'musical-notes-outline',
+  weather:  'sunny-outline',
+};
+
 // ── Main component ────────────────────────────────────────────────────────────
 
 export default function PatternsTab({ onOpenSettings }: Props) {
@@ -153,25 +171,34 @@ export default function PatternsTab({ onOpenSettings }: Props) {
   const screenTime  = useScreenTime();
   const [view, setView]             = useState<'main' | 'signals'>('main');
   const [refreshing, setRefreshing] = useState(false);
+  const [aiPatterns, setAiPatterns] = useState<AIPatterns | null>(null);
+  const [isLoadingAI, setIsLoadingAI] = useState(false);
+  const [aiRefreshKey, setAiRefreshKey] = useState(0);
+  const aiCallActive = useRef(false);
 
+  const user     = useAppSelector(s => s.auth.user);
   const health   = useAppSelector(s => s.integrations.googleHealth);
   const calendar = useAppSelector(s => s.integrations.calendar);
+  const spotify  = useAppSelector(s => s.integrations.spotify);
 
   const healthConnected   = health.connected;
   const calendarConnected = calendar.connected;
-  const anyConnected      = healthConnected || calendarConnected;
+  const spotifyConnected  = spotify.connected;
+  const anyConnected      = healthConnected || calendarConnected || spotifyConnected;
 
   const weather = useWeather();
 
   // still waiting for first status response
   const isCheckingStatus = (health.isLoading && health.hrv === null && !healthConnected)
-                        || (calendar.isLoading && calendar.meetings.length === 0 && !calendarConnected);
+                        || (calendar.isLoading && calendar.meetings.length === 0 && !calendarConnected)
+                        || (spotify.isLoading && spotify.listening === null && !spotifyConnected);
 
   // ── Data fetchers ─────────────────────────────────────────────────────────
 
   const fetchStatuses = useCallback(() => {
     dispatch(fetchGoogleHealthStatus());
     dispatch(fetchCalendarStatus());
+    dispatch(fetchSpotifyStatus());
   }, [dispatch]);
 
   const fetchHealthData = useCallback(() => {
@@ -179,6 +206,10 @@ export default function PatternsTab({ onOpenSettings }: Props) {
     dispatch(fetchRecentHeartRate({ hours: 24 }));
     dispatch(fetchSteps({}));
     dispatch(fetchSleep({}));
+  }, [dispatch]);
+
+  const fetchSpotifyData = useCallback(() => {
+    dispatch(fetchSpotifyListening());
   }, [dispatch]);
 
   const fetchCalendarData = useCallback(() => {
@@ -195,23 +226,28 @@ export default function PatternsTab({ onOpenSettings }: Props) {
     useCallback(() => {
       dispatch(fetchGoogleHealthStatus());
       dispatch(fetchCalendarStatus());
+      dispatch(fetchSpotifyStatus());
       if (healthConnected)   fetchHealthData();
       if (calendarConnected) fetchCalendarData();
-    }, [healthConnected, calendarConnected, fetchHealthData, fetchCalendarData, dispatch]),
+      if (spotifyConnected)  fetchSpotifyData();
+    }, [healthConnected, calendarConnected, spotifyConnected, fetchHealthData, fetchCalendarData, fetchSpotifyData, dispatch]),
   );
 
   // Initial load: when status flips to connected for the first time, fetch data
   useEffect(() => { if (healthConnected)   fetchHealthData();   }, [healthConnected]);
   useEffect(() => { if (calendarConnected) fetchCalendarData(); }, [calendarConnected]);
+  useEffect(() => { if (spotifyConnected)  fetchSpotifyData();  }, [spotifyConnected]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
+    setAiPatterns(null);
+    setAiRefreshKey(k => k + 1);
     fetchStatuses();
     if (healthConnected)   fetchHealthData();
     if (calendarConnected) fetchCalendarData();
+    if (spotifyConnected)  fetchSpotifyData();
     await Promise.all([
       screenTime.refresh(),
-
       weather.refresh(),
     ]);
     setRefreshing(false);
@@ -246,6 +282,8 @@ export default function PatternsTab({ onOpenSettings }: Props) {
     { id: 'latenight',  icon: 'eye-outline',            label: 'Late night usage',     value: screenTime.lateNightMinutes      !== null ? fmtMinutes(screenTime.lateNightMinutes)      : null, unit: '' },
     { id: 'doomscroll', icon: 'infinite-outline',       label: 'Doomscrolling',        value: screenTime.doomscrollingSessions !== null ? `${screenTime.doomscrollingSessions}`        : null, unit: screenTime.doomscrollingSessions === 1 ? 'session' : 'sessions' },
     { id: 'weather',    icon: (weather.weatherSignal?.icon ?? 'partly-sunny-outline') as any, label: 'Weather', value: weather.weatherSignal ? `${weather.weatherSignal.temp}  ${weather.weatherSignal.condition}` : null, unit: '' },
+    { id: 'spotify',   icon: 'musical-notes-outline',  label: 'Top Artist',   value: spotify.listening?.top_artists?.[0]?.name ?? null,  unit: '', connected: spotifyConnected },
+    { id: 'spotify2',  icon: 'headset-outline',         label: 'Recent Track', value: spotify.listening?.recently_played?.[0]?.name ?? null, unit: '', connected: spotifyConnected },
   ];
 
   const summarySignals = ALL_SIGNALS.filter(s => s.value !== null).slice(0, 4);
@@ -294,6 +332,69 @@ export default function PatternsTab({ onOpenSettings }: Props) {
     return parts.join(" ") + " You've been here before. You know how to find your way back.";
   })();
 
+  // ── AI-generated observations ─────────────────────────────────────────────
+
+  const signalDataReady = anyConnected && (
+    hrv !== null || steps !== null || sleep !== null || todayMeetings !== null
+  );
+
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!signalDataReady || !user?.user_id || aiCallActive.current) return;
+    aiCallActive.current = true;
+
+    const lines: string[] = [];
+    if (hrv?.value)              lines.push(`HRV: ${Math.round(hrv.value)} ms (${hrv.value >= 60 ? 'good' : hrv.value >= 50 ? 'moderate' : 'low'})`);
+    if (heartRateAvg)            lines.push(`Resting heart rate: ${heartRateAvg} bpm`);
+    if (sleep)                   lines.push(`Sleep: ${(sleep.total_sleep_minutes / 60).toFixed(1)} hrs`);
+    if (steps)                   lines.push(`Steps: ${steps.total_steps.toLocaleString()}`);
+    if (todayMeetings !== null)  lines.push(`Meetings today: ${todayMeetings}`);
+    if (afterHoursCount > 0)     lines.push(`After-hours meetings this week: ${afterHoursCount}`);
+    if (meetings.length > 0)     lines.push(`Total meetings this week: ${meetings.length}`);
+    if (screenTime.lateNightMinutes !== null && screenTime.lateNightMinutes > 0)
+      lines.push(`Late-night screen time: ${fmtMinutes(screenTime.lateNightMinutes)}`);
+    if (screenTime.doomscrollingSessions !== null && screenTime.doomscrollingSessions > 0)
+      lines.push(`App-switching sessions: ${screenTime.doomscrollingSessions}`);
+    if (weather.weatherSignal)
+      lines.push(`Weather: ${weather.weatherSignal.condition}, UV index ${weather.weatherSignal.uvIndex}`);
+    if (spotify.listening?.top_artists?.[0])
+      lines.push(`Listening to: ${spotify.listening.top_artists[0].name}`);
+
+    if (!lines.length) { aiCallActive.current = false; return; }
+
+    const prompt = `[PATTERNS] Today is ${new Date().toDateString()}.
+
+User signals:
+${lines.join('\n')}
+
+Return only this JSON, no other text:
+{"narrative":"2-3 warm, grounded sentences reflecting the user's actual week using the numbers above","insights":[{"category":"health|calendar|screen|music|weather","text":"specific observation referencing actual values"}]}
+
+Rules: max 4 insights, only include insights for signals provided, no generic wellness advice, reference real numbers.`;
+
+    setIsLoadingAI(true);
+    intelligenceApi.sendMessage(prompt, user.user_id)
+      .then(({ data }) => {
+        const raw = data.message.replace(/<[^>]*>/g, '').trim();
+        const match = raw.match(/\{[\s\S]*\}/);
+        if (match) {
+          try {
+            const parsed = JSON.parse(match[0]) as AIPatterns;
+            if (parsed?.narrative && Array.isArray(parsed?.insights)) setAiPatterns(parsed);
+          } catch {}
+        }
+      })
+      .catch(() => {})
+      .finally(() => { setIsLoadingAI(false); aiCallActive.current = false; });
+  }, [signalDataReady, user?.user_id, aiRefreshKey]); // signal values captured at effect-run time
+
+  const displayInsights = aiPatterns
+    ? aiPatterns.insights.map(({ category, text }) => ({
+        icon: (CATEGORY_ICON[category] ?? 'information-circle-outline') as keyof typeof Ionicons.glyphMap,
+        text,
+      }))
+    : insights;
+
   // ── Render ────────────────────────────────────────────────────────────────
 
   if (view === 'signals') {
@@ -322,7 +423,9 @@ export default function PatternsTab({ onOpenSettings }: Props) {
       {/* ── This Week ─────────────────────────────────────────────────── */}
       <View style={styles.weekCard}>
         <Text style={styles.sectionLabel}>THIS WEEK</Text>
-        <Text style={styles.weekText}>{weeklyNarrative}</Text>
+        <Text style={[styles.weekText, isLoadingAI && !aiPatterns && styles.weekTextLoading]}>
+          {aiPatterns?.narrative ?? weeklyNarrative}
+        </Text>
       </View>
 
       {/* ── Screen time permission banner (Android only, shown until granted) ── */}
@@ -429,11 +532,11 @@ export default function PatternsTab({ onOpenSettings }: Props) {
       )}
 
       {/* ── What I've Noticed ─────────────────────────────────────────── */}
-      {insights.length > 0 && (
+      {displayInsights.length > 0 && (
         <>
           <Text style={[styles.sectionLabel, styles.noticesLabel]}>WHAT I'VE NOTICED</Text>
           <View style={styles.insightsList}>
-            {insights.map((insight, i) => (
+            {displayInsights.map((insight, i) => (
               <View key={i} style={styles.insightRow}>
                 <View style={styles.insightIconWrap}>
                   <Ionicons name={insight.icon} size={16} color="rgba(255,255,255,0.75)" />
@@ -506,6 +609,9 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: 'rgba(255,255,255,0.72)',
     lineHeight: 24,
+  },
+  weekTextLoading: {
+    color: 'rgba(255,255,255,0.35)',
   },
 
   // ── Section labels + row ──

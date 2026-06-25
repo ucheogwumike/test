@@ -146,6 +146,28 @@ export interface WeatherData {
   };
 }
 
+// ─── Spotify ──────────────────────────────────────────────────────────────────
+
+export interface SpotifyTrack {
+  id: string;
+  name: string;
+  artist: string;
+  album?: string;
+  played_at?: string;
+}
+
+export interface SpotifyArtist {
+  id: string;
+  name: string;
+  genres?: string[];
+}
+
+export interface SpotifyListeningData {
+  recently_played: SpotifyTrack[];
+  top_tracks: SpotifyTrack[];
+  top_artists: SpotifyArtist[];
+}
+
 // ─── Intelligence ─────────────────────────────────────────────────────────────
 
 export type IntelligenceStateValue = 'NEUTRAL' | 'SUPPORT' | 'CONTAINMENT' | 'CRISIS';
