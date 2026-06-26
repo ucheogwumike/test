@@ -116,6 +116,7 @@ module.exports = {
       bundleIdentifier: 'com.reviel.app',
     },
     android: {
+      minSdkVersion: 26,
       googleServicesFile: './android/app/google-services.json',
       adaptiveIcon: {
         backgroundColor: '#E6F4FE',
