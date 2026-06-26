@@ -90,7 +90,7 @@ android {
     namespace 'com.reviel.app'
     defaultConfig {
         applicationId 'com.reviel.app'
-        minSdkVersion rootProject.ext.minSdkVersion
+        minSdkVersion 26
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
         versionName "1.0.0"
