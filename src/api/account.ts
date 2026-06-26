@@ -1,5 +1,14 @@
 import apiClient from './client';
-import type { ApiEnvelope, User, WorkDetails, WeatherData, SpotifyListeningData } from '../types/api';
+import type {
+  ApiEnvelope,
+  User,
+  WorkDetails,
+  WeatherData,
+  SpotifyListeningData,
+  NotificationReveal,
+  NotificationHistoryItem,
+  NotificationPreferences,
+} from '../types/api';
 
 export interface SetupPayload {
   phone?: string;
@@ -167,6 +176,20 @@ export const weatherApi = {
 export const notificationsApi = {
   registerPushToken: (push_token: string) =>
     apiClient.post<ApiEnvelope>('/api/notifications/v1/register', { push_token }),
+
+  fetchReveal: (ref_id: string) =>
+    apiClient.get<ApiEnvelope<NotificationReveal>>(`/api/notifications/v1/${ref_id}`),
+
+  getHistory: () =>
+    apiClient.get<ApiEnvelope<{ notifications: NotificationHistoryItem[]; count: number }>>(
+      '/api/notifications/v1/history',
+    ),
+
+  getSettings: () =>
+    apiClient.get<ApiEnvelope<NotificationPreferences>>('/api/notifications/v1/settings'),
+
+  updateSettings: (prefs: Partial<NotificationPreferences>) =>
+    apiClient.patch<ApiEnvelope<NotificationPreferences>>('/api/notifications/v1/settings', prefs),
 };
 
 // ─── Screen Time ──────────────────────────────────────────────────────────────

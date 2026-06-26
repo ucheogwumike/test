@@ -189,3 +189,28 @@ export interface CompletionStatus {
   completed: boolean;
   data?: unknown;
 }
+
+// ─── Notifications ────────────────────────────────────────────────────────────
+
+export type NotificationCategory = 'behavioral' | 'calendar' | 'signal' | 'pattern' | 'inapp';
+
+export interface NotificationReveal {
+  ref_id: string;
+  category: NotificationCategory;
+  reveal: string;
+  is_crisis: boolean;
+  fired_at: string | null;
+  expires_at: string | null;
+}
+
+export interface NotificationHistoryItem {
+  ref_id: string;
+  category: NotificationCategory;
+  lock_screen_body: string;
+  is_read: boolean;
+  is_crisis: boolean;
+  fired_at: string | null;
+  expires_at: string | null;
+}
+
+export type NotificationPreferences = Record<NotificationCategory, boolean>;
