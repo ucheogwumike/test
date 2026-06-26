@@ -219,6 +219,10 @@ const authSlice = createSlice({
   reducers: {
     clearError: (state) => { state.error = null; },
 
+    setVerificationToken: (state, action: PayloadAction<string>) => {
+      state.verificationToken = action.payload;
+    },
+
     // Moves pendingAuth → active session (new signup flow)
     confirmAuth: (state) => {
       if (state.pendingAuth) {
@@ -330,5 +334,5 @@ const authSlice = createSlice({
   },
 });
 
-export const { clearError, confirmAuth, markSetupComplete } = authSlice.actions;
+export const { clearError, confirmAuth, markSetupComplete, setVerificationToken } = authSlice.actions;
 export default authSlice.reducer;
