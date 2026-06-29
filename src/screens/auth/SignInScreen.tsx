@@ -111,6 +111,7 @@ const handleGoogleSignIn = async () => {
     const redirectUri = "https://server.reviel.app/auth/bridge";
     const { data } = await oauthApi.getGoogleAuthUrl();
 
+    console.log(data)
     let resolveLinking: ((url: string) => void) | undefined;
     const linkingPromise = new Promise<string | undefined>((resolve) => {
       resolveLinking = resolve;
