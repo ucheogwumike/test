@@ -23,8 +23,9 @@ import {
   login,
   clearError,
   loginWithGoogle,
+  setVerificationToken,
 } from "../../store/slices/authSlice";
-import { oauthApi } from "../../api/auth";
+import { oauthApi, authApi } from "../../api/auth";
 import type { SignUpScreenProps } from "../../types/navigation";
 
 export default function SignUpScreen({ navigation }: SignUpScreenProps) {
@@ -75,10 +76,15 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
       }),
     );
     if (register.fulfilled.match(result)) {
-      if (process.env.EXPO_PUBLIC_MODE === "development") {
-        dispatch(login({ email: email.trim(), password }));
-        return;
-      }
+      // if (process.env.EXPO_PUBLIC_MODE === "development") {
+      //   dispatch(login({ email: email.trim(), password }));
+      //   return;
+      // }
+      try {
+        const { data } = await authApi.login({ email: email.trim(), password });
+        const token = data.data!.token;
+        dispatch(setVerificationToken(token));
+      } catch {}
       navigation.navigate("VerifyEmail", { email: email.trim() });
     }
   };
@@ -303,12 +309,15 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
         </TouchableOpacity>
 
         {/* Divider */}
+        {/*
         <View style={styles.divider}>
           <View style={styles.dividerLine} />
           <Text style={styles.dividerText}>Or</Text>
           <View style={styles.dividerLine} />
         </View>
+        */}
 
+        {/*}
         <TouchableOpacity
           style={[styles.googleButton, googleLoading && styles.disabled]}
           onPress={handleGoogleSignUp}
@@ -329,7 +338,8 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
             </>
           )}
         </TouchableOpacity>
-
+        */}
+        
         {/* Sign in link */}
         <TouchableOpacity
           onPress={() => navigation.navigate("SignIn")}
