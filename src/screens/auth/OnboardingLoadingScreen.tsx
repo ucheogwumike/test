@@ -14,8 +14,11 @@ export default function OnboardingLoadingScreen({ route }: OnboardingLoadingScre
   const dispatch = useAppDispatch();
   const insets   = useSafeAreaInsets();
 
-  const pendingUser = useAppSelector(s => s.auth.pendingAuth?.user ?? s.auth.user);
+  const authState = useAppSelector(s => s.auth);
+  const pendingUser = authState.pendingAuth?.user ?? authState.user;
   const userId = pendingUser?.user_id ?? '';
+
+  console.log('[OnboardingLoading] auth state on mount — token:', !!authState.token, '| pendingAuth:', !!authState.pendingAuth, '| user:', authState.user?.user_id ?? null, '| setupComplete:', authState.setupComplete);
 
   // ── Entrance fade ──────────────────────────────────────────────────────────
 
@@ -69,9 +72,9 @@ export default function OnboardingLoadingScreen({ route }: OnboardingLoadingScre
     let timedOut = false;
     const timeout = new Promise<void>(resolve => setTimeout(() => {
       timedOut = true;
-      console.log('[OnboardingLoading] AI request timed out after 6s — proceeding');
+      console.log('[OnboardingLoading] AI request timed out after 35s — proceeding');
       resolve();
-    }, 6000));
+    }, 35000));
 
     try {
       console.log('[OnboardingLoading] Sending intelligence request…');

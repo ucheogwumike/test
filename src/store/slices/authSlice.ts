@@ -137,17 +137,17 @@ export const verifyCode = createAsyncThunk<
   async ({ code, verificationToken }, { rejectWithValue }) => {
     try {
       const { data } = await authApi.verifyCode(code, verificationToken);
+      console.log('[verifyCode] raw response:', JSON.stringify(data, null, 2));
       const { user, token } = data.data!;
-      if (token) {
-        const loginData: LoginData = { token, session_id: '', expires_in: 0, user };
-        setAuthHeader(token);
-        await Promise.all([
-          secureStore.saveToken(token),
-          secureStore.saveUser(user),
-        ]);
-        return { user, loginData };
-      }
-      return { user };
+      const authToken = token ?? verificationToken;
+      console.log('[verifyCode] user_id:', user?.user_id, '| token from server:', !!token, '| using fallback login token:', !token);
+      const loginData: LoginData = { token: authToken, session_id: '', expires_in: 0, user };
+      setAuthHeader(authToken);
+      await Promise.all([
+        secureStore.saveToken(authToken),
+        secureStore.saveUser(user),
+      ]);
+      return { user, loginData };
     } catch (error: any) {
       return rejectWithValue(
         error.response?.data?.message ?? 'Invalid verification code',

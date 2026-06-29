@@ -33,7 +33,13 @@ export default function VerifyEmailScreen({ navigation, route }: VerifyEmailScre
     const t = setTimeout(() => {
       dispatch(clearError());
       dispatch(verifyCode({ code: codeStr, verificationToken })).then((result) => {
-        if (verifyCode.fulfilled.match(result)) navigation.navigate('YoureIn');
+        if (verifyCode.fulfilled.match(result)) {
+          if (result.payload.loginData) {
+            navigation.navigate('YoureIn');
+          } else {
+            console.warn('[VerifyEmail] dev auto-fill: verified but no token returned — staying on screen');
+          }
+        }
       });
     }, 600);
     return () => clearTimeout(t);
@@ -76,7 +82,11 @@ export default function VerifyEmailScreen({ navigation, route }: VerifyEmailScre
     if (!verificationToken) return;
     const result = await dispatch(verifyCode({ code, verificationToken }));
     if (verifyCode.fulfilled.match(result)) {
-      navigation.navigate('YoureIn');
+      if (result.payload.loginData) {
+        navigation.navigate('YoureIn');
+      } else {
+        console.warn('[VerifyEmail] Verified but server returned no token — cannot proceed to onboarding');
+      }
     }
   };
 
