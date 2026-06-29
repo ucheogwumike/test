@@ -44,7 +44,7 @@ const SCREEN_OPTIONS = {
 } as const;
 
 function parseOAuthCallback(url: string): { token?: string; sessionId?: string } | null {
-  if (!url.startsWith('reviel://auth/callback') && !url.startsWith('reviel://oauth')) return null;
+  if (!url.startsWith('https://server.reviel.app/auth/bridge')) return null;
   const query = url.split('?')[1];
   if (!query) return null;
   const params: Record<string, string> = {};
@@ -96,7 +96,7 @@ export default function RootNavigator() {
     // Cold-start only — handles auth + integrations when app is opened from a dead state
     Linking.getInitialURL().then(url => {
       if (!url) return;
-      if (url.startsWith('reviel://auth/callback') || url.startsWith('reviel://oauth')) {
+      if (url.startsWith('https://server.reviel.app/auth/bridge')) {
         const parsed = parseOAuthCallback(url);
         if (parsed?.token) dispatch(loginWithGoogle({ token: parsed.token, sessionId: parsed.sessionId }));
       } else if (url.startsWith('reviel://integrations/callback')) {
