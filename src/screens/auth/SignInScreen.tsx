@@ -123,18 +123,9 @@ const handleGoogleSignIn = async () => {
       }
     });
 
-    const result = await WebBrowser.openAuthSessionAsync(
-      data.data!.auth_url,
-      redirectUri
-    );
+    await WebBrowser.openAuthSessionAsync(data.data!.auth_url, redirectUri);
 
-    let callbackUrl: string | undefined;
-
-    if (result.type === "success") {
-      callbackUrl = result.url;
-    } else {
-      callbackUrl = await linkingPromise;
-    }
+    const callbackUrl = await linkingPromise;
 
     sub.remove();
     sub = undefined;
