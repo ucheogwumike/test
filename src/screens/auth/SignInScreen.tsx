@@ -126,6 +126,7 @@ const handleGoogleSignIn = async () => {
     await WebBrowser.openAuthSessionAsync(data.data!.auth_url, redirectUri);
 
     const callbackUrl = await linkingPromise;
+    console.log("Callback URL:", callbackUrl);
 
     sub.remove();
     sub = undefined;
@@ -136,7 +137,7 @@ const handleGoogleSignIn = async () => {
     }
 
     const token = new URL(callbackUrl).searchParams.get("token");
-
+    console.log("Extracted Token:", token);
     if (!token) {
       setGoogleError("Invalid login response. Please try again.");
       return;
