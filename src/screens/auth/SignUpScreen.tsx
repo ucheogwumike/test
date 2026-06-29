@@ -309,15 +309,15 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
         </TouchableOpacity>
 
         {/* Divider */}
-        {/*
+        
         <View style={styles.divider}>
           <View style={styles.dividerLine} />
           <Text style={styles.dividerText}>Or</Text>
           <View style={styles.dividerLine} />
         </View>
-        */}
+       
 
-        {/*}
+        
         <TouchableOpacity
           style={[styles.googleButton, googleLoading && styles.disabled]}
           onPress={handleGoogleSignUp}
@@ -338,7 +338,7 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
             </>
           )}
         </TouchableOpacity>
-        */}
+       
         
         {/* Sign in link */}
         <TouchableOpacity

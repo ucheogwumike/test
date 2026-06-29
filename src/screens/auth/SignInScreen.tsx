@@ -258,14 +258,14 @@ const handleGoogleSignIn = async () => {
         </TouchableOpacity>
 
         {/* Divider */}
-       {/* <View style={styles.divider}>
+       <View style={styles.divider}>
           <View style={styles.dividerLine} />
           <Text style={styles.dividerText}>Or</Text>
           <View style={styles.dividerLine} />
         </View>
-      */}
+     
 
-        {/*
+        
           <TouchableOpacity
           style={[styles.googleButton, googleLoading && styles.disabled]}
           onPress={handleGoogleSignIn}
@@ -286,7 +286,7 @@ const handleGoogleSignIn = async () => {
             </>
           )}
         </TouchableOpacity>
-        */}
+        
 
         {/* Create account link */}
         <TouchableOpacity
