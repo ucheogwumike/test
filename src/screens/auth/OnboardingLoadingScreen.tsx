@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useCallback } from 'react';
-import { View, Text, StyleSheet, Animated, Easing } from 'react-native';
+import { View, StyleSheet, Animated, Easing } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { useAppSelector } from '../../hooks/useAppSelector';
@@ -56,6 +56,8 @@ export default function OnboardingLoadingScreen({ route }: OnboardingLoadingScre
   // ── Intelligence request ───────────────────────────────────────────────────
 
   const finish = useCallback(async () => {
+    console.log('[OnboardingLoading] finish() started — userId:', userId || '(empty)');
+
     const prompt =
       `The user has just finished setting up their Reviel profile. ` +
       `Their preferred name is "${preferredName}", they are currently feeling "${currentState}", ` +
@@ -64,15 +66,31 @@ export default function OnboardingLoadingScreen({ route }: OnboardingLoadingScre
       `gently acknowledging how they feel right now. Keep it to 2-3 sentences. ` +
       `Be caring and present — no lists, no headers, no sign-off.`;
 
+    let timedOut = false;
+    const timeout = new Promise<void>(resolve => setTimeout(() => {
+      timedOut = true;
+      console.log('[OnboardingLoading] AI request timed out after 6s — proceeding');
+      resolve();
+    }, 6000));
+
     try {
-      const { data } = await intelligenceApi.sendMessage(prompt, userId);
-      dispatch(seedWelcomeMessage(data));
-    } catch {
-      // Non-blocking — proceed even if AI request fails
+      console.log('[OnboardingLoading] Sending intelligence request…');
+      await Promise.race([
+        intelligenceApi.sendMessage(prompt, userId).then(({ data }) => {
+          if (!timedOut) console.log('[OnboardingLoading] AI response received in time');
+          else console.log('[OnboardingLoading] AI response arrived after timeout — welcome message still seeded');
+          dispatch(seedWelcomeMessage(data));
+        }),
+        timeout,
+      ]);
+    } catch (err) {
+      console.warn('[OnboardingLoading] AI request failed:', err);
     }
 
+    console.log('[OnboardingLoading] Dispatching confirmAuth + markSetupComplete');
     dispatch(confirmAuth());
     dispatch(markSetupComplete());
+    console.log('[OnboardingLoading] Done — navigation should switch to App');
   }, [userId, preferredName, currentState, energyLevel, sleepState, dispatch]);
 
   useEffect(() => {
