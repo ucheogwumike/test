@@ -11,13 +11,14 @@ import {
   fetchGoogleHealthStatus,
   fetchHRV,
   fetchRecentHeartRate,
-  fetchSteps,
+  fetchTodaySteps,
   fetchSleep,
   fetchCalendarStatus,
   fetchMeetings,
   fetchTodayMeetings,
   fetchMeetingDensity,
   fetchAfterHours,
+  fetchTodayAfterHours,
   fetchWorkDetails,
   fetchSpotifyStatus,
   fetchSpotifyListening,
@@ -204,7 +205,7 @@ export default function PatternsTab({ onOpenSettings }: Props) {
   const fetchHealthData = useCallback(() => {
     dispatch(fetchHRV({ date: todayISO() }));
     dispatch(fetchRecentHeartRate({ hours: 24 }));
-    dispatch(fetchSteps({}));
+    dispatch(fetchTodaySteps());
     dispatch(fetchSleep({}));
   }, [dispatch]);
 
@@ -219,6 +220,7 @@ export default function PatternsTab({ onOpenSettings }: Props) {
     dispatch(fetchMeetingDensity({ date: todayISO() }));
     dispatch(fetchMeetings({ start_date: start, end_date: end }));
     dispatch(fetchAfterHours({ start_date: start, end_date: end }));
+    dispatch(fetchTodayAfterHours());
   }, [dispatch]);
 
   // Refetch everything each time the screen is focused
@@ -257,17 +259,19 @@ export default function PatternsTab({ onOpenSettings }: Props) {
 
   const hrv            = health.hrv;
   const heartRate      = health.heartRate;
-  const steps          = health.steps;
+  const todaySteps     = health.todaySteps;
   const sleep          = health.sleep;
   const meetings       = calendar.meetings;
   const todayMeetingsList = calendar.todayMeetings;
   const workDetails    = calendar.workDetails;
   const meetingDensity = calendar.meetingDensity;
-  const afterHours     = calendar.afterHours;
+  const afterHours      = calendar.afterHours;
+  const todayAfterHours = calendar.todayAfterHours;
 
-  const heartRateAvg    = heartRate ? calcAvgBPM(heartRate.readings) : null;
-  const todayMeetings   = meetingDensity?.total_meeting_count ?? null;
-  const afterHoursCount = afterHours.length;
+  const heartRateAvg        = heartRate ? calcAvgBPM(heartRate.readings) : null;
+  const todayMeetings       = meetingDensity?.total_meeting_count ?? null;
+  const afterHoursCount     = afterHours.length;
+  const todayAfterHoursCount = todayAfterHours.length;
 
   // ── Signals list ──────────────────────────────────────────────────────────
 
@@ -275,9 +279,9 @@ export default function PatternsTab({ onOpenSettings }: Props) {
     { id: 'hrv',        icon: 'heart-outline',          label: 'HRV',                 value: hrv?.value        ? `${Math.round(hrv.value)}`   : null,  unit: 'ms',  connected: healthConnected },
     { id: 'hr',         icon: 'heart',                  label: 'Resting HR',           value: heartRateAvg      ? `${heartRateAvg}`            : null,  unit: 'bpm', connected: healthConnected },
     { id: 'sleep',      icon: 'moon-outline',           label: 'Sleep',                value: sleep             ? `${(sleep.total_sleep_minutes / 60).toFixed(1)}` : null, unit: 'hrs', connected: healthConnected },
-    { id: 'steps',      icon: 'walk-outline',           label: 'Steps',                value: steps             ? `${steps.total_steps.toLocaleString()}` : null, unit: '', connected: healthConnected },
+    { id: 'steps',      icon: 'walk-outline',           label: 'Steps',                value: todaySteps        ? `${todaySteps.total_steps.toLocaleString()}` : null, unit: '', connected: healthConnected },
     { id: 'meetings',   icon: 'calendar-outline',       label: 'Meeting Density',      value: todayMeetings    !== null ? `${todayMeetings}`    : null,  unit: '',    connected: calendarConnected },
-    { id: 'afterhours', icon: 'time-outline',           label: 'After hours meetings', value: calendarConnected ? `${afterHoursCount}`          : null,  unit: '',    connected: calendarConnected },
+    { id: 'afterhours', icon: 'time-outline',           label: 'After hours meetings', value: calendarConnected ? `${todayAfterHoursCount}`     : null,  unit: '',    connected: calendarConnected },
     { id: 'screentime', icon: 'phone-portrait-outline', label: 'Screen Time',          value: screenTime.totalMinutes          !== null ? fmtMinutes(screenTime.totalMinutes)          : null, unit: '' },
     { id: 'latenight',  icon: 'eye-outline',            label: 'Late night usage',     value: screenTime.lateNightMinutes      !== null ? fmtMinutes(screenTime.lateNightMinutes)      : null, unit: '' },
     { id: 'doomscroll', icon: 'infinite-outline',       label: 'Doomscrolling',        value: screenTime.doomscrollingSessions !== null ? `${screenTime.doomscrollingSessions}`        : null, unit: screenTime.doomscrollingSessions === 1 ? 'session' : 'sessions' },
@@ -335,7 +339,7 @@ export default function PatternsTab({ onOpenSettings }: Props) {
   // ── AI-generated observations ─────────────────────────────────────────────
 
   const signalDataReady = anyConnected && (
-    hrv !== null || steps !== null || sleep !== null || todayMeetings !== null
+    hrv !== null || todaySteps !== null || sleep !== null || todayMeetings !== null
   );
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -347,7 +351,7 @@ export default function PatternsTab({ onOpenSettings }: Props) {
     if (hrv?.value)              lines.push(`HRV: ${Math.round(hrv.value)} ms (${hrv.value >= 60 ? 'good' : hrv.value >= 50 ? 'moderate' : 'low'})`);
     if (heartRateAvg)            lines.push(`Resting heart rate: ${heartRateAvg} bpm`);
     if (sleep)                   lines.push(`Sleep: ${(sleep.total_sleep_minutes / 60).toFixed(1)} hrs`);
-    if (steps)                   lines.push(`Steps: ${steps.total_steps.toLocaleString()}`);
+    if (todaySteps)               lines.push(`Steps: ${todaySteps.total_steps.toLocaleString()}`);
     if (todayMeetings !== null)  lines.push(`Meetings today: ${todayMeetings}`);
     if (afterHoursCount > 0)     lines.push(`After-hours meetings this week: ${afterHoursCount}`);
     if (meetings.length > 0)     lines.push(`Total meetings this week: ${meetings.length}`);

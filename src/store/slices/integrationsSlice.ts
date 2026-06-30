@@ -37,6 +37,7 @@ interface IntegrationsState {
     hrv: HRVData | null;
     heartRate: HeartRateData | null;
     steps: StepsData | null;
+    todaySteps: StepsData | null;
     sleep: SleepData | null;
     source: HealthSource | null;
   };
@@ -49,6 +50,7 @@ interface IntegrationsState {
     workDetails: WorkDetails | null;
     meetingDensity: MeetingDensity | null;
     afterHours: Meeting[];
+    todayAfterHours: Meeting[];
   };
   itunes: ServiceState & {
     developerToken: string | null;
@@ -68,9 +70,9 @@ const serviceBase = (): ServiceState => ({
 });
 
 const initialState: IntegrationsState = {
-  googleHealth: { ...serviceBase(), hrv: null, heartRate: null, steps: null, sleep: null, source: null },
+  googleHealth: { ...serviceBase(), hrv: null, heartRate: null, steps: null, todaySteps: null, sleep: null, source: null },
   spotify:      { ...serviceBase(), listening: null },
-  calendar:     { ...serviceBase(), meetings: [], todayMeetings: [], workDetails: null, meetingDensity: null, afterHours: [] },
+  calendar:     { ...serviceBase(), meetings: [], todayMeetings: [], workDetails: null, meetingDensity: null, afterHours: [], todayAfterHours: [] },
   itunes:       { ...serviceBase(), developerToken: null },
   weather:      { current: null, cached: null, isLoading: false, error: null },
 };
@@ -172,6 +174,25 @@ export const fetchSteps = createAsyncThunk<StepsData, { days?: number }>(
       }
       // api
       const { data } = await googleHealthApi.getSteps(days);
+      return data.data as unknown as StepsData;
+    } catch (e: any) {
+      return rejectWithValue(e.response?.data?.message ?? 'Failed');
+    }
+  },
+);
+
+export const fetchTodaySteps = createAsyncThunk<StepsData>(
+  'integrations/googleHealth/todaySteps',
+  async (_, { getState, rejectWithValue }) => {
+    const source = (getState() as any).integrations.googleHealth.source as HealthSource | null;
+    try {
+      if (source === 'health_connect') {
+        const result = await healthConnect.readSteps(1);
+        if (!result) return rejectWithValue('No steps data');
+        return result;
+      }
+      // api
+      const { data } = await googleHealthApi.getSteps(1);
       return data.data as unknown as StepsData;
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
@@ -327,6 +348,24 @@ export const fetchAfterHours = createAsyncThunk<Meeting[], { start_date: string;
     try {
       const { data } = await calendarApi.getAfterHours(start_date, end_date);
       return (data.data as any)?.after_hours_meetings ?? [];
+    } catch (e: any) {
+      return rejectWithValue(e.response?.data?.message ?? 'Failed');
+    }
+  },
+);
+
+export const fetchTodayAfterHours = createAsyncThunk<Meeting[]>(
+  'integrations/calendar/todayAfterHours',
+  async (_, { rejectWithValue }) => {
+    try {
+      // The after-hours endpoint treats a same-day start/end range as an
+      // empty window, so widen it to [today, tomorrow] and filter client-side.
+      const now = new Date();
+      const today = now.toISOString().split('T')[0];
+      const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+      const { data } = await calendarApi.getAfterHours(today, tomorrow);
+      const meetings = ((data.data as any)?.after_hours_meetings ?? []) as Meeting[];
+      return meetings.filter(m => m.start?.startsWith(today));
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -498,6 +537,9 @@ const integrationsSlice = createSlice({
       .addCase(fetchSteps.fulfilled, (s, a) => { s.googleHealth.isLoading = false; s.googleHealth.steps = a.payload; })
       .addCase(fetchSteps.rejected,  (s, a) => { s.googleHealth.isLoading = false; s.googleHealth.error = a.payload as string; })
 
+      .addCase(fetchTodaySteps.fulfilled, (s, a) => { s.googleHealth.todaySteps = a.payload; })
+      .addCase(fetchTodaySteps.rejected,  (s) =>    { s.googleHealth.todaySteps = null; })
+
       .addCase(fetchSleep.pending,   (s) => { s.googleHealth.isLoading = true;  s.googleHealth.error = null; })
       .addCase(fetchSleep.fulfilled, (s, a) => { s.googleHealth.isLoading = false; s.googleHealth.sleep = a.payload; })
       .addCase(fetchSleep.rejected,  (s, a) => { s.googleHealth.isLoading = false; s.googleHealth.error = a.payload as string; })
@@ -538,6 +580,9 @@ const integrationsSlice = createSlice({
       .addCase(fetchAfterHours.pending,   (s) => { s.calendar.isLoading = true;  s.calendar.error = null; })
       .addCase(fetchAfterHours.fulfilled, (s, a) => { s.calendar.isLoading = false; s.calendar.afterHours = a.payload; })
       .addCase(fetchAfterHours.rejected,  (s, a) => { s.calendar.isLoading = false; s.calendar.error = a.payload as string; })
+
+      .addCase(fetchTodayAfterHours.fulfilled, (s, a) => { s.calendar.todayAfterHours = a.payload; })
+      .addCase(fetchTodayAfterHours.rejected,  (s) =>    { s.calendar.todayAfterHours = []; })
 
       // ── iTunes ─────────────────────────────────────────────────────────────
       .addCase(fetchItunesStatus.pending,   (s) => { s.itunes.isLoading = true;  s.itunes.error = null; })
