@@ -127,7 +127,7 @@ module.exports = {
     },
     android: {
       minSdkVersion: 26,
-      googleServicesFile: './android/app/google-services.json',
+      googleServicesFile: './google-services.json',
       adaptiveIcon: {
         backgroundColor: '#E6F4FE',
         foregroundImage: './assets/android-icon-foreground.png',
