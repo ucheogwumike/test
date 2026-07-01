@@ -5,6 +5,8 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Contacts from 'expo-contacts';
+import { useAppDispatch } from '../../../hooks/useAppDispatch';
+import { completeResource } from '../../../store/slices/authSlice';
 
 const RELATIONSHIPS = ['A Friend', 'My Partner', 'Family Member', 'A Mentor', 'Someone I Trust'];
 
@@ -48,6 +50,7 @@ interface Props {
 }
 
 export default function ReachOutExercise({ onBack }: Props) {
+  const dispatch = useAppDispatch();
   const [step, setStep] = useState<Step>('who');
   const [relationship, setRelationship] = useState('');
   const [contactName, setContactName] = useState('');
@@ -94,11 +97,20 @@ export default function ReachOutExercise({ onBack }: Props) {
   };
 
   const handleCall = () => {
+    dispatch(completeResource('reachout'));
     const url = contactPhone ? `tel:${contactPhone}` : 'tel:';
     Linking.openURL(url);
   };
 
-  const handleText = () => {
+  const handleWhatsApp = () => {
+    dispatch(completeResource('reachout'));
+    const encoded = encodeURIComponent(message);
+    const digitsOnly = contactPhone.replace(/\D/g, '');
+    Linking.openURL(`whatsapp://send?phone=${digitsOnly}&text=${encoded}`);
+  };
+
+  const handleSMS = () => {
+    dispatch(completeResource('reachout'));
     const encoded = encodeURIComponent(message);
     const sep = Platform.OS === 'ios' ? '&' : '?';
     const url = contactPhone
@@ -381,17 +393,24 @@ export default function ReachOutExercise({ onBack }: Props) {
           <Text style={styles.readyMessageText}>"{message}"</Text>
         </View>
 
-        <View style={styles.actionPair}>
-          <TouchableOpacity style={styles.actionTile} onPress={handleCall} activeOpacity={0.8}>
+        <View style={styles.actionStack}>
+          <TouchableOpacity style={styles.actionTileFull} onPress={handleCall} activeOpacity={0.8}>
             <Ionicons name="call-outline" size={26} color="rgba(255,255,255,0.9)" />
             <Text style={styles.actionTileTitle}>Place a Call</Text>
             <Text style={styles.actionTileSub}>opens your dialer</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.actionTile} onPress={handleText} activeOpacity={0.8}>
-            <Ionicons name="chatbubble-outline" size={26} color="rgba(255,255,255,0.9)" />
-            <Text style={styles.actionTileTitle}>Send a Text</Text>
-            <Text style={styles.actionTileSub}>message is pre-filled</Text>
-          </TouchableOpacity>
+          <View style={styles.actionPair}>
+            <TouchableOpacity style={styles.actionTile} onPress={handleWhatsApp} activeOpacity={0.8}>
+              <Ionicons name="logo-whatsapp" size={26} color="rgba(255,255,255,0.9)" />
+              <Text style={styles.actionTileTitle}>WhatsApp</Text>
+              <Text style={styles.actionTileSub}>message pre-filled</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.actionTile} onPress={handleSMS} activeOpacity={0.8}>
+              <Ionicons name="chatbubble-outline" size={26} color="rgba(255,255,255,0.9)" />
+              <Text style={styles.actionTileTitle}>Send SMS</Text>
+              <Text style={styles.actionTileSub}>message pre-filled</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </ScrollView>
 
@@ -695,9 +714,22 @@ const styles = StyleSheet.create({
     color: 'rgba(255,255,255,0.8)',
     lineHeight: 26,
   },
+  actionStack: {
+    gap: 12,
+  },
   actionPair: {
     flexDirection: 'row',
     gap: 12,
+  },
+  actionTileFull: {
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.13)',
+    borderRadius: 18,
+    paddingVertical: 20,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+    gap: 8,
   },
   actionTile: {
     flex: 1,

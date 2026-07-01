@@ -93,24 +93,25 @@ export default function RootNavigator() {
       else if (params.service === 'spotify')  dispatch(fetchSpotifyStatus());
     };
 
-    // Cold-start only — handles auth + integrations when app is opened from a dead state
-    Linking.getInitialURL().then(url => {
-      if (!url) return;
+    const handleDeepLink = (url: string) => {
       if (url.startsWith('https://server.reviel.app/auth/bridge')) {
         const parsed = parseOAuthCallback(url);
         if (parsed?.token) dispatch(loginWithGoogle({ token: parsed.token, sessionId: parsed.sessionId }));
       } else if (url.startsWith('reviel://integrations/callback')) {
         parseIntegrationUrl(url);
+      } else if (url.startsWith('reviel://spotify/connected')) {
+        dispatch(fetchSpotifyStatus());
       }
-    });
+    };
+
+    // Cold-start only — handles auth + integrations when app is opened from a dead state
+    Linking.getInitialURL().then(url => { if (url) handleDeepLink(url); });
 
     // Foreground only — integrations use Linking.openURL so they need addEventListener.
     // Auth callbacks are NOT handled here because WebBrowser.openAuthSessionAsync already
     // captures the redirect in SignInScreen — listening here too causes a double-dispatch
     // that clears the axios auth header and silently signs the user out.
-    const sub = Linking.addEventListener('url', ({ url }) => {
-      if (url.startsWith('reviel://integrations/callback')) parseIntegrationUrl(url);
-    });
+    const sub = Linking.addEventListener('url', ({ url }) => handleDeepLink(url));
 
     return () => sub.remove();
   }, []);

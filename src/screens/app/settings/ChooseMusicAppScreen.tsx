@@ -3,7 +3,7 @@ import {
   View, Text, ScrollView, TouchableOpacity,
   StyleSheet, ActivityIndicator, AppState,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, FontAwesome5 } from '@expo/vector-icons';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import {
@@ -22,16 +22,18 @@ interface MusicOption {
   bgColor: string;
   title: string;
   available: boolean;
+  useFa5?: boolean;
 }
 
 const MUSIC_OPTIONS: MusicOption[] = [
   {
     key: 'spotify',
-    icon: 'logo-spotify',
+    icon: 'spotify',
     iconColor: '#1DB954',
     bgColor: 'rgba(29,185,84,0.2)',
     title: 'Spotify',
     available: true,
+    useFa5: true,
   },
   {
     key: 'apple',
@@ -122,7 +124,9 @@ export default function ChooseMusicAppScreen({ navigate, goBack }: SettingsNavPr
             return (
               <View key={option.key} style={styles.row}>
                 <View style={[styles.iconWrap, { backgroundColor: option.bgColor }]}>
-                  <Ionicons name={option.icon as any} size={22} color={option.iconColor} />
+                  {option.useFa5
+                    ? <FontAwesome5 name={option.icon} size={22} color={option.iconColor} />
+                    : <Ionicons name={option.icon as any} size={22} color={option.iconColor} />}
                 </View>
                 <Text style={styles.rowTitle}>{option.title}</Text>
                 <View style={styles.rowRight}>

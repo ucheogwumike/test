@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   View, Text, TouchableOpacity, Image,
   StyleSheet, Animated, Easing, KeyboardAvoidingView, Platform,
@@ -13,9 +13,18 @@ import ResourcesTab from './tabs/ResourcesTab';
 import EnvironmentDrawer from '../../../components/EnvironmentDrawer';
 import SettingsNavigator from './settings/SettingsNavigator';
 import { useAppSelector } from '../../hooks/useAppSelector';
+import { useAppDispatch } from '../../hooks/useAppDispatch';
+import { sendMessage } from '../../store/slices/intelligenceSlice';
 import BroadcastingOrb from '../../components/BroadcastingOrb';
 
 type Tab = 'Presence' | 'Patterns' | 'History' | 'Resources';
+
+type ResourceDeepLink =
+  | { resource: 'reachout'; source?: Tab }
+  | { resource: 'breathing'; duration: number; source?: Tab }
+  | { resource: 'grounding'; source?: Tab }
+  | { resource: 'coping'; source?: Tab }
+  | null;
 
 const TABS: { name: Tab; icon: keyof typeof Ionicons.glyphMap; iconActive: keyof typeof Ionicons.glyphMap }[] = [
   { name: 'Presence',  icon: 'radio-button-off-outline', iconActive: 'radio-button-on'   },
@@ -24,15 +33,56 @@ const TABS: { name: Tab; icon: keyof typeof Ionicons.glyphMap; iconActive: keyof
   { name: 'Resources', icon: 'cube-outline',             iconActive: 'cube'               },
 ];
 
+const RESOURCE_FOLLOWUP: Record<string, string> = {
+  breathing:  'I just did the breathing exercise.',
+  grounding:  'I just did the grounding exercise.',
+  coping:     'I just did a coping exercise.',
+  reachout:   'I just used the reach out feature.',
+};
+
 export default function HomeScreen() {
   const insets      = useSafeAreaInsets();
+  const dispatch    = useAppDispatch();
   const messages    = useAppSelector((s) => s.intelligence.messages);
   const isLoading   = useAppSelector((s) => s.intelligence.isLoading);
   const chatError   = useAppSelector((s) => s.intelligence.error);
+  const user        = useAppSelector((s) => s.auth.user);
   const hasMessages = messages.length > 0;
   const [activeTab, setActiveTab] = useState<Tab>('Presence');
   const [themeDrawerOpen,    setThemeDrawerOpen]    = useState(false);
   const [settingsOpen,       setSettingsOpen]       = useState(false);
+  const [resourceDeepLink, setResourceDeepLink] = useState<ResourceDeepLink>(null);
+
+  // Reset deep link when leaving Resources so normal tab nav shows the list
+  useEffect(() => {
+    if (activeTab !== 'Resources') setResourceDeepLink(null);
+  }, [activeTab]);
+
+  const goToReachOut = useCallback(() => {
+    setResourceDeepLink({ resource: 'reachout' });
+    setActiveTab('Resources');
+  }, []);
+
+  const goToBreathing = useCallback((duration: number) => {
+    setResourceDeepLink({ resource: 'breathing', duration, source: 'Presence' });
+    setActiveTab('Resources');
+  }, []);
+
+  const goToGrounding = useCallback(() => {
+    setResourceDeepLink({ resource: 'grounding', source: 'Presence' });
+    setActiveTab('Resources');
+  }, []);
+
+  const goToCoping = useCallback(() => {
+    setResourceDeepLink({ resource: 'coping', source: 'Presence' });
+    setActiveTab('Resources');
+  }, []);
+
+  const handleResourceReturn = useCallback((resource: string) => {
+    setActiveTab('Presence');
+    const msg = RESOURCE_FOLLOWUP[resource] ?? 'I just completed a resource.';
+    dispatch(sendMessage({ message: msg, user_id: user?.user_id ?? 'anonymous', silent: true }));
+  }, [dispatch, user]);
 
   const orbOpacity     = useRef(new Animated.Value(0)).current;
   const overlayOpacity = useRef(new Animated.Value(0)).current;
@@ -58,10 +108,24 @@ export default function HomeScreen() {
 
   const renderTab = () => {
     switch (activeTab) {
-      case 'Presence':  return <PresenceTab />;
-      case 'Patterns':  return <PatternsTab onOpenSettings={() => setSettingsOpen(true)} />;
+      case 'Presence':  return <PresenceTab onGoToBreathing={goToBreathing} onGoToGrounding={goToGrounding} onGoToCoping={goToCoping} />;
+      case 'Patterns':  return <PatternsTab onOpenSettings={() => setSettingsOpen(true)} onGoToReachOut={goToReachOut} />;
       case 'History':   return <HistoryTab />;
-      case 'Resources': return <ResourcesTab />;
+      case 'Resources': return (
+        <ResourcesTab
+          initialView={resourceDeepLink?.resource}
+          initialBreathingDuration={
+            resourceDeepLink?.resource === 'breathing' ? resourceDeepLink.duration : undefined
+          }
+          onDeepLinkBack={
+            resourceDeepLink?.source === 'Presence'
+              ? () => handleResourceReturn(resourceDeepLink.resource)
+              : resourceDeepLink?.source
+                ? () => setActiveTab(resourceDeepLink.source!)
+                : undefined
+          }
+        />
+      );
     }
   };
 

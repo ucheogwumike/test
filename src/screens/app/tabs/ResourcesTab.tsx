@@ -47,13 +47,19 @@ const RESOURCES: {
   },
 ];
 
-export default function ResourcesTab() {
-  const [view, setView] = useState<ResourceView>('list');
+interface Props {
+  initialView?: Exclude<ResourceView, 'list'>;
+  initialBreathingDuration?: number;
+  onDeepLinkBack?: () => void;
+}
 
-  const goBack = () => setView('list');
+export default function ResourcesTab({ initialView, initialBreathingDuration, onDeepLinkBack }: Props) {
+  const [view, setView] = useState<ResourceView>(initialView ?? 'list');
+
+  const goBack = onDeepLinkBack ?? (() => setView('list'));
 
   switch (view) {
-    case 'breathing': return <BreathingExercise onBack={goBack} />;
+    case 'breathing': return <BreathingExercise onBack={goBack} initialDuration={initialBreathingDuration} />;
     case 'grounding': return <GroundingExercise onBack={goBack} />;
     case 'coping':    return <CopingExercise    onBack={goBack} />;
     case 'sleep':     return <SleepSupport      onBack={goBack} />;

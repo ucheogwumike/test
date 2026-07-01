@@ -226,6 +226,7 @@ export const fetchSpotifyStatus = createAsyncThunk(
   async (_, { rejectWithValue }) => {
     try {
       const { data } = await spotifyApi.getStatus();
+      console.log('[Spotify] status response:', JSON.stringify(data, null, 2));
       return (data.data as any)?.is_connected ?? false;
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
@@ -457,7 +458,7 @@ export const connectGoogleHealth = createAsyncThunk<void, { source: HealthSource
         const { data } = await googleHealthApi.getAuthUrl('reviel://integrations/callback?service=health');
         await Linking.openURL(data.data!.auth_url);
       } else {
-        await healthConnect.requestPermissions();
+        await healthConnect.requestPermissions('com.reviel.app');
       }
     } catch (e: any) {
       return rejectWithValue(
@@ -485,7 +486,8 @@ export const connectSpotify = createAsyncThunk(
   'integrations/spotify/connect',
   async (_, { rejectWithValue }) => {
     try {
-      const { data } = await spotifyApi.getAuthUrl('reviel://integrations/callback?service=spotify');
+      const { data } = await spotifyApi.initiate();
+      console.log('[Spotify] auth_url:', data.data!.auth_url);
       await Linking.openURL(data.data!.auth_url);
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed to open Spotify auth');

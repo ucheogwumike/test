@@ -121,10 +121,10 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
     ? dispatch(fetchGoogleHealthStatus())
     : dispatch(fetchCalendarStatus());
 
-  // AppState listener — only handles the 'api' OAuth return flow
+  // AppState listener — handles OAuth ('api') and Health Connect ('health_connect') returns
   useEffect(() => {
     const sub = AppState.addEventListener('change', async (state) => {
-      if (state === 'active' && wasConnecting.current && connectingSourceRef.current === 'api') {
+      if (state === 'active' && wasConnecting.current) {
         wasConnecting.current = false;
         setConnecting(false);
         const result = await fetchStatus();
@@ -142,34 +142,17 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
 
   const handleHealthConnect = async (source: HealthSource) => {
     setSourcePickerVisible(false);
-    setConnecting(true);
     connectingSourceRef.current = source;
+    setConnecting(true);
 
-    if (source === 'api') {
-      // Opens browser — AppState listener handles the rest when user returns
-      wasConnecting.current = true;
-      const result = await dispatch(connectGoogleHealth({ source }));
-      if ((result as any).meta?.requestStatus === 'rejected') {
-        setConnecting(false);
-        wasConnecting.current = false;
-      }
-    } else {
-      // Health Connect permission dialog is in-app — check status immediately after
-      const result = await dispatch(connectGoogleHealth({ source }));
-      if ((result as any).meta?.requestStatus === 'rejected') {
-        setConnecting(false);
-        return;
-      }
-      const statusResult = await fetchStatus();
+    wasConnecting.current = true;
+    const result = await dispatch(connectGoogleHealth({ source }));
+    if ((result as any).meta?.requestStatus === 'rejected') {
       setConnecting(false);
-      const nowConnected = (statusResult.payload as any)?.connected === true;
-      if (nowConnected) {
-        navigate('integration-success', {
-          title: config.successTitle,
-          desc:  config.successDesc,
-        });
-      }
+      wasConnecting.current = false;
     }
+    // On success, connectGoogleHealth opens a URL (OAuth browser or Health Connect app).
+    // AppState listener above detects when the user returns and checks status.
   };
 
   const handleCalendarConnect = async () => {

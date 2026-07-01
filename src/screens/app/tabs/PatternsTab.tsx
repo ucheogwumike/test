@@ -68,7 +68,15 @@ interface Insight {
 
 interface Props {
   onOpenSettings: () => void;
+  onGoToReachOut: () => void;
 }
+
+const REACH_OUT_KEYWORDS = [
+  'text someone i trust',
+  'reach out to someone',
+  'call someone',
+  'text someone you trust',
+];
 
 // ── Signals expanded view ─────────────────────────────────────────────────────
 
@@ -167,7 +175,7 @@ const CATEGORY_ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
 
 // ── Main component ────────────────────────────────────────────────────────────
 
-export default function PatternsTab({ onOpenSettings }: Props) {
+export default function PatternsTab({ onOpenSettings, onGoToReachOut }: Props) {
   const dispatch    = useAppDispatch();
   const screenTime  = useScreenTime();
   const [view, setView]             = useState<'main' | 'signals'>('main');
@@ -177,10 +185,18 @@ export default function PatternsTab({ onOpenSettings }: Props) {
   const [aiRefreshKey, setAiRefreshKey] = useState(0);
   const aiCallActive = useRef(false);
 
-  const user     = useAppSelector(s => s.auth.user);
-  const health   = useAppSelector(s => s.integrations.googleHealth);
-  const calendar = useAppSelector(s => s.integrations.calendar);
-  const spotify  = useAppSelector(s => s.integrations.spotify);
+  const user         = useAppSelector(s => s.auth.user);
+  const health       = useAppSelector(s => s.integrations.googleHealth);
+  const calendar     = useAppSelector(s => s.integrations.calendar);
+  const spotify      = useAppSelector(s => s.integrations.spotify);
+  const lastResponse = useAppSelector(s => s.intelligence.lastResponse);
+
+  const isCrisis          = lastResponse?.state === 'CRISIS';
+  const isHighDepRisk     = (lastResponse?.scores?.dependency_risk ?? 0) >= 60;
+  const reachOutOptions   = lastResponse?.options?.filter(
+    o => REACH_OUT_KEYWORDS.includes(o.toLowerCase()),
+  ) ?? [];
+  const showReachOutCTA   = isCrisis || isHighDepRisk || reachOutOptions.length > 0;
 
   const healthConnected   = health.connected;
   const calendarConnected = calendar.connected;
@@ -551,6 +567,32 @@ Rules: max 4 insights, only include insights for signals provided, no generic we
           </View>
         </>
       )}
+
+      {/* ── Reach Out CTA ─────────────────────────────────────────────── */}
+      {showReachOutCTA && (
+        <TouchableOpacity
+          style={[styles.reachOutCard, isCrisis && styles.reachOutCardCrisis]}
+          onPress={onGoToReachOut}
+          activeOpacity={0.82}
+        >
+          <View style={styles.reachOutIconWrap}>
+            <Ionicons name="people-outline" size={20} color={isCrisis ? '#fca5a5' : 'rgba(255,255,255,0.85)'} />
+          </View>
+          <View style={styles.reachOutBody}>
+            <Text style={[styles.reachOutTitle, isCrisis && styles.reachOutTitleCrisis]}>
+              {isCrisis ? 'You don\'t have to carry this alone' : 'Would talking to someone help?'}
+            </Text>
+            <Text style={styles.reachOutSub}>
+              {isCrisis
+                ? 'Reach out to someone you trust — we\'ll help you find the words.'
+                : reachOutOptions.length > 0
+                  ? reachOutOptions[0]
+                  : 'Your patterns suggest real-world connection could help right now.'}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={16} color={isCrisis ? '#fca5a5' : 'rgba(255,255,255,0.35)'} />
+        </TouchableOpacity>
+      )}
     </ScrollView>
   );
 }
@@ -751,6 +793,44 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   insightText: { flex: 1, fontSize: 14, color: 'rgba(255,255,255,0.78)', lineHeight: 22 },
+
+  // ── Reach Out CTA ──
+  reachOutCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    backgroundColor: 'rgba(255,255,255,0.07)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+    borderRadius: 16,
+    padding: 16,
+    marginTop: 16,
+  },
+  reachOutCardCrisis: {
+    backgroundColor: 'rgba(239,68,68,0.12)',
+    borderColor: 'rgba(239,68,68,0.35)',
+  },
+  reachOutIconWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  reachOutBody: { flex: 1, gap: 3 },
+  reachOutTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: 'rgba(255,255,255,0.9)',
+  },
+  reachOutTitleCrisis: { color: '#fca5a5' },
+  reachOutSub: {
+    fontSize: 12,
+    color: 'rgba(255,255,255,0.5)',
+    lineHeight: 18,
+  },
 
   // ── Empty state ──
   emptyContainer: {

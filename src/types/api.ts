@@ -11,6 +11,11 @@ export interface User {
   phone?: string;
   created_at?: string;
   updated_at?: string;
+  meta_data?: {
+    completed_resources?: string[];
+    user_registration_stat?: Record<string, unknown>;
+    [key: string]: unknown;
+  };
 }
 
 // ─── Common API envelope ──────────────────────────────────────────────────────
@@ -182,6 +187,10 @@ export interface IntelligenceResponse {
   };
   message: string;
   function: string;
+  payload?: {
+    type?: string;
+    duration?: string;
+  };
   options?: string[];
 }
 

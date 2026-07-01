@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, Animated,
 } from 'react-native';
@@ -9,26 +9,58 @@ const EXHALE_MS = 6000;
 
 interface Props {
   onBack: () => void;
+  initialDuration?: number; // seconds: 30 or 60
 }
 
 type ExerciseScreen = 'intro' | 'active';
 
-export default function BreathingExercise({ onBack }: Props) {
+export default function BreathingExercise({ onBack, initialDuration }: Props) {
   const [screen, setScreen] = useState<ExerciseScreen>('intro');
   const [phase, setPhase] = useState<'inhale' | 'exhale'>('inhale');
   const [paused, setPaused] = useState(false);
+  const [countdown, setCountdown] = useState<number | null>(
+    initialDuration ?? null,
+  );
 
   const scaleAnim = useRef(new Animated.Value(1.0)).current;
   const glowAnim  = useRef(new Animated.Value(0.35)).current;
   const animRef   = useRef<Animated.CompositeAnimation | null>(null);
   const isRunRef  = useRef(false);
+  const timerRef  = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const clearTimer = useCallback(() => {
+    if (timerRef.current !== null) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
 
   useEffect(() => {
     return () => {
       isRunRef.current = false;
       animRef.current?.stop();
+      clearTimer();
     };
-  }, []);
+  }, [clearTimer]);
+
+  useEffect(() => {
+    if (countdown !== 0) return;
+    isRunRef.current = false;
+    animRef.current?.stop();
+    clearTimer();
+    onBack();
+  }, [countdown, onBack, clearTimer]);
+
+  const startCountdown = useCallback((from: number) => {
+    clearTimer();
+    setCountdown(from);
+    timerRef.current = setInterval(() => {
+      setCountdown(c => {
+        if (c === null || c <= 1) { clearTimer(); return 0; }
+        return c - 1;
+      });
+    }, 1000);
+  }, [clearTimer]);
 
   const runPhase = (p: 'inhale' | 'exhale') => {
     setPhase(p);
@@ -55,12 +87,14 @@ export default function BreathingExercise({ onBack }: Props) {
     setScreen('active');
     setPaused(false);
     runPhase('inhale');
+    if (initialDuration) startCountdown(initialDuration);
   };
 
   const handlePause = () => {
     isRunRef.current = false;
     animRef.current?.stop();
     setPaused(true);
+    clearTimer();
   };
 
   const handleResume = () => {
@@ -69,11 +103,20 @@ export default function BreathingExercise({ onBack }: Props) {
     glowAnim.setValue(0.35);
     setPaused(false);
     runPhase('inhale');
+    if (initialDuration && countdown !== null && countdown > 0) {
+      timerRef.current = setInterval(() => {
+        setCountdown(c => {
+          if (c === null || c <= 1) { clearTimer(); return 0; }
+          return c - 1;
+        });
+      }, 1000);
+    }
   };
 
   const handleDone = () => {
     isRunRef.current = false;
     animRef.current?.stop();
+    clearTimer();
     onBack();
   };
 
@@ -92,7 +135,11 @@ export default function BreathingExercise({ onBack }: Props) {
           <View style={styles.introIconWrap}>
             <Ionicons name="flower-outline" size={36} color="rgba(255,255,255,0.5)" />
           </View>
-          <Text style={styles.introHeading}>Take a moment{'\n'}to slow down</Text>
+          <Text style={styles.introHeading}>
+            {initialDuration
+              ? `${initialDuration}-second\nbreathing session`
+              : `Take a moment\nto slow down`}
+          </Text>
           <View style={styles.bullets}>
             <View style={styles.bulletRow}>
               <View style={styles.dot} />
@@ -102,6 +149,12 @@ export default function BreathingExercise({ onBack }: Props) {
               <View style={styles.dot} />
               <Text style={styles.bulletText}>Exhale slowly, gently</Text>
             </View>
+            {initialDuration ? (
+              <View style={styles.bulletRow}>
+                <View style={styles.dot} />
+                <Text style={styles.bulletText}>Session ends after {initialDuration} seconds</Text>
+              </View>
+            ) : null}
           </View>
         </View>
 
@@ -146,6 +199,9 @@ export default function BreathingExercise({ onBack }: Props) {
               ? 'Breathe in...'
               : 'Breathe out...'}
         </Text>
+        {initialDuration && countdown !== null ? (
+          <Text style={styles.countdownLabel}>{countdown}s</Text>
+        ) : null}
       </View>
 
       <View style={styles.activeActions}>
@@ -308,6 +364,12 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#fff',
     letterSpacing: 0.4,
+  },
+  countdownLabel: {
+    fontSize: 14,
+    fontWeight: '500',
+    color: 'rgba(255,255,255,0.45)',
+    letterSpacing: 0.3,
   },
   activeActions: {
     flexDirection: 'row',

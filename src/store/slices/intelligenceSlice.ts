@@ -32,12 +32,13 @@ const initialState: IntelligenceState = {
 
 export const sendMessage = createAsyncThunk<
   IntelligenceResponse,
-  { message: string; user_id: string }
+  { message: string; user_id: string; silent?: boolean }
 >(
   'intelligence/sendMessage',
   async ({ message, user_id }, { rejectWithValue }) => {
     try {
       const { data } = await intelligenceApi.sendMessage(message, user_id);
+      console.log('[Reviel] response:', JSON.stringify(data, null, 2));
       return data;
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed to reach Reviel');
@@ -102,7 +103,7 @@ const intelligenceSlice = createSlice({
       .addCase(sendMessage.pending, (s, a) => {
         s.isLoading = true;
         s.error = null;
-        s.pendingUserText = a.meta.arg.message;
+        s.pendingUserText = a.meta.arg.silent ? null : a.meta.arg.message;
       })
       .addCase(sendMessage.fulfilled, (s, a) => {
         s.isLoading = false;

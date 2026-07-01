@@ -92,11 +92,8 @@ export const googleHealthApi = {
 // ─── Spotify ──────────────────────────────────────────────────────────────────
 
 export const spotifyApi = {
-  getAuthUrl: (redirectUri: string) =>
-    apiClient.get<ApiEnvelope<{ auth_url: string }>>(
-      '/api/account/v1/connect/spotify',
-      { params: { redirect_uri: redirectUri } },
-    ),
+  initiate: () =>
+    apiClient.get<ApiEnvelope<{ auth_url: string }>>('/api/account/v1/connect/spotify/initiate'),
 
   getStatus: () =>
     apiClient.get<ApiEnvelope<{ is_connected: boolean }>>('/api/account/v1/connect/spotify/status'),

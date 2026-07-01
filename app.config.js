@@ -48,6 +48,16 @@ const withSingleTaskLaunchMode = (config) => {
     const main = activities.find((a) => a.$?.['android:name'] === '.MainActivity');
     if (main) {
       main.$['android:launchMode'] = 'singleTask';
+
+      if (!main['intent-filter']) main['intent-filter'] = [];
+      const alreadyHasHC = main['intent-filter'].some(
+        (f) => f.action?.[0]?.['$']?.['android:name'] === 'androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE'
+      );
+      if (!alreadyHasHC) {
+        main['intent-filter'].push({
+          action: [{ $: { 'android:name': 'androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE' } }],
+        });
+      }
     }
     return mod;
   });
@@ -131,6 +141,10 @@ module.exports = {
         'android.permission.INTERNET',
         'android.permission.READ_CONTACTS',
         'android.permission.ACCESS_COARSE_LOCATION',
+        'android.permission.health.READ_HEART_RATE',
+        'android.permission.health.READ_HEART_RATE_VARIABILITY',
+        'android.permission.health.READ_SLEEP',
+        'android.permission.health.READ_STEPS',
       ],
       intentFilters: [
         {

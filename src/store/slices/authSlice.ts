@@ -170,6 +170,23 @@ export const updateProfile = createAsyncThunk<User, UpdateProfilePayload>(
   },
 );
 
+export const completeResource = createAsyncThunk<string, string>(
+  'auth/completeResource',
+  async (resourceId, { getState, rejectWithValue }) => {
+    try {
+      const user = (getState() as { auth: AuthState }).auth.user;
+      const existing = (user?.meta_data?.completed_resources ?? []) as string[];
+      if (existing.includes(resourceId)) return resourceId;
+      const newMeta = { ...(user?.meta_data ?? {}), completed_resources: [...existing, resourceId] };
+      await accountApi.setup({ meta_data: newMeta });
+      console.log('[Auth] meta_data after resource completion:', JSON.stringify(newMeta, null, 2));
+      return resourceId;
+    } catch (e: any) {
+      return rejectWithValue(e.response?.data?.message ?? 'Failed to save completion');
+    }
+  },
+);
+
 export const loginWithGoogle = createAsyncThunk<
   LoginData & { setupComplete: boolean },
   { token: string; sessionId?: string }
@@ -318,6 +335,18 @@ const authSlice = createSlice({
       .addCase(updateProfile.pending,   (state) => { state.isLoading = true;  state.error = null; })
       .addCase(updateProfile.fulfilled, (state, action) => { state.isLoading = false; state.user = action.payload; })
       .addCase(updateProfile.rejected,  (state, action) => { state.isLoading = false; state.error = action.payload as string; })
+
+      // ── Complete Resource ────────────────────────────────────────────────────
+      .addCase(completeResource.fulfilled, (state, action) => {
+        if (!state.user) return;
+        const existing = state.user.meta_data?.completed_resources ?? [];
+        if (!existing.includes(action.payload)) {
+          state.user = {
+            ...state.user,
+            meta_data: { ...(state.user.meta_data ?? {}), completed_resources: [...existing, action.payload] },
+          };
+        }
+      })
 
       // ── Logout ──────────────────────────────────────────────────────────────
       .addCase(logout.fulfilled, (state) => {

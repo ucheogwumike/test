@@ -10,7 +10,6 @@ import {
   Platform,
   FlatList,
 } from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import { useAppSelector } from "../../../hooks/useAppSelector";
 import { useAppDispatch } from "../../../hooks/useAppDispatch";
@@ -148,15 +147,17 @@ function MessageRow({ message, showOptions, onOptionPress }: MessageRowProps) {
 
 // ─── PendingRow ───────────────────────────────────────────────────────────────
 
-function PendingRow({ userText }: { userText: string }) {
+function PendingRow({ userText }: { userText?: string }) {
   return (
     <SlideIn>
       <View style={styles.messageRow}>
-        <View style={styles.userBubbleRow}>
-          <View style={styles.userBubble}>
-            <Text style={styles.userBubbleText}>{userText}</Text>
+        {userText ? (
+          <View style={styles.userBubbleRow}>
+            <View style={styles.userBubble}>
+              <Text style={styles.userBubbleText}>{userText}</Text>
+            </View>
           </View>
-        </View>
+        ) : null}
         <View style={styles.aiRow}>
           <LoadingDots />
         </View>
@@ -216,20 +217,58 @@ function ErrorRow({ userText, onRetry, onDismiss }: ErrorRowProps) {
 
 // ─── PresenceTab ──────────────────────────────────────────────────────────────
 
-export default function PresenceTab() {
+const COPING_FUNCTIONS = new Set([
+  'cognitiveUnload', 'worryTimeBoxing', 'stopTechnique', 'mentalSnap',
+  'oneThingOnly', 'catastropheScale', 'tenTenTenRule', 'radicalAcceptanceStatement',
+  'cryingPermission', 'scribbleRelease', 'unsendableLetterWriting', 'eftTapping',
+  'shakeOutTension', 'movementReset', 'bilateralWalk', 'progressiveMuscleRelaxation',
+  'sensoryReset', 'iceGrounding', 'soundGrounding', 'aromatherapyAnchor',
+  'tasteAnchor', 'coldFaceImmersion',
+]);
+
+interface PresenceTabProps {
+  onGoToBreathing: (duration: number) => void;
+  onGoToGrounding: () => void;
+  onGoToCoping: () => void;
+}
+
+function parseBreathingDuration(raw: string | number | undefined): number {
+  if (typeof raw === 'number') return raw;
+  const match = String(raw ?? '').match(/(\d+)/);
+  return match ? parseInt(match[1], 10) : 30;
+}
+
+export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCoping }: PresenceTabProps) {
   const dispatch = useAppDispatch();
   const messages = useAppSelector((s) => s.intelligence.messages);
   const isLoading = useAppSelector((s) => s.intelligence.isLoading);
   const error = useAppSelector((s) => s.intelligence.error);
   const pendingUserText = useAppSelector((s) => s.intelligence.pendingUserText);
+  const lastResponse = useAppSelector((s) => s.intelligence.lastResponse);
   const user = useAppSelector((s) => s.auth.user);
   const [message, setMessage] = useState("");
   const [showHistory, setShowHistory] = useState(true);
   const hasMessages = messages.length > 0;
   const showChatContent = hasMessages || isLoading || !!error;
 
+  const exerciseCTA: { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void } | null =
+    hasMessages && lastResponse
+      ? lastResponse.function === 'breathingExercise'
+        ? {
+            icon: 'flower-outline',
+            label: `Start ${parseBreathingDuration(lastResponse.payload?.duration)}s breathing exercise`,
+            onPress: () => onGoToBreathing(parseBreathingDuration(lastResponse.payload?.duration)),
+          }
+        : lastResponse.function === 'groundingExercise'
+          ? { icon: 'leaf-outline', label: 'Start grounding exercise', onPress: onGoToGrounding }
+          : COPING_FUNCTIONS.has(lastResponse.function)
+            ? { icon: 'body-outline', label: 'Start coping exercise', onPress: onGoToCoping }
+            : null
+      : null;
+
   const chatItems = [
-    ...(isLoading && pendingUserText ? [{ type: 'loading' as const, userText: pendingUserText }] : []),
+    ...(exerciseCTA ? [{ type: 'exercise_cta' as const, cta: exerciseCTA }] : []),
+    ...(isLoading ? [{ type: 'loading' as const, userText: pendingUserText ?? undefined }] : []),
     ...(error && pendingUserText ? [{ type: 'error' as const, userText: pendingUserText }] : []),
     ...(showHistory ? [...messages].reverse().map(msg => ({ type: 'message' as const, data: msg })) : []),
   ];
@@ -338,6 +377,21 @@ export default function PresenceTab() {
             contentContainerStyle={styles.chatContent}
             showsVerticalScrollIndicator={false}
             renderItem={({ item, index }) => {
+              if (item.type === 'exercise_cta') {
+                return (
+                  <SlideIn>
+                    <TouchableOpacity
+                      style={styles.breathingCTA}
+                      onPress={item.cta.onPress}
+                      activeOpacity={0.85}
+                    >
+                      <Ionicons name={item.cta.icon} size={18} color="rgba(255,255,255,0.8)" />
+                      <Text style={styles.breathingCTAText}>{item.cta.label}</Text>
+                      <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.4)" />
+                    </TouchableOpacity>
+                  </SlideIn>
+                );
+              }
               if (item.type === 'loading') {
                 return <PendingRow userText={item.userText} />;
               }
@@ -350,7 +404,8 @@ export default function PresenceTab() {
                   />
                 );
               }
-              const isLatest = index === 0;
+              if (item.type !== 'message') return null;
+              const isLatest = exerciseCTA !== null ? index === 1 : index === 0;
               return (
                 <View style={!isLatest ? styles.oldMessage : undefined}>
                   <MessageRow
@@ -610,5 +665,25 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     padding: 6,
+  },
+
+  // ── Breathing CTA ───────────────────────────────────────────────────────────
+  breathingCTA: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginBottom: 24,
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+    borderRadius: 16,
+    backgroundColor: "rgba(255,255,255,0.07)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.14)",
+  },
+  breathingCTAText: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: "500",
+    color: "rgba(255,255,255,0.85)",
   },
 });
