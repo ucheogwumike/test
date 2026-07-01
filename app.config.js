@@ -1,6 +1,6 @@
 require('dotenv').config();
 
-const { withAndroidManifest, withMainActivity } = require('@expo/config-plugins');
+const { withAndroidManifest, withMainActivity, withAppBuildGradle } = require('@expo/config-plugins');
 
 // Permissions that plugins inject but Reviel does not use.
 const BLOCKED_PERMISSIONS = new Set([
@@ -112,6 +112,18 @@ const withAndroidPermissions = (config) => {
   });
 };
 
+const withMinSdkVersion26 = (config) => {
+  return withAppBuildGradle(config, (mod) => {
+    // expo-root-project Gradle plugin defaults minSdkVersion to 24.
+    // Health Connect requires 26. Override it directly in app/build.gradle.
+    mod.modResults.contents = mod.modResults.contents.replace(
+      /minSdkVersion\s+rootProject\.ext\.minSdkVersion/,
+      'minSdkVersion 26',
+    );
+    return mod;
+  });
+};
+
 module.exports = {
   expo: {
     name: 'reviel',
@@ -173,6 +185,7 @@ module.exports = {
       withAndroidPermissions,
       withSingleTaskLaunchMode,
       withOnNewIntent,
+      withMinSdkVersion26,
     ],
     extra: {
       apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://server.reviel.app',
