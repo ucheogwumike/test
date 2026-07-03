@@ -50,9 +50,12 @@ const withSingleTaskLaunchMode = (config) => {
       main.$['android:launchMode'] = 'singleTask';
 
       if (!main['intent-filter']) main['intent-filter'] = [];
-      const alreadyHasHC = main['intent-filter'].some(
-        (f) => f.action?.[0]?.['$']?.['android:name'] === 'androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE'
-      );
+      const alreadyHasHC = main['intent-filter'].some((f) => {
+        const actions = f.action ?? [];
+        return actions.some(
+          (a) => (a?.$ ?? a)?.['android:name'] === 'androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE'
+        );
+      });
       if (!alreadyHasHC) {
         main['intent-filter'].push({
           action: [{ $: { 'android:name': 'androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE' } }],
@@ -108,6 +111,26 @@ const withAndroidPermissions = (config) => {
       manifest.queries.push({ package: [{ $: { 'android:name': 'com.google.android.apps.healthdata' } }] });
     }
 
+    return mod;
+  });
+};
+
+const withReleaseSigning = (config) => {
+  return withAppBuildGradle(config, (mod) => {
+    let contents = mod.modResults.contents;
+    if (contents.includes('signingConfigs.release')) return mod;
+
+    contents = contents.replace(
+      "storePassword 'android'\n            keyAlias 'androiddebugkey'\n            keyPassword 'android'\n        }\n    }",
+      "storePassword 'android'\n            keyAlias 'androiddebugkey'\n            keyPassword 'android'\n        }\n        release {\n            storeFile file('release.keystore')\n            storePassword System.getenv('KEYSTORE_PASSWORD')\n            keyAlias System.getenv('KEY_ALIAS')\n            keyPassword System.getenv('KEY_PASSWORD')\n        }\n    }"
+    );
+
+    contents = contents.replace(
+      /\/\/ Caution! In production.*\n.*reactnative.*\n\s+signingConfig signingConfigs\.debug/,
+      "signingConfig System.getenv('KEYSTORE_PASSWORD') ? signingConfigs.release : signingConfigs.debug"
+    );
+
+    mod.modResults.contents = contents;
     return mod;
   });
 };
@@ -186,6 +209,7 @@ module.exports = {
       withSingleTaskLaunchMode,
       withOnNewIntent,
       withMinSdkVersion26,
+      withReleaseSigning,
     ],
     extra: {
       apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://server.reviel.app',

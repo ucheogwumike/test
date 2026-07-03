@@ -1,12 +1,12 @@
 import {
   initialize,
-  requestPermission,
   readRecords,
   getSdkStatus,
   SdkAvailabilityStatus,
   getGrantedPermissions,
   revokeAllPermissions,
 } from 'react-native-health-connect';
+import { Linking } from 'react-native';
 import type { HRVData, StepsData, SleepData, HeartRateData, SleepStageMinutes } from '../types/api';
 
 const PERMISSIONS = [
@@ -28,9 +28,11 @@ export async function checkPermissions(): Promise<boolean> {
   return granted.some(p => p.recordType === 'Steps' || p.recordType === 'SleepSession');
 }
 
-export async function requestPermissions(): Promise<void> {
+export async function requestPermissions(packageName: string): Promise<void> {
   if (!(await ensureInitialized())) return;
-  await requestPermission(PERMISSIONS);
+  // requestPermission() crashes natively via ActivityResultRegistry lifecycle issues.
+  // Open the Health Connect permissions screen directly instead.
+  await Linking.openURL(`healthconnect://manage-permissions/${packageName}`);
 }
 
 export async function revokePermissions(): Promise<void> {
