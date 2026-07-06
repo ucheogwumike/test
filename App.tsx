@@ -13,7 +13,7 @@ import AppBackground from './components/AppBackground';
 
 export default function App() {
   const [fontsLoaded] = useFonts(CANELA_FONTS);
-  const [splashDone, setSplashDone] = useState(false);
+  const [splashDone, setSplashDone] = useState(true);
 
   if (!fontsLoaded) return null;
 
@@ -24,9 +24,6 @@ export default function App() {
         <SafeAreaProvider>
           <StatusBar style="light" />
           <RootNavigator />
-          {!splashDone && (
-            <AnimatedSplashScreen onFinish={() => setSplashDone(true)} />
-          )}
         </SafeAreaProvider>
       </Provider>
     </GestureHandlerRootView>
