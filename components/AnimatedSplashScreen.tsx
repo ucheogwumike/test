@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Animated, Easing, StyleSheet, View } from 'react-native';
+import Svg, { Defs, Mask, Rect, Text as SvgText } from 'react-native-svg';
 
 type Config = {
   fadeIn: number;
@@ -13,13 +14,18 @@ type Config = {
 };
 
 const CONFIGS: Config[] = [
-  // Logo — zoom in towards the V (left of centre)
-  { fadeIn: 700, hold: 800, fadeOut: 650, scaleTo: 1.65, offsetX: -58, offsetY: 5,  extraHold: 900, overlap: 550 },
+  // Zoom in towards the letter 'v' of 'Reviel' (slightly left of center)
+  { 
+    fadeIn: 800, 
+    hold: 1000, 
+    fadeOut: 800, 
+    scaleTo: 18.0, 
+    offsetX: -22, 
+    offsetY: 0,  
+    extraHold: 500, 
+    overlap: 600 
+  },
 ];
-
-const SOURCES = [
-  require('../assets/logo.jpeg'),
-] as const;
 
 type Anim = {
   opacity: Animated.Value;
@@ -48,14 +54,11 @@ function buildAnim(anim: Anim, index: number): Animated.CompositeAnimation {
   const finalTX = -cfg.offsetX * (cfg.scaleTo - 1);
   const finalTY = -cfg.offsetY * (cfg.scaleTo - 1);
 
-  // Logo zoom accelerates towards the end (feels like diving into the V).
-  // Other images use a smooth in-out so the zoom feels continuous.
-  const zoomEasing = index === 0
-    ? Easing.in(Easing.cubic)
-    : Easing.inOut(Easing.quad);
+  // Zoom accelerates towards the end to feel like diving through the letter
+  const zoomEasing = Easing.inOut(Easing.cubic);
 
   return Animated.parallel([
-    // ── Opacity — smooth sine curve for seamless crossfades ──
+    // ── Opacity ──
     Animated.sequence([
       Animated.delay(delay),
       Animated.timing(anim.opacity, {
@@ -73,7 +76,7 @@ function buildAnim(anim: Anim, index: number): Animated.CompositeAnimation {
       }),
     ]),
 
-    // ── Scale ────────────────────────────────────────────────
+    // ── Scale ──
     Animated.sequence([
       Animated.delay(delay),
       Animated.timing(anim.scale, {
@@ -84,7 +87,7 @@ function buildAnim(anim: Anim, index: number): Animated.CompositeAnimation {
       }),
     ]),
 
-    // ── TranslateX ───────────────────────────────────────────
+    // ── TranslateX ──
     Animated.sequence([
       Animated.delay(delay),
       Animated.timing(anim.translateX, {
@@ -95,7 +98,7 @@ function buildAnim(anim: Anim, index: number): Animated.CompositeAnimation {
       }),
     ]),
 
-    // ── TranslateY ───────────────────────────────────────────
+    // ── TranslateY ──
     Animated.sequence([
       Animated.delay(delay),
       Animated.timing(anim.translateY, {
@@ -109,14 +112,14 @@ function buildAnim(anim: Anim, index: number): Animated.CompositeAnimation {
 }
 
 export function AnimatedSplashScreen({ onFinish }: { onFinish: () => void }) {
-  const anims = useRef<Anim[]>(
-    SOURCES.map(() => ({
+  const anims = useRef<Anim[]>([
+    {
       opacity:     new Animated.Value(0),
       scale:       new Animated.Value(1),
       translateX:  new Animated.Value(0),
       translateY:  new Animated.Value(0),
-    })),
-  ).current;
+    }
+  ]).current;
 
   useEffect(() => {
     const master = Animated.parallel(
@@ -130,24 +133,44 @@ export function AnimatedSplashScreen({ onFinish }: { onFinish: () => void }) {
 
   return (
     <View style={styles.container}>
-      {SOURCES.map((src, i) => (
-        <Animated.Image
-          key={i}
-          source={src}
-          style={[
-            styles.image,
-            {
-              opacity: anims[i].opacity,
-              transform: [
-                { translateX: anims[i].translateX },
-                { translateY: anims[i].translateY },
-                { scale:      anims[i].scale      },
-              ],
-            },
-          ]}
-          resizeMode={i === 0 ? 'contain' : 'cover'}
-        />
-      ))}
+      <Animated.View
+        style={[
+          styles.overlayContainer,
+          {
+            opacity: anims[0].opacity,
+            transform: [
+              { translateX: anims[0].translateX },
+              { translateY: anims[0].translateY },
+              { scale:      anims[0].scale      },
+            ],
+          },
+        ]}
+      >
+        <Svg width="100%" height="100%" style={StyleSheet.absoluteFillObject}>
+          <Defs>
+            <Mask id="splashMask" x="0" y="0" width="100%" height="100%">
+              {/* White background: keeps overlay opaque */}
+              <Rect width="100%" height="100%" fill="#ffffff" />
+              {/* Black 'Reviel' text: cuts through the mask to show background */}
+              <SvgText
+                x="50%"
+                y="50%"
+                fontSize="58"
+                fontWeight="900"
+                fontFamily="Canela-Bold"
+                textAnchor="middle"
+                alignmentBaseline="middle"
+                fill="#000000"
+                letterSpacing={-1.5}
+              >
+                Reviel
+              </SvgText>
+            </Mask>
+          </Defs>
+          {/* Rect applying the cutout mask */}
+          <Rect width="100%" height="100%" fill="#ffffff" mask="url(#splashMask)" />
+        </Svg>
+      </Animated.View>
     </View>
   );
 }
@@ -155,11 +178,11 @@ export function AnimatedSplashScreen({ onFinish }: { onFinish: () => void }) {
 const styles = StyleSheet.create({
   container: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: '#fff',
+    backgroundColor: 'transparent',
     overflow: 'hidden',
     zIndex: 99,
   },
-  image: {
+  overlayContainer: {
     ...StyleSheet.absoluteFillObject,
     width: '100%',
     height: '100%',
