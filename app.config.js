@@ -79,21 +79,33 @@ const withSingleTaskLaunchMode = (config) => {
       main.$['android:launchMode'] = 'singleTask';
       if (!main['intent-filter']) main['intent-filter'] = [];
 
-      // 1. Core Android 14+ Rationale Intent
-      const hasHC = main['intent-filter'].some((f) => 
-        (f.action ?? []).some((a) => (a?.$ ?? a)['android:name'] === 'androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE')
-      );
+      // Helper to cleanly check if an intent-filter contains a specific action name
+      const hasAction = (filter, actionName) => {
+        if (!filter.action) return false;
+        const actions = Array.isArray(filter.action) ? filter.action : [filter.action];
+        return actions.some((a) => (a.$?.['android:name'] || a['android:name']) === actionName);
+      };
+
+      // 1. Deduplicate and check for Core Android 14+ Rationale Intent
+      const hasHC = main['intent-filter'].some((f) => hasAction(f, 'androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE'));
       if (!hasHC) {
         main['intent-filter'].push({
           action: [{ $: { 'android:name': 'androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE' } }],
         });
+      } else {
+        // Clean up pre-existing duplicates if they slipped through prior runs
+        let foundFirst = false;
+        main['intent-filter'] = main['intent-filter'].filter((f) => {
+          if (hasAction(f, 'androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE')) {
+            if (foundFirst) return false; // Drops the duplicate
+            foundFirst = true;
+          }
+          return true;
+        });
       }
 
-      // 2. Android 13 Backward-Compatibility Rationale Intent
-      const hasLegacyHC = main['intent-filter'].some((f) => 
-        (f.action ?? []).some((a) => (a?.$ ?? a)['android:name'] === 'android.intent.action.VIEW_PERMISSION_USAGE') &&
-        (f.category ?? []).some((c) => (c?.$ ?? c)['android:name'] === 'android.intent.category.HEALTH_PERMISSIONS')
-      );
+      // 2. Check for Android 13 Backward-Compatibility Rationale Intent
+      const hasLegacyHC = main['intent-filter'].some((f) => hasAction(f, 'android.intent.action.VIEW_PERMISSION_USAGE'));
       if (!hasLegacyHC) {
         main['intent-filter'].push({
           action: [{ $: { 'android:name': 'android.intent.action.VIEW_PERMISSION_USAGE' } }],
@@ -128,6 +140,7 @@ const withSingleTaskLaunchMode = (config) => {
     return mod;
   });
 };
+
 
 const withAndroidPermissions = (config) => {
   return withAndroidManifest(config, (mod) => {
