@@ -42,26 +42,89 @@ const withOnNewIntent = (config) => {
   });
 };
 
+// const withSingleTaskLaunchMode = (config) => {
+//   return withAndroidManifest(config, (mod) => {
+//     const activities = mod.modResults.manifest.application?.[0]?.activity ?? [];
+//     const main = activities.find((a) => a.$?.['android:name'] === '.MainActivity');
+//     if (main) {
+//       main.$['android:launchMode'] = 'singleTask';
+
+//       if (!main['intent-filter']) main['intent-filter'] = [];
+//       const alreadyHasHC = main['intent-filter'].some((f) => {
+//         const actions = f.action ?? [];
+//         return actions.some(
+//           (a) => (a?.$ ?? a)?.['android:name'] === 'androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE'
+//         );
+//       });
+//       if (!alreadyHasHC) {
+//         main['intent-filter'].push({
+//           action: [{ $: { 'android:name': 'androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE' } }],
+//         });
+//       }
+//     }
+//     return mod;
+//   });
+// };
+
 const withSingleTaskLaunchMode = (config) => {
   return withAndroidManifest(config, (mod) => {
-    const activities = mod.modResults.manifest.application?.[0]?.activity ?? [];
+    const manifest = mod.modResults.manifest;
+    const application = manifest.application?.[0];
+    if (!application) return mod;
+
+    const activities = application.activity ?? [];
     const main = activities.find((a) => a.$?.['android:name'] === '.MainActivity');
+
     if (main) {
       main.$['android:launchMode'] = 'singleTask';
-
       if (!main['intent-filter']) main['intent-filter'] = [];
-      const alreadyHasHC = main['intent-filter'].some((f) => {
-        const actions = f.action ?? [];
-        return actions.some(
-          (a) => (a?.$ ?? a)?.['android:name'] === 'androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE'
-        );
-      });
-      if (!alreadyHasHC) {
+
+      // 1. Core Android 14+ Rationale Intent
+      const hasHC = main['intent-filter'].some((f) => 
+        (f.action ?? []).some((a) => (a?.$ ?? a)['android:name'] === 'androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE')
+      );
+      if (!hasHC) {
         main['intent-filter'].push({
           action: [{ $: { 'android:name': 'androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE' } }],
         });
       }
+
+      // 2. Android 13 Backward-Compatibility Rationale Intent
+      const hasLegacyHC = main['intent-filter'].some((f) => 
+        (f.action ?? []).some((a) => (a?.$ ?? a)['android:name'] === 'android.intent.action.VIEW_PERMISSION_USAGE') &&
+        (f.category ?? []).some((c) => (c?.$ ?? c)['android:name'] === 'android.intent.category.HEALTH_PERMISSIONS')
+      );
+      if (!hasLegacyHC) {
+        main['intent-filter'].push({
+          action: [{ $: { 'android:name': 'android.intent.action.VIEW_PERMISSION_USAGE' } }],
+          category: [{ $: { 'android:name': 'android.intent.category.HEALTH_PERMISSIONS' } }],
+        });
+      }
     }
+
+    // 3. Android 14+ Privacy Policy Activity Alias Setup
+    if (!application['activity-alias']) application['activity-alias'] = [];
+    const hasAlias = application['activity-alias'].some(
+      (a) => a.$?.['android:name'] === 'ViewPermissionUsageActivity'
+    );
+
+    if (!hasAlias) {
+      application['activity-alias'].push({
+        $: {
+          'android:name': 'ViewPermissionUsageActivity',
+          'android:exported': 'true',
+          'android:targetActivity': '.MainActivity',
+          'android:permission': 'android.permission.START_VIEW_PERMISSION_USAGE',
+        },
+        'intent-filter': [
+          {
+            action: [{ $: { 'android:name': 'android.intent.action.VIEW_PERMISSION_USAGE' } }],
+            category: [{ $: { 'android:name': 'android.intent.category.HEALTH_PERMISSIONS' } }],
+          },
+        ],
+      });
+    }
+
     return mod;
   });
 };
