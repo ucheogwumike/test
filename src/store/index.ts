@@ -5,13 +5,15 @@ import appReducer          from './slices/appSlice';
 import integrationsReducer from './slices/integrationsSlice';
 import intelligenceReducer from './slices/intelligenceSlice';
 import chatHistoryReducer  from './slices/chatHistorySlice';
+import notificationsReducer from './slices/notificationsSlice';
 
 const combinedReducer = combineReducers({
-  auth:         authReducer,
-  app:          appReducer,
-  integrations: integrationsReducer,
-  intelligence: intelligenceReducer,
-  chatHistory:  chatHistoryReducer,
+  auth:          authReducer,
+  app:           appReducer,
+  integrations:  integrationsReducer,
+  intelligence:  intelligenceReducer,
+  chatHistory:   chatHistoryReducer,
+  notifications: notificationsReducer,
 });
 
 // On logout, pass undefined so every slice resets to its own initialState

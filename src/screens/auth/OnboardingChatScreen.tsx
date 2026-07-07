@@ -14,7 +14,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { accountApi } from '../../api/account';
+import { accountApi, notificationsApi } from '../../api/account';
 import type { OnboardingChatScreenProps } from '../../types/navigation';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -266,7 +266,9 @@ export default function OnboardingChatScreen({ navigation }: OnboardingChatScree
           user_sleep_state:    answersRef.current.user_sleep_state,
         },
       },
-    }).catch(() => {});
+    })
+      .then(() => notificationsApi.trigger('onboarding_complete').catch(() => {}))
+      .catch(() => {});
     navigation.navigate('OnboardingLoading', {
       preferredName: answersRef.current.user_preferred_name,
       currentState:  answersRef.current.user_current_state,

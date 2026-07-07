@@ -187,6 +187,15 @@ export const notificationsApi = {
 
   updateSettings: (prefs: Partial<NotificationPreferences>) =>
     apiClient.patch<ApiEnvelope<NotificationPreferences>>('/api/notifications/v1/settings', prefs),
+
+  trigger: (
+    event: 'onboarding_complete' | 'integration_connected' | 'integration_disconnected',
+    integration?: 'calendar' | 'health' | 'spotify',
+  ) =>
+    apiClient.post<ApiEnvelope<{ sent: boolean }>>(
+      '/api/notifications/v1/trigger',
+      integration ? { event, integration } : { event },
+    ),
 };
 
 // ─── Screen Time ──────────────────────────────────────────────────────────────

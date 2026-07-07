@@ -7,6 +7,7 @@ import {
   calendarApi,
   itunesApi,
   weatherApi,
+  notificationsApi,
 } from '../../api/account';
 import * as healthConnect from '../../services/healthConnect';
 import type {
@@ -115,6 +116,7 @@ export const disconnectGoogleHealth = createAsyncThunk(
     } else if (source === 'health_connect') {
       try { await healthConnect.revokePermissions(); } catch {}
     }
+    notificationsApi.trigger('integration_disconnected', 'health').catch(() => {});
   },
 );
 
@@ -239,6 +241,7 @@ export const disconnectSpotify = createAsyncThunk(
   async (_, { rejectWithValue }) => {
     try {
       await spotifyApi.disconnect();
+      notificationsApi.trigger('integration_disconnected', 'spotify').catch(() => {});
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -276,6 +279,7 @@ export const disconnectCalendar = createAsyncThunk(
   async (_, { rejectWithValue }) => {
     try {
       await calendarApi.disconnect();
+      notificationsApi.trigger('integration_disconnected', 'calendar').catch(() => {});
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -455,10 +459,16 @@ export const connectGoogleHealth = createAsyncThunk<void, { source: HealthSource
     try {
       await AsyncStorage.setItem(HEALTH_SOURCE_KEY, source);
       if (source === 'api') {
+        // Connected confirmation fires later, from the OAuth deep-link callback
+        // (see navigation/index.tsx parseIntegrationUrl) — opening the auth URL
+        // here isn't a completed connection yet.
         const { data } = await googleHealthApi.getAuthUrl('reviel://integrations/callback?service=health');
         await Linking.openURL(data.data!.auth_url);
       } else {
+        // Health Connect has no OAuth redirect — permissions granted here IS
+        // the completed connection, so fire the confirmation immediately.
         await healthConnect.requestPermissions('com.reviel.app');
+        notificationsApi.trigger('integration_connected', 'health').catch(() => {});
       }
     } catch (e: any) {
       return rejectWithValue(
