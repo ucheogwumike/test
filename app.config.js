@@ -172,11 +172,11 @@ const withAndroidPermissions = (config) => {
     }
 
     // Add Health Connect read permissions
-    for (const name of HEALTH_CONNECT_PERMISSIONS) {
-      if (!permissions.some((p) => p.$?.['android:name'] === name)) {
-        permissions.push({ $: { 'android:name': name } });
-      }
-    }
+    // for (const name of HEALTH_CONNECT_PERMISSIONS) {
+    //   if (!permissions.some((p) => p.$?.['android:name'] === name)) {
+    //     permissions.push({ $: { 'android:name': name } });
+    //   }
+    // }
     manifest['uses-permission'] = permissions;
 
     // Add <queries> block so the app can detect Health Connect
