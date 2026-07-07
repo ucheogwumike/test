@@ -142,6 +142,7 @@ const withSingleTaskLaunchMode = (config) => {
 };
 
 
+
 const withAndroidPermissions = (config) => {
   return withAndroidManifest(config, (mod) => {
     const manifest = mod.modResults.manifest;
