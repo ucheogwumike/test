@@ -12,12 +12,12 @@ const BLOCKED_PERMISSIONS = new Set([
   'android.permission.WRITE_EXTERNAL_STORAGE',
 ]);
 
-const HEALTH_CONNECT_PERMISSIONS = [
-  'android.permission.health.READ_HEART_RATE_VARIABILITY',
-  'android.permission.health.READ_STEPS',
-  'android.permission.health.READ_SLEEP',
-  'android.permission.health.READ_HEART_RATE',
-];
+// const HEALTH_CONNECT_PERMISSIONS = [
+//   'android.permission.health.READ_HEART_RATE_VARIABILITY',
+//   'android.permission.health.READ_STEPS',
+//   'android.permission.health.READ_SLEEP',
+//   'android.permission.health.READ_HEART_RATE',
+// ];
 
 const withOnNewIntent = (config) => {
   return withMainActivity(config, (mod) => {
@@ -272,12 +272,12 @@ module.exports = {
     },
     plugins: [
       'expo-notifications',
-      'react-native-health-connect',
+      // 'react-native-health-connect',
       'expo-font',
       'expo-secure-store',
       'expo-web-browser',
       [
-        'expo-health-connect',
+        'react-native-health-connect',
         {
           "readPermissions": [
             "Steps",
