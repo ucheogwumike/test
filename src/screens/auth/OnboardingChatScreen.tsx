@@ -95,21 +95,36 @@ function LoadingDots() {
 // ─── Energy meter ─────────────────────────────────────────────────────────────
 
 function EnergyMeter({ value, onChange }: { value: number; onChange: (v: number) => void }) {
-  const trackWidthRef = useRef(0);
+  const trackRef      = useRef<View>(null);
+  const trackWidthRef  = useRef(0);
+  const trackPageXRef  = useRef(0);
   const onChangeRef   = useRef(onChange);
   useEffect(() => { onChangeRef.current = onChange; }, [onChange]);
 
   const clamp = (x: number) => Math.round(Math.max(0, Math.min(100, x)));
+
+  const measureTrack = () => {
+    trackRef.current?.measureInWindow((x, _y, width) => {
+      trackPageXRef.current = x;
+      trackWidthRef.current = width;
+    });
+  };
+
+  const updateFromPageX = (pageX: number) => {
+    if (trackWidthRef.current <= 0) return;
+    onChangeRef.current(clamp(((pageX - trackPageXRef.current) / trackWidthRef.current) * 100));
+  };
 
   const panResponder = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder:  () => true,
       onPanResponderGrant: (e) => {
-        onChangeRef.current(clamp((e.nativeEvent.locationX / trackWidthRef.current) * 100));
+        measureTrack();
+        updateFromPageX(e.nativeEvent.pageX);
       },
       onPanResponderMove: (e) => {
-        onChangeRef.current(clamp((e.nativeEvent.locationX / trackWidthRef.current) * 100));
+        updateFromPageX(e.nativeEvent.pageX);
       },
     }),
   ).current;
@@ -120,8 +135,9 @@ function EnergyMeter({ value, onChange }: { value: number; onChange: (v: number)
       <Text style={styles.meterValueLabel}>/ 100</Text>
 
       <View
+        ref={trackRef}
         style={styles.meterTrackContainer}
-        onLayout={e => { trackWidthRef.current = e.nativeEvent.layout.width; }}
+        onLayout={measureTrack}
         {...panResponder.panHandlers}
       >
         <View style={styles.meterTrack}>

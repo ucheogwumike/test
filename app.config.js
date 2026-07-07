@@ -200,6 +200,18 @@ module.exports = {
       'expo-secure-store',
       'expo-web-browser',
       [
+        'expo-health-connect',
+        {
+          "readPermissions": [
+            "Steps",
+            "HeartRate",
+            "HeartRateVariability",
+            "Sleep"
+          ],
+          "writePermissions": []
+        }
+      ],
+      [
         'expo-contacts',
         {
           contactsPermission: 'Allow Reviel to access your contacts so you can reach out to someone you trust.',
