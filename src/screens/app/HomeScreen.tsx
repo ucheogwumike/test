@@ -16,6 +16,8 @@ import { useAppSelector } from '../../hooks/useAppSelector';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { sendMessage } from '../../store/slices/intelligenceSlice';
 import BroadcastingOrb from '../../components/BroadcastingOrb';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import TourGuide from '../../../components/TourGuide';
 
 type Tab = 'Presence' | 'Patterns' | 'History' | 'Resources';
 
@@ -52,6 +54,31 @@ export default function HomeScreen() {
   const [themeDrawerOpen,    setThemeDrawerOpen]    = useState(false);
   const [settingsOpen,       setSettingsOpen]       = useState(false);
   const [resourceDeepLink, setResourceDeepLink] = useState<ResourceDeepLink>(null);
+
+  const [showTour, setShowTour] = useState(false);
+
+  useEffect(() => {
+    const checkTourStatus = async () => {
+      try {
+        const completed = await AsyncStorage.getItem('@reviel:presence_tour_completed');
+        if (!completed) {
+          setShowTour(true);
+        }
+      } catch (e) {
+        // Safe fallback
+      }
+    };
+    checkTourStatus();
+  }, []);
+
+  const handleFinishTour = async () => {
+    try {
+      await AsyncStorage.setItem('@reviel:presence_tour_completed', 'true');
+    } catch (e) {
+      // Safe fallback
+    }
+    setShowTour(false);
+  };
 
   // Reset deep link when leaving Resources so normal tab nav shows the list
   useEffect(() => {
@@ -225,6 +252,8 @@ export default function HomeScreen() {
         visible={settingsOpen}
         onClose={() => setSettingsOpen(false)}
       />
+
+      {showTour && <TourGuide onFinish={handleFinishTour} />}
     </View>
   );
 }
