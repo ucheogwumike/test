@@ -83,6 +83,7 @@ export const login = createAsyncThunk<LoginData & { setupComplete: boolean }, Lo
     try {
       const { data } = await authApi.login(payload);
       const result = data.data!;
+      console.log(data);
       setAuthHeader(result.token);
       await Promise.all([
         secureStore.saveToken(result.token),

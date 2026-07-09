@@ -10,8 +10,15 @@ import {
   fetchCalendarStatus,
   fetchSpotifyStatus,
 } from '../store/slices/integrationsSlice';
-import { registerForPushNotifications } from '../services/notifications';
+import {
+  registerForPushNotifications,
+  addNotificationResponseListener,
+  getLastNotificationResponse,
+  NotificationTapData,
+} from '../services/notifications';
 import { notificationsApi } from '../api/account';
+import { setPendingDeepLink } from '../store/slices/notificationsSlice';
+import type { NotificationCategory } from '../types/api';
 import AuthNavigator from './AuthNavigator';
 import AppNavigator from './AppNavigator';
 import YoureInScreen from '../screens/auth/YoureInScreen';
@@ -42,6 +49,10 @@ const SCREEN_OPTIONS = {
   contentStyle: { backgroundColor: 'transparent' },
   gestureEnabled: false,
 } as const;
+
+const NOTIFICATION_CATEGORIES = new Set<NotificationCategory>([
+  'behavioral', 'calendar', 'signal', 'pattern', 'inapp', 'crisis',
+]);
 
 function parseOAuthCallback(url: string): { token?: string; sessionId?: string } | null {
   if (!url.startsWith('https://server.reviel.app/auth/bridge')) return null;
@@ -79,6 +90,21 @@ export default function RootNavigator() {
     });
   }, [token, setupComplete]);
 
+  // Route notification taps: cold-start launch (getLastNotificationResponseAsync) plus taps
+  // while running (foreground/background). Both funnel into the same redux deep-link slot,
+  // which HomeScreen consumes once it's mounted (crisis -> Connect UI, else -> reveal screen).
+  useEffect(() => {
+    const handleTap = (data: NotificationTapData) => {
+      if (!data.ref_id || !data.type || !NOTIFICATION_CATEGORIES.has(data.type as NotificationCategory)) return;
+      dispatch(setPendingDeepLink({ type: data.type as NotificationCategory, ref_id: data.ref_id }));
+    };
+
+    getLastNotificationResponse().then((data) => { if (data) handleTap(data); });
+
+    const sub = addNotificationResponseListener(handleTap);
+    return () => sub.remove();
+  }, []);
+
   // Handle OAuth deep links
   useEffect(() => {
     const parseIntegrationUrl = (url: string) => {
@@ -88,9 +114,13 @@ export default function RootNavigator() {
         const [k, v] = pair.split('=');
         if (k) params[decodeURIComponent(k)] = decodeURIComponent(v ?? '');
       });
-      if (params.service === 'health')        dispatch(fetchGoogleHealthStatus());
-      else if (params.service === 'calendar') dispatch(fetchCalendarStatus());
-      else if (params.service === 'spotify')  dispatch(fetchSpotifyStatus());
+      const service = params.service as 'health' | 'calendar' | 'spotify' | undefined;
+      if (service === 'health')        dispatch(fetchGoogleHealthStatus());
+      else if (service === 'calendar') dispatch(fetchCalendarStatus());
+      else if (service === 'spotify')  dispatch(fetchSpotifyStatus());
+      if (service === 'health' || service === 'calendar' || service === 'spotify') {
+        notificationsApi.trigger('integration_connected', service).catch(() => {});
+      }
     };
 
     const handleDeepLink = (url: string) => {
@@ -101,6 +131,7 @@ export default function RootNavigator() {
         parseIntegrationUrl(url);
       } else if (url.startsWith('reviel://spotify/connected')) {
         dispatch(fetchSpotifyStatus());
+        notificationsApi.trigger('integration_connected', 'spotify').catch(() => {});
       }
     };
 

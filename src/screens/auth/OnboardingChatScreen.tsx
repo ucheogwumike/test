@@ -1,139 +1,166 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TextInput,
   TouchableOpacity,
-  FlatList,
-  Animated,
-  Easing,
-  PanResponder,
+  ScrollView,
   KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
+  PanResponder,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { accountApi } from '../../api/account';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { useAppSelector } from '../../hooks/useAppSelector';
+import { accountApi, notificationsApi } from '../../api/account';
+import { intelligenceApi } from '../../api/intelligence';
 import type { OnboardingChatScreenProps } from '../../types/navigation';
 
-// ─── Types ────────────────────────────────────────────────────────────────────
+// ─── Step config ────────────────────────────────────────────────────────────
 
-interface ChatItem {
-  id: string;
-  sender: 'reviel' | 'user';
-  text: string;
-}
+type Step =
+  | 'name'
+  | 'profession'
+  | 'state'
+  | 'energy'
+  | 'sleep'
+  | 'heaviest'
+  | 'hardestHours'
+  | 'supportCircle';
 
-type Step = 'name' | 'state' | 'energy' | 'sleep' | 'done';
+const STEP_ORDER: Step[] = [
+  'name', 'profession', 'state', 'energy', 'sleep', 'heaviest', 'hardestHours', 'supportCircle',
+];
+const TOTAL_STEPS = STEP_ORDER.length;
 
-const STATE_OPTIONS = ['Calm', 'Stressed', 'Anxious', 'Overwhelmed', 'Sad', 'Irritable', 'Neutral', 'Energised'];
-const SLEEP_OPTIONS = ['Rested', 'Tired', 'Exhausted', 'Poor', 'Average'];
+const QUOTES: Record<Step, string> = {
+  name: "I'll speak to you like a person, by name — not like an app. Let's start there.",
+  profession: "I learn how your work runs, so my check-ins land at the right times — and stay quiet at the wrong ones. It's the only thing I use this for.",
+  state: "You don't have to bring me something to solve. Just arrive, tell me what's real, and we'll find your footing together.",
+  energy: "Knowing where you're starting helps me notice when you're running low — before you have to say so.",
+  sleep: "Little by little, I start to see your patterns — the hours that take the most from you, and the ones where you come back to yourself. Sleep is where I begin.",
+  heaviest: "When I know what's sitting heaviest on you, I can meet you where it actually hurts — not somewhere general.",
+  hardestHours: "Once I learn your timing, I can reach for you before the hard part — not just after it's already here.",
+  supportCircle: "Here's something I want you to know from the start: I'm not trying to keep you here. When I'm not enough — and sometimes I won't be — I'll help you reach a real person who loves you. I've done my job when you need me less.",
+};
 
-// ─── Animated message bubble ──────────────────────────────────────────────────
+const HEADLINES: Record<Step, string> = {
+  name: 'What should I call you?',
+  profession: 'What do you spend your days doing? Tell me in your own words.',
+  state: 'How are you, really — right now?',
+  energy: 'How full is your tank right now?',
+  sleep: 'How did you sleep last night?',
+  heaviest: "What's sitting heaviest on you right now? Choose anything that fits.",
+  hardestHours: 'When are your days usually hardest?',
+  supportCircle: "Who's someone you'd want in your corner? You can always add more later.",
+};
 
-function MessageBubble({ item }: { item: ChatItem }) {
-  const opacity   = useRef(new Animated.Value(0)).current;
-  const translateY = useRef(new Animated.Value(14)).current;
+const SKIPPABLE = new Set<Step>(['profession', 'state', 'energy', 'sleep', 'heaviest', 'hardestHours', 'supportCircle']);
 
-  useEffect(() => {
-    Animated.parallel([
-      Animated.timing(opacity,    { toValue: 1, duration: 750, easing: Easing.out(Easing.quad), useNativeDriver: true }),
-      Animated.timing(translateY, { toValue: 0, duration: 800, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
-    ]).start();
-  }, []);
+const PROFESSION_EXAMPLES = ['Night-shift nurse', 'Software engineer', 'Server', 'Family caregiver', 'Something else'];
+const MOOD_OPTIONS = ['Overwhelmed', 'Anxious', 'Tired', 'Numb', 'Okay', 'Good'];
 
-  if (item.sender === 'user') {
-    return (
-      <Animated.View style={[styles.userBubbleRow, { opacity, transform: [{ translateY }] }]}>
-        <View style={styles.userBubble}>
-          <Text style={styles.userBubbleText}>{item.text}</Text>
-        </View>
-      </Animated.View>
-    );
-  }
+const SLEEP_OPTIONS: { key: string; title: string; subtitle: string; icon: string }[] = [
+  { key: 'well',   title: 'Well',   subtitle: 'I Woke up rested',       icon: 'bed-outline' },
+  { key: 'okay',   title: 'Okay',   subtitle: 'I slept, but not deeply', icon: 'thumbs-up-outline' },
+  { key: 'poor',   title: 'Poor',   subtitle: 'Broken, restless',        icon: 'thumbs-down-outline' },
+  { key: 'barely', title: 'Barely', subtitle: 'Hardly at all',           icon: 'alert-circle-outline' },
+];
 
+const HEAVIEST_OPTIONS: { key: string; label: string; icon: string }[] = [
+  { key: 'work',         label: 'Work',         icon: 'briefcase-outline' },
+  { key: 'caregiving',   label: 'Caregiving',   icon: 'people-outline' },
+  { key: 'health',       label: 'Health',       icon: 'medkit-outline' },
+  { key: 'relationship', label: 'Relationship', icon: 'heart-outline' },
+  { key: 'money',        label: 'Money',        icon: 'card-outline' },
+];
+
+const HARDEST_HOURS_OPTIONS: { key: string; title: string; subtitle: string; icon: string; full?: boolean }[] = [
+  { key: 'early_morning', title: 'Early morning', subtitle: 'Before 9am',    icon: 'partly-sunny-outline' },
+  { key: 'midday',        title: 'Midday',        subtitle: '11am - 2pm',    icon: 'sunny-outline' },
+  { key: 'evening',       title: 'Evening',       subtitle: 'After 6pm',     icon: 'cloud-outline' },
+  { key: 'overnight',     title: 'Overnight',     subtitle: 'After midnight', icon: 'moon-outline' },
+  { key: 'varies',        title: 'It Varies',     subtitle: 'Different each day', icon: 'help-circle-outline', full: true },
+];
+
+const SUPPORT_OPTIONS: { key: string; label: string; icon: string; family: 'ion' | 'mci' }[] = [
+  { key: 'friend',    label: 'A friend',              icon: 'person-outline',  family: 'ion' },
+  { key: 'partner',   label: 'My Partner',             icon: 'people-outline',  family: 'ion' },
+  { key: 'family',    label: 'A family member',        icon: 'home-outline',    family: 'ion' },
+  { key: 'chaplain',  label: 'A chaplain or faith leader', icon: 'church',      family: 'mci' },
+  { key: 'therapist', label: 'A therapist',            icon: 'stethoscope',     family: 'mci' },
+];
+
+// ─── Shared atoms ─────────────────────────────────────────────────────────────
+
+function QuoteBubble({ text }: { text: string }) {
   return (
-    <Animated.View style={[styles.revielRow, { opacity, transform: [{ translateY }] }]}>
-      <Text style={styles.revielText}>{item.text}</Text>
-    </Animated.View>
-  );
-}
-
-// ─── Loading dots ─────────────────────────────────────────────────────────────
-
-function LoadingDots() {
-  const dots = [
-    useRef(new Animated.Value(0.2)).current,
-    useRef(new Animated.Value(0.2)).current,
-    useRef(new Animated.Value(0.2)).current,
-  ];
-
-  useEffect(() => {
-    const pulse = (anim: Animated.Value, delay: number) => {
-      const run = () =>
-        Animated.sequence([
-          Animated.delay(delay),
-          Animated.timing(anim, { toValue: 1, duration: 500, easing: Easing.out(Easing.quad), useNativeDriver: true }),
-          Animated.timing(anim, { toValue: 0.2, duration: 500, easing: Easing.in(Easing.quad), useNativeDriver: true }),
-        ]).start(({ finished }) => { if (finished) run(); });
-      run();
-    };
-    dots.forEach((d, i) => pulse(d, i * 200));
-    return () => dots.forEach(d => d.stopAnimation());
-  }, []);
-
-  return (
-    <View style={styles.loadingDots}>
-      {dots.map((d, i) => (
-        <Animated.View key={i} style={[styles.dot, { opacity: d }]} />
-      ))}
+    <View style={styles.quoteBubble}>
+      <Text style={styles.quoteText}>&ldquo;{text}&rdquo;</Text>
     </View>
   );
 }
 
+function OptionIcon({ family, name, color, size = 20 }: { family: 'ion' | 'mci'; name: string; color: string; size?: number }) {
+  return family === 'mci'
+    ? <MaterialCommunityIcons name={name as any} size={size} color={color} />
+    : <Ionicons name={name as any} size={size} color={color} />;
+}
+
 // ─── Energy meter ─────────────────────────────────────────────────────────────
 
-function EnergyMeter({ value, onChange }: { value: number; onChange: (v: number) => void }) {
-  const trackWidthRef = useRef(0);
-  const onChangeRef   = useRef(onChange);
-  useEffect(() => { onChangeRef.current = onChange; }, [onChange]);
+function energyZone(value: number) {
+  if (value <= 33) return { color: '#ff6b6b', label: 'Running on empty' };
+  if (value <= 66) return { color: '#f2b84b', label: 'Getting by' };
+  return { color: '#5fe08c', label: 'Fully Charged' };
+}
 
+function EnergyMeter({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  const trackRef      = useRef<View>(null);
+  const trackWidthRef  = useRef(0);
+  const trackPageXRef  = useRef(0);
+  const onChangeRef   = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  const zone = energyZone(value);
   const clamp = (x: number) => Math.round(Math.max(0, Math.min(100, x)));
+
+  const measureTrack = () => {
+    trackRef.current?.measureInWindow((x, _y, width) => {
+      trackPageXRef.current = x;
+      trackWidthRef.current = width;
+    });
+  };
+
+  const updateFromPageX = (pageX: number) => {
+    if (trackWidthRef.current <= 0) return;
+    onChangeRef.current(clamp(((pageX - trackPageXRef.current) / trackWidthRef.current) * 100));
+  };
 
   const panResponder = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder:  () => true,
-      onPanResponderGrant: (e) => {
-        onChangeRef.current(clamp((e.nativeEvent.locationX / trackWidthRef.current) * 100));
-      },
-      onPanResponderMove: (e) => {
-        onChangeRef.current(clamp((e.nativeEvent.locationX / trackWidthRef.current) * 100));
-      },
+      onPanResponderGrant: (e) => { measureTrack(); updateFromPageX(e.nativeEvent.pageX); },
+      onPanResponderMove:  (e) => { updateFromPageX(e.nativeEvent.pageX); },
     }),
   ).current;
 
   return (
     <View style={styles.meterWrap}>
-      <Text style={styles.meterValue}>{value}</Text>
-      <Text style={styles.meterValueLabel}>/ 100</Text>
+      <Text style={[styles.meterValue, { color: zone.color }]}>{value}</Text>
+      <Text style={[styles.meterValueLabel, { color: zone.color }]}>{zone.label}</Text>
 
-      <View
-        style={styles.meterTrackContainer}
-        onLayout={e => { trackWidthRef.current = e.nativeEvent.layout.width; }}
-        {...panResponder.panHandlers}
-      >
+      <View ref={trackRef} style={styles.meterTrackContainer} onLayout={measureTrack} {...panResponder.panHandlers}>
         <View style={styles.meterTrack}>
-          <View style={[styles.meterFill, { width: `${value}%` as unknown as number }]} />
+          <View style={[styles.meterFill, { width: `${value}%` as unknown as number, backgroundColor: zone.color }]} />
         </View>
         <View
           style={[
             styles.meterThumb,
-            {
-              left: `${value}%` as unknown as number,
-              transform: [{ translateX: -12 }],
-            },
+            { left: `${value}%` as unknown as number, transform: [{ translateX: -12 }], borderColor: zone.color },
           ]}
         />
       </View>
@@ -150,267 +177,372 @@ function EnergyMeter({ value, onChange }: { value: number; onChange: (v: number)
 
 export default function OnboardingChatScreen({ navigation }: OnboardingChatScreenProps) {
   const insets = useSafeAreaInsets();
-  const listRef  = useRef<FlatList>(null);
+  const professionInputRef = useRef<TextInput>(null);
 
-  const [items,       setItems]       = useState<ChatItem[]>([]);
-  const [step,        setStep]        = useState<Step>('name');
-  const [isWaiting,   setIsWaiting]   = useState(true);
-  const [inputText,   setInputText]   = useState('');
-  const [energyLevel, setEnergyLevel] = useState(50);
+  const authState = useAppSelector(s => s.auth);
+  const userId = authState.pendingAuth?.user?.user_id ?? authState.user?.user_id ?? '';
+
+  const [stepIndex, setStepIndex] = useState(0);
+  const step = STEP_ORDER[stepIndex];
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const answersRef = useRef({
-    user_preferred_name: '',
-    user_current_state:  '',
-    user_energy_level:   50,
-    user_sleep_state:    '',
-  });
+  const [name,            setName]            = useState('');
+  const [professionText,  setProfessionText]  = useState('');
+  const [selectedMood,    setSelectedMood]    = useState<string | null>(null);
+  const [stateText,       setStateText]       = useState('');
+  const [energyLevel,     setEnergyLevel]     = useState(50);
+  const [selectedSleep,   setSelectedSleep]   = useState<string | null>(null);
+  const [heaviestSelected, setHeaviestSelected] = useState<string[]>([]);
+  const [heaviestNote,    setHeaviestNote]    = useState('');
+  const [selectedHours,   setSelectedHours]   = useState<string | null>(null);
+  const [supportSelected, setSupportSelected] = useState<string[]>([]);
 
-  // ── Message helpers ──────────────────────────────────────────────────────────
+  const toggleInSet = (list: string[], key: string) =>
+    list.includes(key) ? list.filter(k => k !== key) : [...list, key];
 
-  const addRevielMessage = useCallback((text: string, delay: number, nextStep?: Step) => {
-    setIsWaiting(true);
-    setTimeout(() => {
-      setItems(prev => [...prev, { id: `r-${Date.now()}`, sender: 'reviel', text }]);
-      setIsWaiting(false);
-      if (nextStep) setStep(nextStep);
-    }, delay);
+  const canContinue = useMemo(() => {
+    switch (step) {
+      case 'name':      return name.trim().length > 0;
+      case 'profession': return true;
+      case 'state':      return true;
+      case 'energy':     return true;
+      case 'sleep':      return !!selectedSleep;
+      case 'heaviest':   return true;
+      case 'hardestHours': return !!selectedHours;
+      case 'supportCircle': return true;
+      default: return true;
+    }
+  }, [step, name, selectedSleep, selectedHours]);
+
+  const goNext = useCallback(() => {
+    setStepIndex(i => Math.min(i + 1, STEP_ORDER.length - 1));
   }, []);
 
-  const addUserMessage = useCallback((text: string) => {
-    setItems(prev => [...prev, { id: `u-${Date.now()}`, sender: 'user', text }]);
-  }, []);
-
-  // ── Initial message ──────────────────────────────────────────────────────────
-
-  useEffect(() => {
-    addRevielMessage("Before anything else — what should I call you?", 900, 'name');
-  }, []);
-
-  // ── Auto-scroll on new message ───────────────────────────────────────────────
-
-  const handleContentSizeChange = useCallback(() => {
-    setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 80);
-  }, []);
-
-  // ── Step handlers ────────────────────────────────────────────────────────────
-
-  const handleNameSubmit = () => {
-    const trimmed = inputText.trim();
-    if (!trimmed) return;
-    answersRef.current.user_preferred_name = trimmed;
-    addUserMessage(trimmed);
-    setInputText('');
-    addRevielMessage(
-      `Nice to meet you, ${trimmed}. How are you feeling right now?`,
-      1000,
-      'state',
-    );
+  const handleBack = () => {
+    if (stepIndex === 0) { navigation.goBack(); return; }
+    setStepIndex(i => Math.max(0, i - 1));
   };
 
-  const handleStateSelect = (option: string) => {
-    answersRef.current.user_current_state = option;
-    addUserMessage(option);
-    addRevielMessage(
-      "Got it. And how full is the tank — energy-wise?",
-      1000,
-      'energy',
-    );
+  const handleProfessionContinue = () => {
+    const trimmed = professionText.trim();
+    if (trimmed && userId) {
+      intelligenceApi.runCadenceAnalysis(userId, trimmed).catch(() => {});
+    }
+    goNext();
   };
 
-  const handleEnergyConfirm = () => {
-    answersRef.current.user_energy_level = energyLevel;
-    addUserMessage(`${energyLevel} / 100`);
-    addRevielMessage(
-      "Last one — how did you sleep?",
-      1000,
-      'sleep',
-    );
-  };
-
-  const handleSleepSelect = (option: string) => {
-    answersRef.current.user_sleep_state = option.toLowerCase();
-    addUserMessage(option);
-    addRevielMessage(
-      "That's everything I need. Let's begin.",
-      1000,
-      'done',
-    );
+  const handleSkip = () => {
+    goNext();
   };
 
   const handleBegin = () => {
     setIsSubmitting(true);
-    // Fire setup in background — don't block navigation
+    const finalState = stateText.trim() || selectedMood || '';
+    const heaviestOn = heaviestSelected.map(key => HEAVIEST_OPTIONS.find(o => o.key === key)?.label ?? key);
+    const hardestHoursLabel = HARDEST_HOURS_OPTIONS.find(o => o.key === selectedHours)?.title ?? '';
+    const supportCircle = supportSelected.map(key => SUPPORT_OPTIONS.find(o => o.key === key)?.label ?? key);
+
     accountApi.setup({
       meta_data: {
         user_registration_stat: {
-          user_preferred_name: answersRef.current.user_preferred_name,
-          user_current_state:  answersRef.current.user_current_state,
-          user_energy_level:   answersRef.current.user_energy_level,
-          user_sleep_state:    answersRef.current.user_sleep_state,
+          user_preferred_name: name.trim(),
+          user_profession:     professionText.trim(),
+          user_current_state:  finalState,
+          user_energy_level:   energyLevel,
+          user_sleep_state:    selectedSleep ?? '',
+          user_heaviest_on:    heaviestOn,
+          user_heaviest_note:  heaviestNote.trim(),
+          user_hardest_hours:  hardestHoursLabel,
+          user_support_circle: supportCircle,
         },
       },
-    }).catch(() => {});
+    })
+      .then(() => notificationsApi.trigger('onboarding_complete').catch(() => {}))
+      .catch(() => {});
+
     navigation.navigate('OnboardingLoading', {
-      preferredName: answersRef.current.user_preferred_name,
-      currentState:  answersRef.current.user_current_state,
-      energyLevel:   answersRef.current.user_energy_level,
-      sleepState:    answersRef.current.user_sleep_state,
+      preferredName: name.trim(),
+      profession:    professionText.trim(),
+      currentState:  finalState,
+      energyLevel,
+      sleepState:    selectedSleep ?? '',
+      heaviestOn,
+      hardestHours:  hardestHoursLabel,
+      supportCircle,
     });
   };
 
-  // ── Input area ───────────────────────────────────────────────────────────────
+  // ── Step bodies ──────────────────────────────────────────────────────────────
 
-  const renderInput = () => {
-    if (isWaiting) {
+  const renderBody = () => {
+    if (step === 'name') {
       return (
-        <View style={styles.waitingRow}>
-          <LoadingDots />
+        <View style={styles.fieldBlock}>
+          <TextInput
+            style={styles.underlineInput}
+            placeholder="Your name"
+            placeholderTextColor="rgba(255,255,255,0.4)"
+            value={name}
+            onChangeText={setName}
+            returnKeyType="done"
+            onSubmitEditing={() => canContinue && goNext()}
+          />
+          <View style={styles.underline} />
+          <Text style={styles.helperText}>This is the name I'll use when it's just us.</Text>
         </View>
       );
     }
 
-    if (step === 'name') {
+    if (step === 'profession') {
       return (
-        <View style={styles.inputBar}>
+        <View style={styles.fieldBlock}>
           <TextInput
-            style={styles.textInput}
-            placeholder="Your name..."
-            placeholderTextColor="rgba(255,255,255,0.35)"
-            value={inputText}
-            onChangeText={setInputText}
-            onSubmitEditing={handleNameSubmit}
+            ref={professionInputRef}
+            style={styles.underlineInput}
+            placeholder="In your own words"
+            placeholderTextColor="rgba(255,255,255,0.4)"
+            value={professionText}
+            onChangeText={setProfessionText}
             returnKeyType="done"
           />
-          <TouchableOpacity
-            style={[styles.sendBtn, inputText.trim().length > 0 && styles.sendBtnActive]}
-            onPress={handleNameSubmit}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.sendBtnIcon}>↑</Text>
-          </TouchableOpacity>
+          <View style={styles.underline} />
+          <Text style={styles.helperText}>This shapes how often I check in and when — nothing else.</Text>
+
+          <Text style={styles.exampleLabel}>For example</Text>
+          <View style={styles.chipGrid}>
+            {PROFESSION_EXAMPLES.map(opt => (
+              <TouchableOpacity
+                key={opt}
+                style={styles.chip}
+                activeOpacity={0.7}
+                onPress={() => {
+                  if (opt === 'Something else') { setProfessionText(''); professionInputRef.current?.focus(); return; }
+                  setProfessionText(opt);
+                }}
+              >
+                <Text style={styles.chipText}>{opt}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
         </View>
       );
     }
 
     if (step === 'state') {
       return (
-        <View style={styles.stateContainer}>
-          <View style={styles.chipGrid}>
-            {STATE_OPTIONS.map(opt => (
-              <TouchableOpacity key={opt} style={styles.chip} onPress={() => handleStateSelect(opt)} activeOpacity={0.7}>
-                <Text style={styles.chipText}>{opt}</Text>
-              </TouchableOpacity>
-            ))}
+        <View style={styles.fieldBlock}>
+          <Text style={styles.sectionLabel}>Choose how you are feeling</Text>
+          <View style={styles.moodGrid}>
+            {MOOD_OPTIONS.map(opt => {
+              const active = selectedMood === opt;
+              return (
+                <TouchableOpacity
+                  key={opt}
+                  style={[styles.moodCard, active && styles.optionCardActive]}
+                  activeOpacity={0.75}
+                  onPress={() => { setSelectedMood(opt); setStateText(''); }}
+                >
+                  <Text style={[styles.moodCardText, active && styles.optionTextActive]}>{opt}</Text>
+                </TouchableOpacity>
+              );
+            })}
           </View>
-          <View style={styles.inputBar}>
-            <TextInput
-              style={styles.textInput}
-              placeholder="Or describe it yourself..."
-              placeholderTextColor="rgba(255,255,255,0.35)"
-              value={inputText}
-              onChangeText={setInputText}
-              onSubmitEditing={() => { if (inputText.trim()) { handleStateSelect(inputText.trim()); setInputText(''); } }}
-              returnKeyType="done"
-            />
-            <TouchableOpacity
-              style={[styles.sendBtn, inputText.trim().length > 0 && styles.sendBtnActive]}
-              onPress={() => { if (inputText.trim()) { handleStateSelect(inputText.trim()); setInputText(''); } }}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.sendBtnIcon}>↑</Text>
-            </TouchableOpacity>
-          </View>
+
+          <Text style={[styles.sectionLabel, { marginTop: 22 }]}>Or tell me in your own words</Text>
+          <TextInput
+            style={styles.underlineInput}
+            placeholder="There's no wrong answer here."
+            placeholderTextColor="rgba(255,255,255,0.4)"
+            value={stateText}
+            onChangeText={(t) => { setStateText(t); if (t) setSelectedMood(null); }}
+            returnKeyType="done"
+          />
+          <View style={styles.underline} />
         </View>
       );
     }
 
     if (step === 'energy') {
       return (
-        <View style={styles.energyContainer}>
+        <View style={styles.fieldBlock}>
           <EnergyMeter value={energyLevel} onChange={setEnergyLevel} />
-          <TouchableOpacity style={styles.confirmBtn} onPress={handleEnergyConfirm} activeOpacity={0.85}>
-            <Text style={styles.confirmBtnText}>Confirm</Text>
-          </TouchableOpacity>
         </View>
       );
     }
 
     if (step === 'sleep') {
       return (
-        <View style={styles.stateContainer}>
-          <View style={styles.chipGrid}>
-            {SLEEP_OPTIONS.map(opt => (
-              <TouchableOpacity key={opt} style={styles.chip} onPress={() => handleSleepSelect(opt)} activeOpacity={0.7}>
-                <Text style={styles.chipText}>{opt}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-          <View style={styles.inputBar}>
-            <TextInput
-              style={styles.textInput}
-              placeholder="Or describe it yourself..."
-              placeholderTextColor="rgba(255,255,255,0.35)"
-              value={inputText}
-              onChangeText={setInputText}
-              onSubmitEditing={() => { if (inputText.trim()) { handleSleepSelect(inputText.trim()); setInputText(''); } }}
-              returnKeyType="done"
-            />
-            <TouchableOpacity
-              style={[styles.sendBtn, inputText.trim().length > 0 && styles.sendBtnActive]}
-              onPress={() => { if (inputText.trim()) { handleSleepSelect(inputText.trim()); setInputText(''); } }}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.sendBtnIcon}>↑</Text>
-            </TouchableOpacity>
+        <View style={styles.fieldBlock}>
+          <View style={styles.cardGrid}>
+            {SLEEP_OPTIONS.map(opt => {
+              const active = selectedSleep === opt.key;
+              return (
+                <TouchableOpacity
+                  key={opt.key}
+                  style={[styles.sleepCard, active && styles.optionCardActive]}
+                  activeOpacity={0.8}
+                  onPress={() => setSelectedSleep(opt.key)}
+                >
+                  <Ionicons name={opt.icon as any} size={22} color={active ? '#ffffff' : 'rgba(255,255,255,0.75)'} />
+                  <Text style={[styles.cardTitle, active && styles.optionTextActive]}>{opt.title}</Text>
+                  <Text style={styles.cardSubtitle}>{opt.subtitle}</Text>
+                </TouchableOpacity>
+              );
+            })}
           </View>
         </View>
       );
     }
 
-    if (step === 'done') {
+    if (step === 'heaviest') {
       return (
-        <TouchableOpacity
-          style={[styles.beginBtn, isSubmitting && { opacity: 0.6 }]}
-          onPress={handleBegin}
-          disabled={isSubmitting}
-          activeOpacity={0.85}
-        >
-          {isSubmitting
-            ? <ActivityIndicator color="#1b3f6a" />
-            : <Text style={styles.beginBtnText}>Let's Begin</Text>}
-        </TouchableOpacity>
+        <View style={styles.fieldBlock}>
+          <View style={styles.listGroup}>
+            {HEAVIEST_OPTIONS.map(opt => {
+              const active = heaviestSelected.includes(opt.key);
+              return (
+                <TouchableOpacity
+                  key={opt.key}
+                  style={[styles.listRow, active && styles.optionCardActive]}
+                  activeOpacity={0.75}
+                  onPress={() => setHeaviestSelected(prev => toggleInSet(prev, opt.key))}
+                >
+                  <Ionicons name={opt.icon as any} size={19} color="rgba(255,255,255,0.8)" style={styles.listRowIcon} />
+                  <Text style={styles.listRowLabel}>{opt.label}</Text>
+                  <View style={[styles.checkbox, active && styles.checkboxActive]}>
+                    {active && <Ionicons name="checkmark" size={14} color="#1b3f6a" />}
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <Text style={[styles.sectionLabel, { marginTop: 22 }]}>Say more, if you want to</Text>
+          <TextInput
+            style={styles.underlineInput}
+            placeholder="Whatever comes to mind is enough."
+            placeholderTextColor="rgba(255,255,255,0.4)"
+            value={heaviestNote}
+            onChangeText={setHeaviestNote}
+            multiline
+            returnKeyType="done"
+          />
+          <View style={styles.underline} />
+          <Text style={styles.helperText}>You don't have to have the words for it.</Text>
+        </View>
+      );
+    }
+
+    if (step === 'hardestHours') {
+      return (
+        <View style={styles.fieldBlock}>
+          <View style={styles.cardGrid}>
+            {HARDEST_HOURS_OPTIONS.map(opt => {
+              const active = selectedHours === opt.key;
+              return (
+                <TouchableOpacity
+                  key={opt.key}
+                  style={[styles.hourCard, opt.full && styles.hourCardFull, active && styles.optionCardActive]}
+                  activeOpacity={0.8}
+                  onPress={() => setSelectedHours(opt.key)}
+                >
+                  <Ionicons name={opt.icon as any} size={22} color={active ? '#ffffff' : 'rgba(255,255,255,0.75)'} />
+                  <Text style={[styles.cardTitle, active && styles.optionTextActive]}>{opt.title}</Text>
+                  <Text style={styles.cardSubtitle}>{opt.subtitle}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
+      );
+    }
+
+    if (step === 'supportCircle') {
+      return (
+        <View style={styles.fieldBlock}>
+          <View style={styles.listGroup}>
+            {SUPPORT_OPTIONS.map(opt => {
+              const active = supportSelected.includes(opt.key);
+              return (
+                <TouchableOpacity
+                  key={opt.key}
+                  style={[styles.listRow, active && styles.optionCardActive]}
+                  activeOpacity={0.75}
+                  onPress={() => setSupportSelected(prev => toggleInSet(prev, opt.key))}
+                >
+                  <OptionIcon family={opt.family} name={opt.icon} color="rgba(255,255,255,0.8)" />
+                  <Text style={[styles.listRowLabel, { marginLeft: 12 }]}>{opt.label}</Text>
+                  <View style={[styles.radio, active && styles.radioActive]}>
+                    {active && <View style={styles.radioDot} />}
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
       );
     }
 
     return null;
   };
 
+  const isLastStep = step === 'supportCircle';
+
   // ── Render ───────────────────────────────────────────────────────────────────
 
   return (
     <View style={styles.container}>
-      {/* Dark overlay — sits behind everything, covers full screen */}
       <View style={styles.overlay} pointerEvents="none" />
 
-      <KeyboardAvoidingView
-        style={styles.kav}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      >
-        <FlatList
-          ref={listRef}
-          data={items}
-          keyExtractor={item => item.id}
-          style={styles.list}
-          contentContainerStyle={[styles.listContent, { paddingTop: insets.top + 32 }]}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          onContentSizeChange={handleContentSizeChange}
-          renderItem={({ item }) => <MessageBubble item={item} />}
-        />
+      <KeyboardAvoidingView style={styles.kav} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+        <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
+          <TouchableOpacity onPress={handleBack} hitSlop={12} style={styles.backBtn}>
+            <Ionicons name="chevron-back" size={24} color="#ffffff" />
+          </TouchableOpacity>
+          <Text style={styles.logo}>Reviel</Text>
+          <View style={styles.stepPill}>
+            <Text style={styles.stepPillText}>{stepIndex + 1} of {TOTAL_STEPS}</Text>
+          </View>
+        </View>
 
-        <View style={[styles.inputArea, { paddingBottom: insets.bottom + 20 }]}>
-          {renderInput()}
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <QuoteBubble text={QUOTES[step]} />
+          <Text style={styles.headline}>{HEADLINES[step]}</Text>
+          {renderBody()}
+        </ScrollView>
+
+        <View style={[styles.footer, { paddingBottom: insets.bottom + 20 }]}>
+          {isLastStep ? (
+            <TouchableOpacity
+              style={[styles.primaryBtn, isSubmitting && { opacity: 0.6 }]}
+              onPress={handleBegin}
+              disabled={isSubmitting}
+              activeOpacity={0.85}
+            >
+              {isSubmitting
+                ? <ActivityIndicator color="#1b3f6a" />
+                : <Text style={styles.primaryBtnText}>Continue</Text>}
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity
+              style={[styles.primaryBtn, !canContinue && styles.primaryBtnDisabled]}
+              onPress={step === 'profession' ? handleProfessionContinue : goNext}
+              disabled={!canContinue}
+              activeOpacity={0.85}
+            >
+              <Text style={styles.primaryBtnText}>Continue</Text>
+            </TouchableOpacity>
+          )}
+          {SKIPPABLE.has(step) && (
+            <TouchableOpacity onPress={isLastStep ? handleBegin : handleSkip} activeOpacity={0.7} style={styles.skipBtn}>
+              <Text style={styles.skipText}>Skip</Text>
+            </TouchableOpacity>
+          )}
         </View>
       </KeyboardAvoidingView>
     </View>
@@ -420,126 +552,91 @@ export default function OnboardingChatScreen({ navigation }: OnboardingChatScree
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  overlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(6, 14, 28, 0.62)',
-  },
-  kav: {
-    flex: 1,
-  },
+  container: { flex: 1 },
+  overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(6, 14, 28, 0.62)' },
+  kav: { flex: 1 },
 
-  // ── Chat list ────────────────────────────────────────────────────────────────
-  list: {
-    flex: 1,
+  // Header
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingBottom: 12,
   },
-  listContent: {
-    paddingHorizontal: 22,
-    paddingBottom: 16,
-  },
-
-  // ── Reviel message ───────────────────────────────────────────────────────────
-  revielRow: {
-    alignItems: 'flex-start',
-    marginBottom: 20,
-  },
-  revielText: {
-    fontFamily: 'Canela-Light',
+  backBtn: { width: 30 },
+  logo: {
+    fontFamily: 'Canela-BoldItalic',
     fontSize: 22,
     color: '#ffffff',
+  },
+  stepPill: {
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderRadius: 100,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+  },
+  stepPillText: { color: '#ffffff', fontSize: 12, fontWeight: '600' },
+
+  // Scroll body
+  scroll: { flex: 1 },
+  scrollContent: { paddingHorizontal: 22, paddingTop: 12, paddingBottom: 24 },
+
+  quoteBubble: {
+    backgroundColor: 'rgba(10,20,35,0.45)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.15)',
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 22,
+  },
+  quoteText: {
+    fontFamily: 'CanelaText-RegularItalic',
+    fontSize: 14,
+    lineHeight: 21,
+    color: 'rgba(255,255,255,0.85)',
+  },
+
+  headline: {
+    fontSize: 25,
+    fontWeight: '700',
+    color: '#ffffff',
     lineHeight: 32,
-    maxWidth: '88%',
+    letterSpacing: -0.3,
+    marginBottom: 22,
   },
 
-  // ── User bubble ──────────────────────────────────────────────────────────────
-  userBubbleRow: {
-    alignItems: 'flex-end',
-    marginBottom: 20,
-  },
-  userBubble: {
-    backgroundColor: 'rgba(255,255,255,0.14)',
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.22)',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    maxWidth: '70%',
-  },
-  userBubbleText: {
+  fieldBlock: { gap: 4 },
+
+  // Underline input
+  underlineInput: {
+    fontSize: 18,
     color: '#ffffff',
-    fontSize: 15,
-    lineHeight: 22,
+    paddingVertical: 8,
+  },
+  underline: {
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.3)',
+    marginBottom: 10,
+  },
+  helperText: {
+    fontSize: 13,
+    color: 'rgba(255,255,255,0.5)',
   },
 
-  // ── Loading dots ─────────────────────────────────────────────────────────────
-  waitingRow: {
-    paddingVertical: 12,
-    paddingHorizontal: 4,
+  exampleLabel: {
+    fontSize: 13,
+    color: 'rgba(255,255,255,0.55)',
+    marginTop: 24,
+    marginBottom: 12,
   },
-  loadingDots: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  dot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: 'rgba(255,255,255,0.6)',
+  sectionLabel: {
+    fontSize: 14,
+    color: 'rgba(255,255,255,0.7)',
+    marginBottom: 12,
   },
 
-  // ── Input area ───────────────────────────────────────────────────────────────
-  inputArea: {
-    paddingHorizontal: 20,
-    paddingTop: 12,
-  },
-
-  // Name input bar
-  inputBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(18,18,28,0.85)',
-    borderRadius: 50,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
-    paddingHorizontal: 18,
-    paddingVertical: Platform.OS === 'ios' ? 10 : 4,
-    gap: 8,
-  },
-  textInput: {
-    flex: 1,
-    fontSize: 16,
-    color: '#ffffff',
-    maxHeight: 80,
-  },
-  sendBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: 'rgba(255,255,255,0.15)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sendBtnActive: {
-    backgroundColor: 'rgba(255,255,255,0.55)',
-  },
-  sendBtnIcon: {
-    color: '#ffffff',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-
-  // State / sleep chips
-  stateContainer: {
-    gap: 14,
-  },
-  chipGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-  },
+  chipGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   chip: {
     paddingHorizontal: 18,
     paddingVertical: 10,
@@ -548,91 +645,106 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.3)',
     backgroundColor: 'rgba(255,255,255,0.07)',
   },
-  chipText: {
-    color: 'rgba(255,255,255,0.88)',
-    fontSize: 14,
-    fontWeight: '500',
+  chipText: { color: 'rgba(255,255,255,0.88)', fontSize: 14, fontWeight: '500' },
+
+  // Mood grid (2-col)
+  moodGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  moodCard: {
+    width: '47%',
+    paddingVertical: 16,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.2)',
+    backgroundColor: 'rgba(255,255,255,0.07)',
+    alignItems: 'center',
   },
+  moodCardText: { color: 'rgba(255,255,255,0.88)', fontSize: 15, fontWeight: '500' },
+
+  optionCardActive: {
+    backgroundColor: 'rgba(255,255,255,0.22)',
+    borderColor: 'rgba(255,255,255,0.7)',
+  },
+  optionTextActive: { color: '#ffffff' },
 
   // Energy meter
-  energyContainer: {
-    gap: 18,
-  },
-  meterWrap: {
-    gap: 6,
-  },
-  meterValue: {
-    fontSize: 48,
-    fontWeight: '700',
-    color: '#ffffff',
-    lineHeight: 54,
-  },
-  meterValueLabel: {
-    fontSize: 14,
-    color: 'rgba(255,255,255,0.45)',
-    marginBottom: 12,
-  },
-  meterTrackContainer: {
-    height: 44,
-    justifyContent: 'center',
-  },
-  meterTrack: {
-    height: 6,
-    backgroundColor: 'rgba(255,255,255,0.15)',
-    borderRadius: 3,
-  },
-  meterFill: {
-    height: '100%',
-    backgroundColor: 'rgba(255,255,255,0.85)',
-    borderRadius: 3,
-  },
+  meterWrap: { gap: 6, paddingVertical: 8 },
+  meterValue: { fontSize: 52, fontWeight: '700', lineHeight: 58, textAlign: 'center' },
+  meterValueLabel: { fontSize: 14, fontWeight: '500', textAlign: 'center', marginBottom: 20 },
+  meterTrackContainer: { height: 44, justifyContent: 'center' },
+  meterTrack: { height: 6, backgroundColor: 'rgba(255,255,255,0.15)', borderRadius: 3 },
+  meterFill: { height: '100%', borderRadius: 3 },
   meterThumb: {
     position: 'absolute',
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    width: 24, height: 24, borderRadius: 12,
     backgroundColor: '#ffffff',
-    top: '50%',
-    marginTop: -12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
-    elevation: 4,
+    borderWidth: 3,
+    top: '50%', marginTop: -12,
+    shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.3, shadowRadius: 4, elevation: 4,
   },
-  meterEndLabels: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 6,
-  },
-  meterEndLabel: {
-    fontSize: 12,
-    color: 'rgba(255,255,255,0.35)',
-  },
-  confirmBtn: {
-    backgroundColor: 'rgba(255,255,255,0.14)',
-    borderRadius: 100,
-    paddingVertical: 15,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.22)',
-  },
-  confirmBtnText: {
-    color: '#ffffff',
-    fontSize: 16,
-    fontWeight: '500',
-  },
+  meterEndLabels: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 6 },
+  meterEndLabel: { fontSize: 12, color: 'rgba(255,255,255,0.35)' },
 
-  // Begin button
-  beginBtn: {
+  // Card grid (sleep / hardest hours)
+  cardGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  sleepCard: {
+    width: '47%',
+    padding: 18,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.18)',
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    gap: 10,
+  },
+  hourCard: {
+    width: '47%',
+    padding: 18,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.18)',
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    gap: 10,
+  },
+  hourCardFull: { width: '100%' },
+  cardTitle: { fontSize: 16, fontWeight: '600', color: '#ffffff' },
+  cardSubtitle: { fontSize: 13, color: 'rgba(255,255,255,0.55)' },
+
+  // Checkbox / radio list rows
+  listGroup: { gap: 10 },
+  listRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 16,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.18)',
+    backgroundColor: 'rgba(255,255,255,0.06)',
+  },
+  listRowIcon: { marginRight: 12 },
+  listRowLabel: { flex: 1, color: 'rgba(255,255,255,0.9)', fontSize: 15, fontWeight: '500' },
+  checkbox: {
+    width: 22, height: 22, borderRadius: 5,
+    borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.5)',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  checkboxActive: { backgroundColor: '#ffffff', borderColor: '#ffffff' },
+  radio: {
+    width: 22, height: 22, borderRadius: 11,
+    borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.5)',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  radioActive: { borderColor: '#ffffff' },
+  radioDot: { width: 11, height: 11, borderRadius: 6, backgroundColor: '#ffffff' },
+
+  // Footer
+  footer: { paddingHorizontal: 22, paddingTop: 14, gap: 14 },
+  primaryBtn: {
     backgroundColor: '#ffffff',
     borderRadius: 100,
     paddingVertical: 18,
     alignItems: 'center',
   },
-  beginBtnText: {
-    fontSize: 17,
-    fontWeight: '600',
-    color: '#1b3f6a',
-  },
+  primaryBtnDisabled: { opacity: 0.5 },
+  primaryBtnText: { fontSize: 17, fontWeight: '600', color: '#1b3f6a' },
+  skipBtn: { alignItems: 'center' },
+  skipText: { color: 'rgba(255,255,255,0.6)', fontSize: 14, fontWeight: '500' },
 });

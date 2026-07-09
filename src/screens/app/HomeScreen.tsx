@@ -5,6 +5,8 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
 import PresenceTab  from './tabs/PresenceTab';
 import PatternsTab  from './tabs/PatternsTab';
@@ -15,9 +17,11 @@ import SettingsNavigator from './settings/SettingsNavigator';
 import { useAppSelector } from '../../hooks/useAppSelector';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { sendMessage } from '../../store/slices/intelligenceSlice';
+import { clearPendingDeepLink } from '../../store/slices/notificationsSlice';
 import BroadcastingOrb from '../../components/BroadcastingOrb';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import TourGuide from '../../../components/TourGuide';
+import type { AppStackParamList } from '../../types/navigation';
 
 type Tab = 'Presence' | 'Patterns' | 'History' | 'Resources';
 
@@ -45,10 +49,12 @@ const RESOURCE_FOLLOWUP: Record<string, string> = {
 export default function HomeScreen() {
   const insets      = useSafeAreaInsets();
   const dispatch    = useAppDispatch();
+  const navigation  = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
   const messages    = useAppSelector((s) => s.intelligence.messages);
   const isLoading   = useAppSelector((s) => s.intelligence.isLoading);
   const chatError   = useAppSelector((s) => s.intelligence.error);
   const user        = useAppSelector((s) => s.auth.user);
+  const pendingDeepLink = useAppSelector((s) => s.notifications.pendingDeepLink);
   const hasMessages = messages.length > 0;
   const [activeTab, setActiveTab] = useState<Tab>('Presence');
   const [themeDrawerOpen,    setThemeDrawerOpen]    = useState(false);
@@ -104,6 +110,18 @@ export default function HomeScreen() {
     setResourceDeepLink({ resource: 'coping', source: 'Presence' });
     setActiveTab('Resources');
   }, []);
+
+  // Consume a notification tap (or cold-start launch) routed here via redux by RootNavigator.
+  // Crisis bypasses the reveal screen entirely and goes straight to the Connect/reach-out UI.
+  useEffect(() => {
+    if (!pendingDeepLink) return;
+    if (pendingDeepLink.type === 'crisis') {
+      goToReachOut();
+    } else {
+      navigation.navigate('NotificationReveal', { ref_id: pendingDeepLink.ref_id, category: pendingDeepLink.type });
+    }
+    dispatch(clearPendingDeepLink());
+  }, [pendingDeepLink, goToReachOut, navigation, dispatch]);
 
   const handleResourceReturn = useCallback((resource: string) => {
     setActiveTab('Presence');
@@ -163,7 +181,7 @@ export default function HomeScreen() {
 
   const HEADER_ACTIONS = [
     { icon: 'sunny-outline'         as keyof typeof Ionicons.glyphMap, label: 'Theme',         onPress: () => setThemeDrawerOpen(true) },
-    { icon: 'notifications-outline' as keyof typeof Ionicons.glyphMap, label: 'Notification',  onPress: undefined },
+    { icon: 'notifications-outline' as keyof typeof Ionicons.glyphMap, label: 'Notification',  onPress: () => navigation.navigate('NotificationHistory') },
     { icon: 'settings-outline'      as keyof typeof Ionicons.glyphMap, label: 'Settings',      onPress: () => setSettingsOpen(true) },
   ];
 

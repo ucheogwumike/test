@@ -201,7 +201,7 @@ export interface CompletionStatus {
 
 // ─── Notifications ────────────────────────────────────────────────────────────
 
-export type NotificationCategory = 'behavioral' | 'calendar' | 'signal' | 'pattern' | 'inapp';
+export type NotificationCategory = 'behavioral' | 'calendar' | 'signal' | 'pattern' | 'inapp' | 'crisis';
 
 export interface NotificationReveal {
   ref_id: string;
@@ -215,7 +215,7 @@ export interface NotificationReveal {
 export interface NotificationHistoryItem {
   ref_id: string;
   category: NotificationCategory;
-  lock_screen_body: string;
+  lock_screen_line: string;
   is_read: boolean;
   is_crisis: boolean;
   fired_at: string | null;

@@ -1,4 +1,5 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { NotificationCategory } from './api';
 
 export type AuthStackParamList = {
   Welcome: undefined;
@@ -9,15 +10,21 @@ export type AuthStackParamList = {
   OnboardingChat: undefined;
   OnboardingLoading: {
     preferredName: string;
+    profession: string;
     currentState: string;
     energyLevel: number;
     sleepState: string;
+    heaviestOn: string[];
+    hardestHours: string;
+    supportCircle: string[];
   };
   ForgotPassword: undefined;
 };
 
 export type AppStackParamList = {
   Home: undefined;
+  NotificationReveal: { ref_id: string; category: NotificationCategory };
+  NotificationHistory: undefined;
 };
 
 export type WelcomeScreenProps    = NativeStackScreenProps<AuthStackParamList, 'Welcome'>;
@@ -29,3 +36,5 @@ export type OnboardingChatScreenProps    = NativeStackScreenProps<AuthStackParam
 export type OnboardingLoadingScreenProps = NativeStackScreenProps<AuthStackParamList, 'OnboardingLoading'>;
 export type ForgotPasswordScreenProps    = NativeStackScreenProps<AuthStackParamList, 'ForgotPassword'>;
 export type HomeScreenProps       = NativeStackScreenProps<AppStackParamList, 'Home'>;
+export type NotificationRevealScreenProps  = NativeStackScreenProps<AppStackParamList, 'NotificationReveal'>;
+export type NotificationHistoryScreenProps = NativeStackScreenProps<AppStackParamList, 'NotificationHistory'>;

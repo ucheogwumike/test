@@ -35,3 +35,22 @@ export async function registerForPushNotifications(): Promise<string | null> {
   const token = await Notifications.getDevicePushTokenAsync();
   return token.data;
 }
+
+// Backend only ever sends `type` (category enum) + `ref_id` (opaque token) — see firebase.py payload discipline.
+export interface NotificationTapData {
+  type?: string;
+  ref_id?: string;
+}
+
+// Fires when the user taps a notification while the app is running (foreground or backgrounded).
+export function addNotificationResponseListener(callback: (data: NotificationTapData) => void) {
+  return Notifications.addNotificationResponseReceivedListener((response) => {
+    callback(response.notification.request.content.data as NotificationTapData);
+  });
+}
+
+// Cold start: the tap that launched the app is not delivered to the listener above, so it must be polled once on mount.
+export async function getLastNotificationResponse(): Promise<NotificationTapData | null> {
+  const response = await Notifications.getLastNotificationResponseAsync();
+  return response ? (response.notification.request.content.data as NotificationTapData) : null;
+}

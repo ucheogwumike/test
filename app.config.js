@@ -12,12 +12,12 @@ const BLOCKED_PERMISSIONS = new Set([
   'android.permission.WRITE_EXTERNAL_STORAGE',
 ]);
 
-const HEALTH_CONNECT_PERMISSIONS = [
-  'android.permission.health.READ_HEART_RATE_VARIABILITY',
-  'android.permission.health.READ_STEPS',
-  'android.permission.health.READ_SLEEP',
-  'android.permission.health.READ_HEART_RATE',
-];
+// const HEALTH_CONNECT_PERMISSIONS = [
+//   'android.permission.health.READ_HEART_RATE_VARIABILITY',
+//   'android.permission.health.READ_STEPS',
+//   'android.permission.health.READ_SLEEP',
+//   'android.permission.health.READ_HEART_RATE',
+// ];
 
 const withOnNewIntent = (config) => {
   return withMainActivity(config, (mod) => {
@@ -42,26 +42,106 @@ const withOnNewIntent = (config) => {
   });
 };
 
+// const withSingleTaskLaunchMode = (config) => {
+//   return withAndroidManifest(config, (mod) => {
+//     const activities = mod.modResults.manifest.application?.[0]?.activity ?? [];
+//     const main = activities.find((a) => a.$?.['android:name'] === '.MainActivity');
+//     if (main) {
+//       main.$['android:launchMode'] = 'singleTask';
+
+//       if (!main['intent-filter']) main['intent-filter'] = [];
+//       const alreadyHasHC = main['intent-filter'].some((f) => {
+//         const actions = f.action ?? [];
+//         return actions.some(
+//           (a) => (a?.$ ?? a)?.['android:name'] === 'androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE'
+//         );
+//       });
+//       if (!alreadyHasHC) {
+//         main['intent-filter'].push({
+//           action: [{ $: { 'android:name': 'androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE' } }],
+//         });
+//       }
+//     }
+//     return mod;
+//   });
+// };
+
 const withSingleTaskLaunchMode = (config) => {
   return withAndroidManifest(config, (mod) => {
-    const activities = mod.modResults.manifest.application?.[0]?.activity ?? [];
+    const manifest = mod.modResults.manifest;
+    const application = manifest.application?.[0];
+    if (!application) return mod;
+
+    const activities = application.activity ?? [];
     const main = activities.find((a) => a.$?.['android:name'] === '.MainActivity');
+
     if (main) {
       main.$['android:launchMode'] = 'singleTask';
-
       if (!main['intent-filter']) main['intent-filter'] = [];
-      const alreadyHasHC = main['intent-filter'].some(
-        (f) => f.action?.[0]?.['$']?.['android:name'] === 'androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE'
-      );
-      if (!alreadyHasHC) {
+
+      // Helper to cleanly check if an intent-filter contains a specific action name
+      const hasAction = (filter, actionName) => {
+        if (!filter.action) return false;
+        const actions = Array.isArray(filter.action) ? filter.action : [filter.action];
+        return actions.some((a) => (a.$?.['android:name'] || a['android:name']) === actionName);
+      };
+
+      // 1. Deduplicate and check for Core Android 14+ Rationale Intent
+      const hasHC = main['intent-filter'].some((f) => hasAction(f, 'androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE'));
+      if (!hasHC) {
         main['intent-filter'].push({
           action: [{ $: { 'android:name': 'androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE' } }],
         });
+      } else {
+        // Clean up pre-existing duplicates if they slipped through prior runs
+        let foundFirst = false;
+        main['intent-filter'] = main['intent-filter'].filter((f) => {
+          if (hasAction(f, 'androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE')) {
+            if (foundFirst) return false; // Drops the duplicate
+            foundFirst = true;
+          }
+          return true;
+        });
+      }
+
+      // 2. Check for Android 13 Backward-Compatibility Rationale Intent
+      const hasLegacyHC = main['intent-filter'].some((f) => hasAction(f, 'android.intent.action.VIEW_PERMISSION_USAGE'));
+      if (!hasLegacyHC) {
+        main['intent-filter'].push({
+          action: [{ $: { 'android:name': 'android.intent.action.VIEW_PERMISSION_USAGE' } }],
+          category: [{ $: { 'android:name': 'android.intent.category.HEALTH_PERMISSIONS' } }],
+        });
       }
     }
+
+    // 3. Android 14+ Privacy Policy Activity Alias Setup
+    if (!application['activity-alias']) application['activity-alias'] = [];
+    const hasAlias = application['activity-alias'].some(
+      (a) => a.$?.['android:name'] === 'ViewPermissionUsageActivity'
+    );
+
+    if (!hasAlias) {
+      application['activity-alias'].push({
+        $: {
+          'android:name': 'ViewPermissionUsageActivity',
+          'android:exported': 'true',
+          'android:targetActivity': '.MainActivity',
+          'android:permission': 'android.permission.START_VIEW_PERMISSION_USAGE',
+        },
+        'intent-filter': [
+          {
+            action: [{ $: { 'android:name': 'android.intent.action.VIEW_PERMISSION_USAGE' } }],
+            category: [{ $: { 'android:name': 'android.intent.category.HEALTH_PERMISSIONS' } }],
+          },
+        ],
+      });
+    }
+
     return mod;
   });
 };
+
+
 
 const withAndroidPermissions = (config) => {
   return withAndroidManifest(config, (mod) => {
@@ -92,11 +172,11 @@ const withAndroidPermissions = (config) => {
     }
 
     // Add Health Connect read permissions
-    for (const name of HEALTH_CONNECT_PERMISSIONS) {
-      if (!permissions.some((p) => p.$?.['android:name'] === name)) {
-        permissions.push({ $: { 'android:name': name } });
-      }
-    }
+    // for (const name of HEALTH_CONNECT_PERMISSIONS) {
+    //   if (!permissions.some((p) => p.$?.['android:name'] === name)) {
+    //     permissions.push({ $: { 'android:name': name } });
+    //   }
+    // }
     manifest['uses-permission'] = permissions;
 
     // Add <queries> block so the app can detect Health Connect
@@ -108,6 +188,26 @@ const withAndroidPermissions = (config) => {
       manifest.queries.push({ package: [{ $: { 'android:name': 'com.google.android.apps.healthdata' } }] });
     }
 
+    return mod;
+  });
+};
+
+const withReleaseSigning = (config) => {
+  return withAppBuildGradle(config, (mod) => {
+    let contents = mod.modResults.contents;
+    if (contents.includes('signingConfigs.release')) return mod;
+
+    contents = contents.replace(
+      "storePassword 'android'\n            keyAlias 'androiddebugkey'\n            keyPassword 'android'\n        }\n    }",
+      "storePassword 'android'\n            keyAlias 'androiddebugkey'\n            keyPassword 'android'\n        }\n        release {\n            storeFile file('release.keystore')\n            storePassword System.getenv('KEYSTORE_PASSWORD')\n            keyAlias System.getenv('KEY_ALIAS')\n            keyPassword System.getenv('KEY_PASSWORD')\n        }\n    }"
+    );
+
+    contents = contents.replace(
+      /\/\/ Caution! In production.*\n.*reactnative.*\n\s+signingConfig signingConfigs\.debug/,
+      "signingConfig System.getenv('KEYSTORE_PASSWORD') ? signingConfigs.release : signingConfigs.debug"
+    );
+
+    mod.modResults.contents = contents;
     return mod;
   });
 };
@@ -172,10 +272,22 @@ module.exports = {
     },
     plugins: [
       'expo-notifications',
-      'react-native-health-connect',
+      // 'react-native-health-connect',
       'expo-font',
       'expo-secure-store',
       'expo-web-browser',
+      [
+        'react-native-health-connect',
+        {
+          "readPermissions": [
+            "Steps",
+            "HeartRate",
+            "HeartRateVariability",
+            "Sleep"
+          ],
+          "writePermissions": []
+        }
+      ],
       [
         'expo-contacts',
         {
@@ -186,6 +298,7 @@ module.exports = {
       withSingleTaskLaunchMode,
       withOnNewIntent,
       withMinSdkVersion26,
+      withReleaseSigning,
     ],
     extra: {
       apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://server.reviel.app',
