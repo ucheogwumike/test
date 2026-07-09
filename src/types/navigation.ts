@@ -10,9 +10,13 @@ export type AuthStackParamList = {
   OnboardingChat: undefined;
   OnboardingLoading: {
     preferredName: string;
+    profession: string;
     currentState: string;
     energyLevel: number;
     sleepState: string;
+    heaviestOn: string[];
+    hardestHours: string;
+    supportCircle: string[];
   };
   ForgotPassword: undefined;
 };
