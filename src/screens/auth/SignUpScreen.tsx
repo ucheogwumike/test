@@ -352,7 +352,7 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   overlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: "rgba(4, 12, 28, 0.88)",
+    backgroundColor: "rgba(4, 12, 28, 0.72)",
   },
   inner: { paddingHorizontal: 24 },
 

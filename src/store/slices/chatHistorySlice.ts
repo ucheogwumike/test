@@ -33,6 +33,9 @@ const chatHistorySlice = createSlice({
     removeSession: (state, action) => {
       state.sessions = state.sessions.filter(s => s.chat_id !== action.payload);
     },
+    clearHistory: (state) => {
+      state.sessions = [];
+    },
   },
   extraReducers: (builder) => {
     builder
@@ -42,5 +45,5 @@ const chatHistorySlice = createSlice({
   },
 });
 
-export const { removeSession } = chatHistorySlice.actions;
+export const { removeSession, clearHistory } = chatHistorySlice.actions;
 export default chatHistorySlice.reducer;

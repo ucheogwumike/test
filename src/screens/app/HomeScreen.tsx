@@ -19,6 +19,8 @@ import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { sendMessage } from '../../store/slices/intelligenceSlice';
 import { clearPendingDeepLink } from '../../store/slices/notificationsSlice';
 import BroadcastingOrb from '../../components/BroadcastingOrb';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import TourGuide from '../../../components/TourGuide';
 import type { AppStackParamList } from '../../types/navigation';
 
 type Tab = 'Presence' | 'Patterns' | 'History' | 'Resources';
@@ -58,6 +60,31 @@ export default function HomeScreen() {
   const [themeDrawerOpen,    setThemeDrawerOpen]    = useState(false);
   const [settingsOpen,       setSettingsOpen]       = useState(false);
   const [resourceDeepLink, setResourceDeepLink] = useState<ResourceDeepLink>(null);
+
+  const [showTour, setShowTour] = useState(false);
+
+  useEffect(() => {
+    const checkTourStatus = async () => {
+      try {
+        const completed = await AsyncStorage.getItem('@reviel:presence_tour_completed');
+        if (!completed) {
+          setShowTour(true);
+        }
+      } catch (e) {
+        // Safe fallback
+      }
+    };
+    checkTourStatus();
+  }, []);
+
+  const handleFinishTour = async () => {
+    try {
+      await AsyncStorage.setItem('@reviel:presence_tour_completed', 'true');
+    } catch (e) {
+      // Safe fallback
+    }
+    setShowTour(false);
+  };
 
   // Reset deep link when leaving Resources so normal tab nav shows the list
   useEffect(() => {
@@ -128,7 +155,12 @@ export default function HomeScreen() {
     switch (activeTab) {
       case 'Presence':  return <PresenceTab onGoToBreathing={goToBreathing} onGoToGrounding={goToGrounding} onGoToCoping={goToCoping} />;
       case 'Patterns':  return <PatternsTab onOpenSettings={() => setSettingsOpen(true)} onGoToReachOut={goToReachOut} />;
-      case 'History':   return <HistoryTab />;
+      case 'History':   return (
+        <HistoryTab
+          onOpenTheme={() => setThemeDrawerOpen(true)}
+          onOpenSettings={() => setSettingsOpen(true)}
+        />
+      );
       case 'Resources': return (
         <ResourcesTab
           initialView={resourceDeepLink?.resource}
@@ -154,46 +186,44 @@ export default function HomeScreen() {
   ];
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top }]}>
-
-      {/* ── Presence chat overlay — full-screen, first child so UI renders above ── */}
+    <View style={styles.container}>
+      {/* ── Root-level Overlays (stretches to fill status bar and tab bar) ── */}
       <Animated.View style={[styles.presenceOverlay, { opacity: overlayOpacity }]} pointerEvents="none" />
 
-      {/* ── Header + content wrapped so the Resources overlay covers both ── */}
-      <View style={styles.mainArea}>
-        {activeTab === 'Resources' && (
-          <View style={styles.resourcesOverlay} pointerEvents="none" />
-        )}
-        {activeTab === 'Patterns' && (
-          <View style={styles.patternsOverlay} pointerEvents="none" />
-        )}
-        {activeTab === 'History' && (
-          <View style={styles.patternsOverlay} pointerEvents="none" />
-        )}
+      {activeTab === 'Resources' && (
+        <View style={[styles.resourcesOverlay, StyleSheet.absoluteFillObject]} pointerEvents="none" />
+      )}
+      {(activeTab === 'Patterns' || activeTab === 'History') && (
+        <View style={[styles.patternsOverlay, StyleSheet.absoluteFillObject]} pointerEvents="none" />
+      )}
 
-        {/* ── Header ───────────────────────────────────────────────────── */}
-        <View style={styles.header}>
-          <View style={styles.headerLeft}>
-            <Image
-              source={require('../../../assets/Reviel.png')}
-              style={styles.logo}
-              resizeMode="contain"
-            />
-            <Animated.View style={{ opacity: orbOpacity }} pointerEvents="none">
-              <BroadcastingOrb orbSize={9} maxScale={3.8} duration={2400} />
-            </Animated.View>
+      {/* ── Main Area (Header + content) with status bar padding ── */}
+      <View style={[styles.mainArea, { paddingTop: insets.top }]}>
+        {/* ── Header (hidden when on History tab to let HistoryTab render its custom headers) ── */}
+        {activeTab !== 'History' && (
+          <View style={styles.header}>
+            <View style={styles.headerLeft}>
+              <Image
+                source={require('../../../assets/Reviel.png')}
+                style={styles.logo}
+                resizeMode="contain"
+              />
+              <Animated.View style={{ opacity: orbOpacity }} pointerEvents="none">
+                <BroadcastingOrb orbSize={9} maxScale={3.8} duration={2400} />
+              </Animated.View>
+            </View>
+            <View style={styles.headerActions}>
+              {HEADER_ACTIONS.map(({ icon, label, onPress }) => (
+                <TouchableOpacity key={label} style={styles.headerBtn} activeOpacity={0.7} onPress={onPress}>
+                  <View style={styles.headerIconWrap}>
+                    <Ionicons name={icon} size={20} color="rgba(255,255,255,0.9)" />
+                  </View>
+                  <Text style={styles.headerBtnLabel}>{label}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
           </View>
-          <View style={styles.headerActions}>
-            {HEADER_ACTIONS.map(({ icon, label, onPress }) => (
-              <TouchableOpacity key={label} style={styles.headerBtn} activeOpacity={0.7} onPress={onPress}>
-                <View style={styles.headerIconWrap}>
-                  <Ionicons name={icon} size={20} color="rgba(255,255,255,0.9)" />
-                </View>
-                <Text style={styles.headerBtnLabel}>{label}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </View>
+        )}
 
         {/* ── Tab content ──────────────────────────────────────────────── */}
         <KeyboardAvoidingView
@@ -243,6 +273,8 @@ export default function HomeScreen() {
         visible={settingsOpen}
         onClose={() => setSettingsOpen(false)}
       />
+
+      {showTour && <TourGuide onFinish={handleFinishTour} />}
     </View>
   );
 }
