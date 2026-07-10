@@ -1,9 +1,8 @@
-import React, { useEffect, useRef, useCallback, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Animated, Easing } from 'react-native';
+import React, { useEffect, useRef, useCallback } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, Animated, Easing } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { useAppSelector } from '../../hooks/useAppSelector';
-import { confirmAuth, markSetupComplete } from '../../store/slices/authSlice';
 import { seedWelcomeMessage } from '../../store/slices/intelligenceSlice';
 import { intelligenceApi } from '../../api/intelligence';
 import type { OnboardingLoadingScreenProps } from '../../types/navigation';
@@ -26,7 +25,7 @@ function buildSummary(preferredName: string, energyLevel: number, sleepState: st
   return parts.join(' ');
 }
 
-export default function OnboardingLoadingScreen({ route }: OnboardingLoadingScreenProps) {
+export default function OnboardingLoadingScreen({ navigation, route }: OnboardingLoadingScreenProps) {
   const { preferredName, currentState, energyLevel, sleepState, heaviestOn, hardestHours } = route.params;
   const dispatch = useAppDispatch();
   const insets   = useSafeAreaInsets();
@@ -34,8 +33,6 @@ export default function OnboardingLoadingScreen({ route }: OnboardingLoadingScre
   const authState = useAppSelector(s => s.auth);
   const pendingUser = authState.pendingAuth?.user ?? authState.user;
   const userId = pendingUser?.user_id ?? '';
-
-  const [isFinishing, setIsFinishing] = useState(false);
 
   // ── Entrance fade ──────────────────────────────────────────────────────────
 
@@ -50,10 +47,10 @@ export default function OnboardingLoadingScreen({ route }: OnboardingLoadingScre
   }, []);
 
   // ── Kick off AI priming request as soon as the screen mounts ────────────────
+  // Fire-and-forget: the welcome message just needs to land before the user
+  // reaches the home screen, which is now several screens away (paywall flow).
 
-  const primingPromise = useRef<Promise<void> | null>(null);
-
-  const startPriming = useCallback(() => {
+  useEffect(() => {
     const prompt =
       `The user has just finished setting up their Reviel profile. ` +
       `Their preferred name is "${preferredName}", they are currently feeling "${currentState}", ` +
@@ -62,26 +59,14 @@ export default function OnboardingLoadingScreen({ route }: OnboardingLoadingScre
       `gently acknowledging how they feel right now. Keep it to 2-3 sentences. ` +
       `Be caring and present — no lists, no headers, no sign-off.`;
 
-    return intelligenceApi.sendMessage(prompt, userId)
+    intelligenceApi.sendMessage(prompt, userId)
       .then(({ data }) => { dispatch(seedWelcomeMessage(data)); })
       .catch((err) => { console.warn('[OnboardingLoading] AI priming request failed:', err); });
-  }, [userId, preferredName, currentState, energyLevel, sleepState, dispatch]);
-
-  useEffect(() => {
-    primingPromise.current = startPriming();
   }, []);
 
-  // ── Finish onboarding ────────────────────────────────────────────────────────
-
-  const handleStart = useCallback(async () => {
-    setIsFinishing(true);
-
-    const timeout = new Promise<void>(resolve => setTimeout(resolve, 15000));
-    await Promise.race([primingPromise.current ?? Promise.resolve(), timeout]);
-
-    dispatch(confirmAuth());
-    dispatch(markSetupComplete());
-  }, [dispatch]);
+  const handleStart = useCallback(() => {
+    navigation.navigate('Paywall');
+  }, [navigation]);
 
   // ── Render ─────────────────────────────────────────────────────────────────
 
@@ -118,15 +103,8 @@ export default function OnboardingLoadingScreen({ route }: OnboardingLoadingScre
           </View>
         </View>
 
-        <TouchableOpacity
-          style={[styles.startBtn, isFinishing && { opacity: 0.6 }]}
-          onPress={handleStart}
-          disabled={isFinishing}
-          activeOpacity={0.85}
-        >
-          {isFinishing
-            ? <ActivityIndicator color="#1b3f6a" />
-            : <Text style={styles.startBtnText}>Start with Reviel</Text>}
+        <TouchableOpacity style={styles.startBtn} onPress={handleStart} activeOpacity={0.85}>
+          <Text style={styles.startBtnText}>Start with Reviel</Text>
         </TouchableOpacity>
       </Animated.View>
     </View>

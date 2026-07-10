@@ -1,0 +1,242 @@
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import { useAppDispatch } from '../../hooks/useAppDispatch';
+import { confirmAuth, markSetupComplete } from '../../store/slices/authSlice';
+import type { PremiumPlansScreenProps } from '../../types/navigation';
+
+type Plan = 'yearly' | 'monthly';
+
+const FEATURES = [
+  'See the patterns that shape your days',
+  'Understand what pulls you off center',
+  'Learn what actually brings you back',
+  'Notice what returns you to yourself',
+  'I reach for you before the hard moments arrive',
+  "A bridge to real people, for when I'm not enough",
+  'I learn who you are, and grow with you over time',
+];
+
+const GOLD = '#d9b56a';
+
+export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenProps) {
+  const insets = useSafeAreaInsets();
+  const dispatch = useAppDispatch();
+  const [plan, setPlan] = useState<Plan>('yearly');
+
+  const enterApp = () => {
+    dispatch(confirmAuth());
+    dispatch(markSetupComplete());
+  };
+
+  return (
+    <View style={styles.container}>
+      <View style={styles.overlay} pointerEvents="none" />
+
+      <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
+        <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={12} style={styles.backBtn}>
+          <Ionicons name="chevron-back" size={22} color="#ffffff" />
+        </TouchableOpacity>
+        <Text style={styles.headerTitle}>Continue with Reviel</Text>
+        <View style={styles.backBtn} />
+      </View>
+
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.premiumPill}>
+          <Ionicons name="lock-closed" size={13} color={GOLD} />
+          <Text style={styles.premiumPillText}>Reviel Premium</Text>
+        </View>
+
+        <Text style={styles.heading}>These 14 days were just the beginning.</Text>
+        <Text style={styles.subtitle}>
+          Deeper patterns, clearer sight, and a presence that reaches for you before the next hard moment — so
+          you can keep finding your way back to yourself.
+        </Text>
+
+        <TouchableOpacity
+          style={[styles.planCard, plan === 'yearly' && styles.planCardActive]}
+          activeOpacity={0.85}
+          onPress={() => setPlan('yearly')}
+        >
+          <View style={styles.mostPopular}>
+            <Text style={styles.mostPopularText}>Most Popular</Text>
+          </View>
+          <View style={styles.planTopRow}>
+            <View style={[styles.radio, plan === 'yearly' && styles.radioActive]}>
+              {plan === 'yearly' && <View style={styles.radioDot} />}
+            </View>
+            <Text style={styles.planLabel}>Yearly</Text>
+            <View style={styles.savePill}>
+              <Text style={styles.savePillText}>Save 28%</Text>
+            </View>
+          </View>
+          <View style={styles.planBottomRow}>
+            <View>
+              <Text style={styles.planPrice}>
+                $129<Text style={styles.planPriceUnit}> / year</Text>
+              </Text>
+              <Text style={styles.planSubPrice}>$10.75 / month</Text>
+            </View>
+            <Text style={styles.planBilling}>Billed once a year</Text>
+          </View>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.planCard, plan === 'monthly' && styles.planCardActive]}
+          activeOpacity={0.85}
+          onPress={() => setPlan('monthly')}
+        >
+          <View style={styles.planTopRow}>
+            <View style={[styles.radio, plan === 'monthly' && styles.radioActive]}>
+              {plan === 'monthly' && <View style={styles.radioDot} />}
+            </View>
+            <Text style={styles.planLabel}>Monthly</Text>
+          </View>
+          <View style={styles.planBottomRow}>
+            <Text style={styles.planPrice}>
+              $14.99<Text style={styles.planPriceUnit}> / month</Text>
+            </Text>
+            <Text style={styles.planBilling}>Billed monthly</Text>
+          </View>
+        </TouchableOpacity>
+
+        <View style={styles.featureList}>
+          {FEATURES.map(f => (
+            <View key={f} style={styles.featureRow}>
+              <View style={styles.featureCheck}>
+                <Ionicons name="checkmark" size={13} color="#1b3f6a" />
+              </View>
+              <Text style={styles.featureText}>{f}</Text>
+            </View>
+          ))}
+        </View>
+      </ScrollView>
+
+      <View style={[styles.footer, { paddingBottom: insets.bottom + 16 }]}>
+        <TouchableOpacity style={styles.primaryBtn} onPress={enterApp} activeOpacity={0.85}>
+          <Text style={styles.primaryBtnText}>Continue with Reviel Premium</Text>
+        </TouchableOpacity>
+        <Text style={styles.footerNote}>No pressure, ever. What you've shared stays yours.</Text>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(6, 14, 28, 0.5)' },
+
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingBottom: 14,
+  },
+  backBtn: { width: 30 },
+  headerTitle: { fontSize: 17, fontWeight: '700', color: '#ffffff' },
+
+  scroll: { flex: 1, paddingHorizontal: 22 },
+
+  premiumPill: {
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(217, 181, 106, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(217, 181, 106, 0.4)',
+    borderRadius: 100,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    marginBottom: 20,
+  },
+  premiumPillText: { color: GOLD, fontSize: 13, fontWeight: '700' },
+
+  heading: {
+    fontSize: 28,
+    fontWeight: '800',
+    color: '#ffffff',
+    textAlign: 'center',
+    lineHeight: 34,
+    letterSpacing: -0.5,
+    marginBottom: 14,
+  },
+  subtitle: {
+    fontSize: 14,
+    lineHeight: 21,
+    color: 'rgba(255,255,255,0.7)',
+    textAlign: 'center',
+    marginBottom: 24,
+  },
+
+  planCard: {
+    backgroundColor: 'rgba(10,20,35,0.4)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
+    borderRadius: 18,
+    padding: 18,
+    marginBottom: 14,
+    gap: 14,
+    overflow: 'hidden',
+  },
+  planCardActive: { borderColor: GOLD },
+  mostPopular: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    backgroundColor: GOLD,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderBottomLeftRadius: 12,
+  },
+  mostPopularText: { fontSize: 11, fontWeight: '700', color: '#1b3f6a' },
+
+  planTopRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  radio: {
+    width: 22, height: 22, borderRadius: 11,
+    borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.4)',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  radioActive: { borderColor: GOLD },
+  radioDot: { width: 11, height: 11, borderRadius: 6, backgroundColor: GOLD },
+  planLabel: { flex: 1, fontSize: 17, fontWeight: '700', color: '#ffffff' },
+  savePill: {
+    borderWidth: 1,
+    borderColor: 'rgba(217, 181, 106, 0.5)',
+    borderRadius: 100,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  savePillText: { color: GOLD, fontSize: 12, fontWeight: '700' },
+
+  planBottomRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
+  planPrice: { fontSize: 24, fontWeight: '800', color: '#ffffff' },
+  planPriceUnit: { fontSize: 13, fontWeight: '500', color: 'rgba(255,255,255,0.55)' },
+  planSubPrice: { fontSize: 13, color: 'rgba(255,255,255,0.55)', marginTop: 2 },
+  planBilling: { fontSize: 12, color: 'rgba(255,255,255,0.5)' },
+
+  featureList: { gap: 14, marginTop: 6, marginBottom: 16 },
+  featureRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  featureCheck: {
+    width: 22, height: 22, borderRadius: 11,
+    backgroundColor: GOLD,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  featureText: { flex: 1, fontSize: 15, fontWeight: '600', color: '#ffffff' },
+
+  footer: { paddingHorizontal: 22, paddingTop: 12, gap: 10 },
+  primaryBtn: {
+    backgroundColor: '#ffffff',
+    borderRadius: 100,
+    paddingVertical: 18,
+    alignItems: 'center',
+  },
+  primaryBtnText: { fontSize: 16, fontWeight: '700', color: '#1b3f6a' },
+  footerNote: { fontSize: 12, color: 'rgba(255,255,255,0.5)', textAlign: 'center' },
+});

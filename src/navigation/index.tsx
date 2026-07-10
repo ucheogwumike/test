@@ -24,6 +24,8 @@ import AppNavigator from './AppNavigator';
 import YoureInScreen from '../screens/auth/YoureInScreen';
 import OnboardingChatScreen from '../screens/auth/OnboardingChatScreen';
 import OnboardingLoadingScreen from '../screens/auth/OnboardingLoadingScreen';
+import PaywallScreen from '../screens/auth/PaywallScreen';
+import PremiumPlansScreen from '../screens/auth/PremiumPlansScreen';
 
 // Shown when a logged-in user is missing user_registration_stat
 const SetupStack = createNativeStackNavigator();
@@ -33,6 +35,8 @@ function SetupNavigator() {
       <SetupStack.Screen name="YoureIn"           component={YoureInScreen as any} />
       <SetupStack.Screen name="OnboardingChat"    component={OnboardingChatScreen as any} />
       <SetupStack.Screen name="OnboardingLoading" component={OnboardingLoadingScreen as any} />
+      <SetupStack.Screen name="Paywall"           component={PaywallScreen as any} />
+      <SetupStack.Screen name="PremiumPlans"      component={PremiumPlansScreen as any} />
     </SetupStack.Navigator>
   );
 }

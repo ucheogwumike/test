@@ -18,6 +18,8 @@ export type AuthStackParamList = {
     hardestHours: string;
     supportCircle: string[];
   };
+  Paywall: undefined;
+  PremiumPlans: undefined;
   ForgotPassword: undefined;
 };
 
@@ -34,6 +36,8 @@ export type VerifyEmailScreenProps = NativeStackScreenProps<AuthStackParamList, 
 export type YoureInScreenProps          = NativeStackScreenProps<AuthStackParamList, 'YoureIn'>;
 export type OnboardingChatScreenProps    = NativeStackScreenProps<AuthStackParamList, 'OnboardingChat'>;
 export type OnboardingLoadingScreenProps = NativeStackScreenProps<AuthStackParamList, 'OnboardingLoading'>;
+export type PaywallScreenProps           = NativeStackScreenProps<AuthStackParamList, 'Paywall'>;
+export type PremiumPlansScreenProps      = NativeStackScreenProps<AuthStackParamList, 'PremiumPlans'>;
 export type ForgotPasswordScreenProps    = NativeStackScreenProps<AuthStackParamList, 'ForgotPassword'>;
 export type HomeScreenProps       = NativeStackScreenProps<AppStackParamList, 'Home'>;
 export type NotificationRevealScreenProps  = NativeStackScreenProps<AppStackParamList, 'NotificationReveal'>;
