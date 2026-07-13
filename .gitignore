@@ -39,6 +39,11 @@ yarn-error.*
 # generated native folders
 # /ios
 # /android
-modules/
+
+# local Expo modules: track source, ignore build artifacts
+modules/**/build/
+modules/**/.gradle/
+modules/**/.cxx/
+
 .env
 credentials.json
