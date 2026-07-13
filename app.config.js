@@ -241,9 +241,10 @@ module.exports = {
       minSdkVersion: 26,
       googleServicesFile: './google-services.json',
       adaptiveIcon: {
-        backgroundColor: '#E6F4FE',
-        foregroundImage: './assets/android-icon-foreground.png',
-        backgroundImage: './assets/android-icon-background.png',
+        // Full-bleed R icon; backgroundColor is a fallback that shows only where
+        // the mask extends past the (opaque) foreground.
+        backgroundColor: '#2C6790',
+        foregroundImage: './assets/icon.png',
         monochromeImage: './assets/android-icon-monochrome.png',
       },
       predictiveBackGestureEnabled: false,
