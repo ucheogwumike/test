@@ -1,28 +1,29 @@
 import ExpoModulesCore
 
-// iOS Screen Time API (ScreenTime.framework / DeviceActivity) requires the
-// Family Controls entitlement which Apple only grants on request.
-// Third-party apps cannot read system-wide screen time without it.
-// This stub returns hasPermission: false so the UI can hide these signals on iOS.
+// iOS Screen Time (ScreenTime.framework / DeviceActivity) requires the Family
+// Controls entitlement, which Apple only grants on request. Third-party apps
+// cannot read system-wide usage without it, so every primitive returns empty and
+// hasPermission stays false — the JS analytics layer degrades gracefully.
 public class ScreenTimeModule: Module {
   public func definition() -> ModuleDefinition {
     Name("ExpoScreenTime")
 
-    Function("hasPermission") { () -> Bool in
-      return false
-    }
+    Function("hasPermission") { () -> Bool in false }
 
     Function("requestPermission") {
-      // No-op — cannot open Screen Time settings without Family Controls entitlement
+      // No-op — cannot open Screen Time settings without Family Controls.
     }
 
-    AsyncFunction("getDailyStats") { () -> [String: Any] in
-      return [
-        "hasPermission": false,
-        "totalScreenTimeMs": 0,
-        "lateNightUsageMs": 0,
-        "doomscrollingSessions": 0,
-      ]
+    AsyncFunction("getSessions") { (_: [String: Any]?) -> [[String: Any]] in
+      []
+    }
+
+    AsyncFunction("getScreenSummary") { (_: [String: Any]?) -> [String: Any] in
+      ["screenOnMs": 0, "unlockCount": 0]
+    }
+
+    AsyncFunction("getInstalledApps") { (_: [String: Any]?) -> [[String: Any]] in
+      []
     }
   }
 }

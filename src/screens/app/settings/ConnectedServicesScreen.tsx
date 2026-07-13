@@ -1,7 +1,7 @@
-import React, { useEffect, useCallback } from 'react';
+import React, { useEffect, useCallback, useState } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity,
-  ActivityIndicator, AppState, StyleSheet,
+  ActivityIndicator, AppState, Platform, StyleSheet,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
@@ -12,6 +12,7 @@ import {
   fetchSpotifyStatus,
   fetchItunesStatus,
 } from '../../../store/slices/integrationsSlice';
+import { loadScreenTimePrefs } from '../../../lib/screenTimePrefs';
 import SettingsHeader from './SettingsHeader';
 import type { SettingsNavProps } from './types';
 
@@ -66,12 +67,16 @@ function ServiceRow({ card, onPress }: { card: ServiceCard; onPress: () => void 
 export default function ConnectedServicesScreen({ navigate, goBack }: SettingsNavProps) {
   const dispatch = useAppDispatch();
   const { googleHealth, calendar, spotify, itunes } = useAppSelector(s => s.integrations);
+  const [screenTimeOn, setScreenTimeOn] = useState(false);
+
+  const isAndroid = Platform.OS === 'android';
 
   const refresh = useCallback(() => {
     dispatch(fetchGoogleHealthStatus());
     dispatch(fetchCalendarStatus());
     dispatch(fetchSpotifyStatus());
     dispatch(fetchItunesStatus());
+    loadScreenTimePrefs().then(p => setScreenTimeOn(p.enabled));
   }, [dispatch]);
 
   useEffect(() => { refresh(); }, []);
@@ -121,10 +126,11 @@ export default function ConnectedServicesScreen({ navigate, goBack }: SettingsNa
       icon: 'phone-portrait-outline',
       color: 'rgba(160,100,255,0.4)',
       title: 'Screen Time',
-      subtitle: 'Late-night usage',
-      connected: false,
+      subtitle: 'Late-night usage & doomscrolling',
+      connected: screenTimeOn,
       loading: false,
-      available: false,
+      available: isAndroid,
+      service: 'screentime',
     },
     {
       key: 'music',
@@ -142,6 +148,8 @@ export default function ConnectedServicesScreen({ navigate, goBack }: SettingsNa
   const handlePress = (card: ServiceCard) => {
     if (card.service === 'music') {
       navigate('choose-music');
+    } else if (card.service === 'screentime') {
+      navigate('screen-time');
     } else if (card.service) {
       navigate('integration-detail', { service: card.service });
     }

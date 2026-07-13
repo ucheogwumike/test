@@ -5,4 +5,13 @@
     android:name="android.permission.PACKAGE_USAGE_STATS"
     tools:ignore="ProtectedPermissions" />
 
+  <!-- Android 11+ package visibility: needed to read labels/icons of the
+       launchable apps that appear in the usage timeline. -->
+  <queries>
+    <intent>
+      <action android:name="android.intent.action.MAIN" />
+      <category android:name="android.intent.category.LAUNCHER" />
+    </intent>
+  </queries>
+
 </manifest>

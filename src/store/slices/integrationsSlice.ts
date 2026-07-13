@@ -208,7 +208,7 @@ export const fetchSleep = createAsyncThunk<SleepData, { days?: number }>(
     const source = (getState() as any).integrations.googleHealth.source as HealthSource | null;
     try {
       if (source === 'health_connect') {
-        const result = await healthConnect.readSleep(days ?? 7);
+        const result = await healthConnect.readSleep(days ?? 1);
         if (!result) return rejectWithValue('No sleep data');
         return result;
       }

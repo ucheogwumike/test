@@ -186,6 +186,7 @@ export default function PatternsTab({ onOpenSettings, onGoToReachOut }: Props) {
   const aiCallActive = useRef(false);
 
   const user         = useAppSelector(s => s.auth.user);
+  useEffect(() => { console.log('[user profile]', JSON.stringify(user, null, 2)); }, [user]);
   const health       = useAppSelector(s => s.integrations.googleHealth);
   const calendar     = useAppSelector(s => s.integrations.calendar);
   const spotify      = useAppSelector(s => s.integrations.spotify);
@@ -201,7 +202,11 @@ export default function PatternsTab({ onOpenSettings, onGoToReachOut }: Props) {
   const healthConnected   = health.connected;
   const calendarConnected = calendar.connected;
   const spotifyConnected  = spotify.connected;
-  const anyConnected      = healthConnected || calendarConnected || spotifyConnected;
+  // Screen time counts as a live source once the user has opted in. Permission is
+  // handled separately (a grant prompt shows in-page) and can flake transiently, so
+  // it must not gate the whole page back to the empty state.
+  const screenTimeConnected = screenTime.enabled;
+  const anyConnected      = healthConnected || calendarConnected || spotifyConnected || screenTimeConnected;
 
   const weather = useWeather();
 
@@ -248,7 +253,8 @@ export default function PatternsTab({ onOpenSettings, onGoToReachOut }: Props) {
       if (healthConnected)   fetchHealthData();
       if (calendarConnected) fetchCalendarData();
       if (spotifyConnected)  fetchSpotifyData();
-    }, [healthConnected, calendarConnected, spotifyConnected, fetchHealthData, fetchCalendarData, fetchSpotifyData, dispatch]),
+      screenTime.refresh();
+    }, [healthConnected, calendarConnected, spotifyConnected, fetchHealthData, fetchCalendarData, fetchSpotifyData, screenTime.refresh, dispatch]),
   );
 
   // Initial load: when status flips to connected for the first time, fetch data
@@ -300,7 +306,8 @@ export default function PatternsTab({ onOpenSettings, onGoToReachOut }: Props) {
     { id: 'afterhours', icon: 'time-outline',           label: 'After hours meetings', value: calendarConnected ? `${todayAfterHoursCount}`     : null,  unit: '',    connected: calendarConnected },
     { id: 'screentime', icon: 'phone-portrait-outline', label: 'Screen Time',          value: screenTime.totalMinutes          !== null ? fmtMinutes(screenTime.totalMinutes)          : null, unit: '' },
     { id: 'latenight',  icon: 'eye-outline',            label: 'Late night usage',     value: screenTime.lateNightMinutes      !== null ? fmtMinutes(screenTime.lateNightMinutes)      : null, unit: '' },
-    { id: 'doomscroll', icon: 'infinite-outline',       label: 'Doomscrolling',        value: screenTime.doomscrollingSessions !== null ? `${screenTime.doomscrollingSessions}`        : null, unit: screenTime.doomscrollingSessions === 1 ? 'session' : 'sessions' },
+    { id: 'doomscroll', icon: 'infinite-outline',       label: 'Doomscrolling',        value: screenTime.doomscrollingEpisodes !== null ? `${screenTime.doomscrollingEpisodes}`        : null, unit: screenTime.doomscrollingEpisodes === 1 ? 'session' : 'sessions' },
+    { id: 'doomscrolltime', icon: 'hourglass-outline',  label: 'Doomscroll time',      value: screenTime.doomscrollingMinutes  !== null ? fmtMinutes(screenTime.doomscrollingMinutes)   : null, unit: '' },
     { id: 'weather',    icon: (weather.weatherSignal?.icon ?? 'partly-sunny-outline') as any, label: 'Weather', value: weather.weatherSignal ? `${weather.weatherSignal.temp}  ${weather.weatherSignal.condition}` : null, unit: '' },
     { id: 'spotify',   icon: 'musical-notes-outline',  label: 'Top Artist',   value: spotify.listening?.top_artists?.[0]?.name ?? null,  unit: '', connected: spotifyConnected },
     { id: 'spotify2',  icon: 'headset-outline',         label: 'Recent Track', value: spotify.listening?.recently_played?.[0]?.name ?? null, unit: '', connected: spotifyConnected },
@@ -327,7 +334,7 @@ export default function PatternsTab({ onOpenSettings, onGoToReachOut }: Props) {
   if (screenTime.lateNightMinutes !== null && screenTime.lateNightMinutes > 30) {
     insights.push({ icon: 'phone-portrait-outline', text: "Late-night screen time has been higher than your recent average." });
   }
-  if (screenTime.doomscrollingSessions !== null && screenTime.doomscrollingSessions > 3) {
+  if (screenTime.doomscrollingEpisodes !== null && screenTime.doomscrollingEpisodes > 3) {
     insights.push({ icon: 'infinite-outline', text: "You've had several short app-switching sessions today — a sign of restlessness." });
   }
   if (weather.weatherSignal && weather.weatherSignal.uvIndex >= 6) {
@@ -355,7 +362,8 @@ export default function PatternsTab({ onOpenSettings, onGoToReachOut }: Props) {
   // ── AI-generated observations ─────────────────────────────────────────────
 
   const signalDataReady = anyConnected && (
-    hrv !== null || todaySteps !== null || sleep !== null || todayMeetings !== null
+    hrv !== null || todaySteps !== null || sleep !== null || todayMeetings !== null ||
+    screenTime.totalMinutes !== null
   );
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -373,8 +381,8 @@ export default function PatternsTab({ onOpenSettings, onGoToReachOut }: Props) {
     if (meetings.length > 0)     lines.push(`Total meetings this week: ${meetings.length}`);
     if (screenTime.lateNightMinutes !== null && screenTime.lateNightMinutes > 0)
       lines.push(`Late-night screen time: ${fmtMinutes(screenTime.lateNightMinutes)}`);
-    if (screenTime.doomscrollingSessions !== null && screenTime.doomscrollingSessions > 0)
-      lines.push(`App-switching sessions: ${screenTime.doomscrollingSessions}`);
+    if (screenTime.doomscrollingEpisodes !== null && screenTime.doomscrollingEpisodes > 0)
+      lines.push(`App-switching sessions: ${screenTime.doomscrollingEpisodes}`);
     if (weather.weatherSignal)
       lines.push(`Weather: ${weather.weatherSignal.condition}, UV index ${weather.weatherSignal.uvIndex}`);
     if (spotify.listening?.top_artists?.[0])

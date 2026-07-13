@@ -294,6 +294,12 @@ module.exports = {
           contactsPermission: 'Allow Reviel to access your contacts so you can reach out to someone you trust.',
         },
       ],
+      [
+        'expo-location',
+        {
+          locationWhenInUsePermission: 'Allow Reviel to use your location to show your local weather.',
+        },
+      ],
       withAndroidPermissions,
       withSingleTaskLaunchMode,
       withOnNewIntent,

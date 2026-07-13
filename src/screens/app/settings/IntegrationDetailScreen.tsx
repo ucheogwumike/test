@@ -77,12 +77,12 @@ interface SourceOption {
 }
 
 const SOURCE_OPTIONS: SourceOption[] = [
-  {
-    source: 'api',
-    icon: 'cloud-outline',
-    title: 'Google Health API',
-    desc: 'Connect via your Google account. Reads data synced to Google Fit from wearables and apps.',
-  },
+  // {
+  //   source: 'api',
+  //   icon: 'cloud-outline',
+  //   title: 'Google Health API',
+  //   desc: 'Connect via your Google account. Reads data synced to Google Fit from wearables and apps.',
+  // },
   {
     source: 'health_connect',
     icon: 'phone-portrait-outline',

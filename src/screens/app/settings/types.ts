@@ -2,6 +2,7 @@ export type SettingsScreenName =
   | 'main'
   | 'edit-profile'
   | 'connected-services'
+  | 'screen-time'
   | 'integration-detail'
   | 'integration-success'
   | 'choose-music'

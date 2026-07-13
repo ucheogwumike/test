@@ -15,5 +15,5 @@ export const intelligenceApi = {
     apiClient.post<ApiEnvelope>('/api/companion/v1/reviel/trigger/analysis'),
 
   runCadenceAnalysis: (user_id: string, user_profession: string) =>
-    apiClient.post<ApiEnvelope>('/v1/reviel/cadence/analysis', { user_id, user_profession }),
+    apiClient.post<ApiEnvelope>('/api/companion/v1/reviel/cadence/analysis', { user_id, user_profession }),
 };

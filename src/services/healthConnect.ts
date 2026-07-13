@@ -56,13 +56,20 @@ function getLocalDayBounds(dateString: string) {
   return { startTime: start.toISOString(), endTime: end.toISOString() };
 }
 
-function rangeFor(daysAgo: number): { startTime: string; endTime: string } { 
-  const end = new Date(); 
-  const start = new Date(); 
-  start.setDate(start.getDate() - daysAgo); 
-  start.setHours(0, 0, 0, 0); 
-  return { startTime: start.toISOString(), endTime: end.toISOString() }; 
-} 
+function rangeFor(daysAgo: number): { startTime: string; endTime: string } {
+  const end = new Date();
+  const start = new Date();
+  start.setDate(start.getDate() - daysAgo);
+  start.setHours(0, 0, 0, 0);
+  return { startTime: start.toISOString(), endTime: end.toISOString() };
+}
+
+/** Rolling window of the last `hours` ending now (last night's sleep / today's steps). */
+function rollingRange(hours: number): { startTime: string; endTime: string } {
+  const end = new Date();
+  const start = new Date(end.getTime() - hours * 3_600_000);
+  return { startTime: start.toISOString(), endTime: end.toISOString() };
+}
 
 export async function readHRV(date: string): Promise<HRVData | null> {
   if (!(await ensureInitialized())) return null;
@@ -83,7 +90,8 @@ export async function readHRV(date: string): Promise<HRVData | null> {
 
 export async function readSteps(days: number = 7): Promise<StepsData | null> {
   if (!(await ensureInitialized())) return null;
-  const { startTime, endTime } = rangeFor(days);
+  // "Today" (days <= 1) → rolling last 24h; multi-day history → midnight-anchored.
+  const { startTime, endTime } = days <= 1 ? rollingRange(24) : rangeFor(days);
   console.log(`${TAG} readSteps range=${startTime} -> ${endTime}`);
 
   const { records } = await readRecords('Steps', {
@@ -102,9 +110,10 @@ const STAGE_KEY: Record<number, keyof SleepStageMinutes> = {
   1: 'awake', 2: 'sleep', 3: 'out_of_bed', 4: 'light', 5: 'deep', 6: 'rem', 
 }; 
 
-export async function readSleep(days: number = 7): Promise<SleepData | null> {
+export async function readSleep(days: number = 1): Promise<SleepData | null> {
   if (!(await ensureInitialized())) return null;
-  const { startTime, endTime } = rangeFor(days);
+  // "Last night" (days <= 1) → rolling last 24h; multi-day history → midnight-anchored.
+  const { startTime, endTime } = days <= 1 ? rollingRange(24) : rangeFor(days);
   console.log(`${TAG} readSleep range=${startTime} -> ${endTime}`);
 
   const { records } = await readRecords('SleepSession', {
