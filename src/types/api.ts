@@ -26,6 +26,25 @@ export interface ApiEnvelope<T = undefined> {
   data?: T;
 }
 
+// ─── Billing ──────────────────────────────────────────────────────────────────
+
+export type SubscriptionPlan = 'free' | 'elite' | 'elite_plus';
+
+export interface SubscriptionStatus {
+  plan: SubscriptionPlan;
+  tier: number;                       // 0 free, 1 elite, 2 elite_plus
+  status: string;                     // trialing | active | past_due | canceled | none
+  is_active: boolean;                 // true while the paid plan grants access
+  cancel_at_period_end: boolean;
+  current_period_end: string | null;  // ISO
+  trial_end: string | null;           // ISO
+}
+
+export interface CheckoutSession {
+  checkout_url: string;
+  session_id: string;
+}
+
 // ─── Auth ─────────────────────────────────────────────────────────────────────
 
 export interface LoginData {

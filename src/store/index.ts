@@ -6,6 +6,7 @@ import integrationsReducer from './slices/integrationsSlice';
 import intelligenceReducer from './slices/intelligenceSlice';
 import chatHistoryReducer  from './slices/chatHistorySlice';
 import notificationsReducer from './slices/notificationsSlice';
+import billingReducer      from './slices/billingSlice';
 
 const combinedReducer = combineReducers({
   auth:          authReducer,
@@ -14,6 +15,7 @@ const combinedReducer = combineReducers({
   intelligence:  intelligenceReducer,
   chatHistory:   chatHistoryReducer,
   notifications: notificationsReducer,
+  billing:       billingReducer,
 });
 
 // On logout, pass undefined so every slice resets to its own initialState

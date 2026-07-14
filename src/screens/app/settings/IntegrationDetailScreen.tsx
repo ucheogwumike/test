@@ -125,6 +125,11 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
   useEffect(() => {
     const sub = AppState.addEventListener('change', async (state) => {
       if (state === 'active' && wasConnecting.current) {
+        // Health Connect completes inline in handleHealthConnect (its permission
+        // request may resolve without an app background→foreground round-trip, e.g.
+        // when re-connecting after a revoke). Only OAuth-style flows (calendar, or
+        // Google Health 'api') finish via this AppState return.
+        if (service === 'health' && connectingSourceRef.current === 'health_connect') return;
         wasConnecting.current = false;
         setConnecting(false);
         const result = await fetchStatus();
@@ -150,15 +155,33 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
     if ((result as any).meta?.requestStatus === 'rejected') {
       setConnecting(false);
       wasConnecting.current = false;
+      return;
     }
-    // On success, connectGoogleHealth opens a URL (OAuth browser or Health Connect app).
-    // AppState listener above detects when the user returns and checks status.
+
+    if (source === 'health_connect') {
+      // Health Connect's requestPermission has already resolved here, so completion
+      // is deterministic — don't wait on an AppState round-trip that may never come
+      // (that's what left the spinner rolling when re-connecting after a disconnect).
+      wasConnecting.current = false;
+      connectingSourceRef.current = null;
+      setConnecting(false);
+      const statusResult = await fetchStatus();
+      if ((statusResult.payload as any)?.connected === true) {
+        navigate('integration-success', { title: config.successTitle, desc: config.successDesc });
+      }
+      return;
+    }
+
+    // source === 'api': connectGoogleHealth opened an OAuth URL; the AppState
+    // listener above detects when the user returns from the browser and checks status.
   };
 
   const handleCalendarConnect = async () => {
+    console.log('Connecting calendar...');
     setConnecting(true);
     wasConnecting.current = true;
     const result = await dispatch(connectCalendar());
+    console.log('Calendar connect result:', result);
     if ((result as any).meta?.requestStatus === 'rejected') {
       setConnecting(false);
       wasConnecting.current = false;
@@ -169,6 +192,7 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
     if (service === 'health') {
       setSourcePickerVisible(true);
     } else {
+      console.log('Connecting calendar...');
       handleCalendarConnect();
     }
   };

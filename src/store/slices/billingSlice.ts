@@ -1,0 +1,102 @@
+import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
+import { billingApi } from '../../api/account';
+import type { SubscriptionStatus } from '../../types/api';
+
+interface BillingState {
+  status: SubscriptionStatus | null;
+  isLoading: boolean;       // status fetch in flight
+  checkoutLoading: boolean; // subscribe / portal launch in flight
+  error: string | null;
+}
+
+const initialState: BillingState = {
+  status: null,
+  isLoading: false,
+  checkoutLoading: false,
+  error: null,
+};
+
+// Read the user's current subscription. Pass refresh=true right after returning
+// from Stripe checkout/portal to force a live re-sync.
+export const fetchSubscriptionStatus = createAsyncThunk<SubscriptionStatus, boolean | undefined>(
+  'billing/status',
+  async (refresh, { rejectWithValue }) => {
+    try {
+      const { data } = await billingApi.getStatus(refresh ?? false);
+      return data.data as SubscriptionStatus;
+    } catch (e: any) {
+      return rejectWithValue(e.response?.data?.message ?? 'Failed to load subscription');
+    }
+  },
+);
+
+// Create a Stripe checkout session for a new subscription; returns the hosted
+// URL for the caller to open (via openBillingUrl). Entitlement is granted by the
+// Stripe webhook, so callers re-check status after the browser returns.
+export const startCheckout = createAsyncThunk<string, { plan: 'elite' | 'elite_plus' }>(
+  'billing/checkout',
+  async ({ plan }, { rejectWithValue }) => {
+    try {
+      const { data } = await billingApi.subscribe(plan);
+      const url = data.data?.checkout_url;
+      if (!url) return rejectWithValue('No checkout URL returned');
+      return url;
+    } catch (e: any) {
+      return rejectWithValue(e.response?.data?.message ?? 'Could not start checkout');
+    }
+  },
+);
+
+// Create a Stripe billing portal session (change plan, update card, cancel);
+// returns the hosted URL for the caller to open.
+export const openBillingPortal = createAsyncThunk<string, void>(
+  'billing/portal',
+  async (_, { rejectWithValue }) => {
+    try {
+      const { data } = await billingApi.portal();
+      const url = data.data?.portal_url;
+      if (!url) return rejectWithValue('No portal URL returned');
+      return url;
+    } catch (e: any) {
+      return rejectWithValue(e.response?.data?.message ?? 'Could not open billing portal');
+    }
+  },
+);
+
+// Cancel at period end (user keeps access until current_period_end).
+export const cancelSubscription = createAsyncThunk<{ current_period_end: string | null }, void>(
+  'billing/cancel',
+  async (_, { rejectWithValue }) => {
+    try {
+      const { data } = await billingApi.cancel();
+      return { current_period_end: data.data?.current_period_end ?? null };
+    } catch (e: any) {
+      return rejectWithValue(e.response?.data?.message ?? 'Could not cancel subscription');
+    }
+  },
+);
+
+const billingSlice = createSlice({
+  name: 'billing',
+  initialState,
+  reducers: {},
+  extraReducers: (b) => {
+    b.addCase(fetchSubscriptionStatus.pending,   (s) => { s.isLoading = true;  s.error = null; })
+     .addCase(fetchSubscriptionStatus.fulfilled, (s, a) => { s.isLoading = false; s.status = a.payload; })
+     .addCase(fetchSubscriptionStatus.rejected,  (s, a) => { s.isLoading = false; s.error = a.payload as string; })
+
+     .addCase(startCheckout.pending,   (s) => { s.checkoutLoading = true;  s.error = null; })
+     .addCase(startCheckout.fulfilled, (s) => { s.checkoutLoading = false; })
+     .addCase(startCheckout.rejected,  (s, a) => { s.checkoutLoading = false; s.error = a.payload as string; })
+
+     .addCase(openBillingPortal.pending,   (s) => { s.checkoutLoading = true;  s.error = null; })
+     .addCase(openBillingPortal.fulfilled, (s) => { s.checkoutLoading = false; })
+     .addCase(openBillingPortal.rejected,  (s, a) => { s.checkoutLoading = false; s.error = a.payload as string; })
+
+     .addCase(cancelSubscription.fulfilled, (s) => {
+       if (s.status) s.status.cancel_at_period_end = true;
+     });
+  },
+});
+
+export default billingSlice.reducer;

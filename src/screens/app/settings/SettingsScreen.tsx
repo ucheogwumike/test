@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity,
   Switch, StyleSheet, Image,
@@ -7,6 +7,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import { logout } from '../../../store/slices/authSlice';
+import {
+  fetchGoogleHealthStatus,
+  fetchCalendarStatus,
+  fetchSpotifyStatus,
+} from '../../../store/slices/integrationsSlice';
 import AppModal, { ModalButton } from '../../../components/AppModal';
 import type { SettingsNavProps } from './types';
 
@@ -58,6 +63,14 @@ export default function SettingsScreen({ navigate }: Props) {
   const dispatch = useAppDispatch();
   const user = useAppSelector(s => s.auth.user);
   const { googleHealth, calendar, spotify } = useAppSelector(s => s.integrations);
+
+  // Refresh integration statuses on mount so the "Connected Services" subtitle is
+  // accurate right after login (otherwise these flags stay at their initial false).
+  useEffect(() => {
+    dispatch(fetchGoogleHealthStatus());
+    dispatch(fetchCalendarStatus());
+    dispatch(fetchSpotifyStatus());
+  }, [dispatch]);
 
   const [pushEnabled,         setPushEnabled]         = useState(true);
   const [weeklyReport,        setWeeklyReport]        = useState(false);

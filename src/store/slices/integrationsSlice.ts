@@ -468,6 +468,7 @@ export const connectGoogleHealth = createAsyncThunk<void, { source: HealthSource
         // Health Connect has no OAuth redirect — permissions granted here IS
         // the completed connection, so fire the confirmation immediately.
         await healthConnect.requestPermissions('com.reviel.app');
+        console.log('Health Connect permissions granted');
         notificationsApi.trigger('integration_connected', 'health').catch(() => {});
       }
     } catch (e: any) {
@@ -486,6 +487,8 @@ export const connectCalendar = createAsyncThunk(
     try {
       const { data } = await calendarApi.getAuthUrl('reviel://integrations/callback?service=calendar');
       await Linking.openURL(data.data!.auth_url);
+      notificationsApi.trigger('integration_connected', 'calendar').catch(() => {});
+
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed to open Calendar auth');
     }

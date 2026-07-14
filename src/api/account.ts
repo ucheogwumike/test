@@ -8,6 +8,8 @@ import type {
   NotificationReveal,
   NotificationHistoryItem,
   NotificationPreferences,
+  SubscriptionStatus,
+  CheckoutSession,
 } from '../types/api';
 
 export interface SetupPayload {
@@ -212,4 +214,30 @@ export const screenTimeApi = {
 
   get: (days?: number) =>
     apiClient.get<ApiEnvelope>('/api/account/v1/screen-time', days !== undefined ? { params: { days } } : undefined),
+};
+
+// ─── Billing ────────────────────────────────────────────────────────────────
+
+export const billingApi = {
+  // Creates a Stripe Checkout session for a NEW subscription. Returns a hosted
+  // checkout_url to open. 409 if the user already has an active subscription.
+  subscribe: (plan: 'elite' | 'elite_plus') =>
+    apiClient.post<ApiEnvelope<CheckoutSession>>('/api/account/v1/billing/subscribe', { plan }),
+
+  // refresh=true re-syncs from Stripe (use right after returning from checkout/portal).
+  getStatus: (refresh = false) =>
+    apiClient.get<ApiEnvelope<SubscriptionStatus>>(
+      '/api/account/v1/billing/status',
+      refresh ? { params: { refresh: 'true' } } : undefined,
+    ),
+
+  // Stripe Billing Portal — change plan, update card, or cancel. 404 if never subscribed.
+  portal: () =>
+    apiClient.post<ApiEnvelope<{ portal_url: string }>>('/api/account/v1/billing/portal'),
+
+  // Cancel at period end (keeps access until current_period_end).
+  cancel: () =>
+    apiClient.post<ApiEnvelope<{ cancel_at_period_end: boolean; current_period_end: string | null }>>(
+      '/api/account/v1/billing/cancel',
+    ),
 };

@@ -1,9 +1,11 @@
-import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, Alert } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { confirmAuth, markSetupComplete } from '../../store/slices/authSlice';
+import { startCheckout, fetchSubscriptionStatus } from '../../store/slices/billingSlice';
+import { openBillingUrl } from '../../lib/billingCheckout';
 import type { PaywallScreenProps } from '../../types/navigation';
 
 const REMINDERS: { icon: string; title: string; body: string }[] = [
@@ -23,10 +25,34 @@ const FEATURES = [
 export default function PaywallScreen({ navigation }: PaywallScreenProps) {
   const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
+  const [busy, setBusy] = useState(false);
 
   const enterApp = () => {
     dispatch(confirmAuth());
     dispatch(markSetupComplete());
+  };
+
+  const startTrial = async () => {
+    setBusy(true);
+    const res = await dispatch(startCheckout({ plan: 'elite' }));
+    if ((res as any).meta?.requestStatus === 'rejected') {
+      setBusy(false);
+      const msg = (res.payload as string) ?? 'Could not start checkout';
+      if (/already have an active subscription/i.test(msg)) { enterApp(); return; }
+      Alert.alert('Checkout', msg);
+      return;
+    }
+    // Open Stripe checkout in an in-app session (same bridge redirect as Google
+    // sign-in); on return, confirm entitlement via /status (webhook-written, so retry).
+    const outcome = await openBillingUrl(res.payload as string);
+    if (outcome === 'success') {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const st = await dispatch(fetchSubscriptionStatus(true));
+        if ((st.payload as any)?.is_active) { setBusy(false); enterApp(); return; }
+        await new Promise(r => setTimeout(r, 2000));
+      }
+    }
+    setBusy(false);
   };
 
   return (
@@ -97,15 +123,23 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
         <Text style={styles.cancelNote}>Cancel anytime</Text>
 
         <View style={styles.footer}>
-          <TouchableOpacity style={styles.primaryBtn} onPress={enterApp} activeOpacity={0.85}>
-            <Text style={styles.primaryBtnText}>Start my 14 days Trial - free</Text>
+          <TouchableOpacity
+            style={[styles.primaryBtn, busy && { opacity: 0.6 }]}
+            onPress={startTrial}
+            activeOpacity={0.85}
+            disabled={busy}
+          >
+            {busy
+              ? <ActivityIndicator size="small" color="#1b3f6a" />
+              : <Text style={styles.primaryBtnText}>Start my 14 days Trial - free</Text>}
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.secondaryBtn}
             onPress={() => navigation.navigate('PremiumPlans')}
             activeOpacity={0.7}
+            disabled={busy}
           >
-            <Text style={styles.secondaryBtnText}>Start with Reviel Premium</Text>
+            <Text style={styles.secondaryBtnText}>Choose a plan</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>

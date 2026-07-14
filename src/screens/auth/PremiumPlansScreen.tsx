@@ -1,12 +1,27 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, Alert } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { confirmAuth, markSetupComplete } from '../../store/slices/authSlice';
+import { startCheckout, fetchSubscriptionStatus } from '../../store/slices/billingSlice';
+import { openBillingUrl } from '../../lib/billingCheckout';
 import type { PremiumPlansScreenProps } from '../../types/navigation';
 
-type Plan = 'yearly' | 'monthly';
+type Plan = 'elite' | 'elite_plus';
+
+interface PlanOption {
+  key: Plan;
+  name: string;
+  price: string;
+  sub: string;
+  badge?: string;
+}
+
+const PLAN_OPTIONS: PlanOption[] = [
+  { key: 'elite',      name: 'Elite',      price: '$19.99', sub: '14-day free trial' },
+  { key: 'elite_plus', name: 'Elite Plus', price: '$29.99', sub: '14-day free trial', badge: 'Most Popular' },
+];
 
 const FEATURES = [
   'See the patterns that shape your days',
@@ -23,11 +38,36 @@ const GOLD = '#d9b56a';
 export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenProps) {
   const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
-  const [plan, setPlan] = useState<Plan>('yearly');
+  const [plan, setPlan] = useState<Plan>('elite');
+  const [busy, setBusy] = useState(false);
 
   const enterApp = () => {
     dispatch(confirmAuth());
     dispatch(markSetupComplete());
+  };
+
+  const handleSubscribe = async () => {
+    setBusy(true);
+    const res = await dispatch(startCheckout({ plan }));
+    if ((res as any).meta?.requestStatus === 'rejected') {
+      setBusy(false);
+      const msg = (res.payload as string) ?? 'Could not start checkout';
+      // Already-subscribed users are told to manage in the portal — let them in.
+      if (/already have an active subscription/i.test(msg)) { enterApp(); return; }
+      Alert.alert('Checkout', msg);
+      return;
+    }
+    // Open Stripe checkout in an in-app session (same bridge redirect as Google
+    // sign-in); confirm entitlement via /status on return (webhook-written, so retry).
+    const outcome = await openBillingUrl(res.payload as string);
+    if (outcome === 'success') {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const st = await dispatch(fetchSubscriptionStatus(true));
+        if ((st.payload as any)?.is_active) { setBusy(false); enterApp(); return; }
+        await new Promise(r => setTimeout(r, 2000));
+      }
+    }
+    setBusy(false);
   };
 
   return (
@@ -58,52 +98,35 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
           you can keep finding your way back to yourself.
         </Text>
 
-        <TouchableOpacity
-          style={[styles.planCard, plan === 'yearly' && styles.planCardActive]}
-          activeOpacity={0.85}
-          onPress={() => setPlan('yearly')}
-        >
-          <View style={styles.mostPopular}>
-            <Text style={styles.mostPopularText}>Most Popular</Text>
-          </View>
-          <View style={styles.planTopRow}>
-            <View style={[styles.radio, plan === 'yearly' && styles.radioActive]}>
-              {plan === 'yearly' && <View style={styles.radioDot} />}
-            </View>
-            <Text style={styles.planLabel}>Yearly</Text>
-            <View style={styles.savePill}>
-              <Text style={styles.savePillText}>Save 28%</Text>
-            </View>
-          </View>
-          <View style={styles.planBottomRow}>
-            <View>
-              <Text style={styles.planPrice}>
-                $129<Text style={styles.planPriceUnit}> / year</Text>
-              </Text>
-              <Text style={styles.planSubPrice}>$10.75 / month</Text>
-            </View>
-            <Text style={styles.planBilling}>Billed once a year</Text>
-          </View>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.planCard, plan === 'monthly' && styles.planCardActive]}
-          activeOpacity={0.85}
-          onPress={() => setPlan('monthly')}
-        >
-          <View style={styles.planTopRow}>
-            <View style={[styles.radio, plan === 'monthly' && styles.radioActive]}>
-              {plan === 'monthly' && <View style={styles.radioDot} />}
-            </View>
-            <Text style={styles.planLabel}>Monthly</Text>
-          </View>
-          <View style={styles.planBottomRow}>
-            <Text style={styles.planPrice}>
-              $14.99<Text style={styles.planPriceUnit}> / month</Text>
-            </Text>
-            <Text style={styles.planBilling}>Billed monthly</Text>
-          </View>
-        </TouchableOpacity>
+        {PLAN_OPTIONS.map(opt => {
+          const active = plan === opt.key;
+          return (
+            <TouchableOpacity
+              key={opt.key}
+              style={[styles.planCard, active && styles.planCardActive]}
+              activeOpacity={0.85}
+              onPress={() => setPlan(opt.key)}
+            >
+              {opt.badge && (
+                <View style={styles.mostPopular}>
+                  <Text style={styles.mostPopularText}>{opt.badge}</Text>
+                </View>
+              )}
+              <View style={styles.planTopRow}>
+                <View style={[styles.radio, active && styles.radioActive]}>
+                  {active && <View style={styles.radioDot} />}
+                </View>
+                <Text style={styles.planLabel}>{opt.name}</Text>
+              </View>
+              <View style={styles.planBottomRow}>
+                <Text style={styles.planPrice}>
+                  {opt.price}<Text style={styles.planPriceUnit}> / month</Text>
+                </Text>
+                <Text style={styles.planBilling}>{opt.sub}</Text>
+              </View>
+            </TouchableOpacity>
+          );
+        })}
 
         <View style={styles.featureList}>
           {FEATURES.map(f => (
@@ -118,8 +141,15 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + 16 }]}>
-        <TouchableOpacity style={styles.primaryBtn} onPress={enterApp} activeOpacity={0.85}>
-          <Text style={styles.primaryBtnText}>Continue with Reviel Premium</Text>
+        <TouchableOpacity
+          style={[styles.primaryBtn, busy && { opacity: 0.6 }]}
+          onPress={handleSubscribe}
+          activeOpacity={0.85}
+          disabled={busy}
+        >
+          {busy
+            ? <ActivityIndicator size="small" color="#1b3f6a" />
+            : <Text style={styles.primaryBtnText}>Start 14-day free trial</Text>}
         </TouchableOpacity>
         <Text style={styles.footerNote}>No pressure, ever. What you've shared stays yours.</Text>
       </View>
