@@ -10,6 +10,7 @@ import {
   fetchCalendarStatus,
   fetchSpotifyStatus,
 } from '../store/slices/integrationsSlice';
+import { fetchSubscriptionStatus } from '../store/slices/billingSlice';
 import {
   registerForPushNotifications,
   addNotificationResponseListener,
@@ -130,7 +131,16 @@ export default function RootNavigator() {
     const handleDeepLink = (url: string) => {
       if (url.startsWith('https://server.reviel.app/auth/bridge')) {
         const parsed = parseOAuthCallback(url);
-        if (parsed?.token) dispatch(loginWithGoogle({ token: parsed.token, sessionId: parsed.sessionId }));
+        if (parsed?.token) {
+          dispatch(loginWithGoogle({ token: parsed.token, sessionId: parsed.sessionId }));
+        } else {
+          // Stripe billing redirect (?to=payment/success|cancelled) — re-sync the
+          // subscription so entitlement (webhook-written) is reflected app-wide.
+          try {
+            const to = new URL(url).searchParams.get('to') ?? '';
+            if (to.startsWith('payment/')) dispatch(fetchSubscriptionStatus(true));
+          } catch { /* ignore malformed url */ }
+        }
       } else if (url.startsWith('reviel://integrations/callback')) {
         parseIntegrationUrl(url);
       } else if (url.startsWith('reviel://spotify/connected')) {
