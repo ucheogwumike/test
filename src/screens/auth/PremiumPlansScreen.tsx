@@ -57,17 +57,26 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
       Alert.alert('Checkout', msg);
       return;
     }
-    // Open Stripe checkout in an in-app session (same bridge redirect as Google
-    // sign-in); confirm entitlement via /status on return (webhook-written, so retry).
+    // Open Stripe checkout in an in-app session (same bridge redirect as Google sign-in).
     const outcome = await openBillingUrl(res.payload as string);
-    if (outcome === 'success') {
-      for (let attempt = 0; attempt < 4; attempt++) {
-        const st = await dispatch(fetchSubscriptionStatus(true));
-        if ((st.payload as any)?.is_active) { setBusy(false); enterApp(); return; }
-        await new Promise(r => setTimeout(r, 2000));
-      }
+    if (outcome === 'cancelled') { setBusy(false); return; }
+
+    // 'success' OR 'dismissed': the redirect isn't always captured (depends on the
+    // backend BASE_URL matching the app's deep-link host), and payment may still have
+    // gone through — so confirm via /status either way (webhook-written, so retry).
+    let active = false;
+    for (let attempt = 0; attempt < 5 && !active; attempt++) {
+      const st = await dispatch(fetchSubscriptionStatus(true));
+      if ((st.payload as any)?.is_active) active = true;
+      else await new Promise(r => setTimeout(r, 2000));
     }
     setBusy(false);
+    if (active) enterApp();
+    else Alert.alert(
+      'Payment not confirmed',
+      "We couldn't confirm your subscription yet. If you completed checkout, give it a moment and try again.",
+      [{ text: 'OK' }],
+    );
   };
 
   return (

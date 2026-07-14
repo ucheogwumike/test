@@ -103,15 +103,20 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
       return;
     }
     const outcome = await openBillingUrl(res.payload as string);
-    if (outcome === 'success') {
-      // Entitlement is webhook-written — retry status until it flips active.
-      for (let attempt = 0; attempt < 4; attempt++) {
-        const st = await dispatch(fetchSubscriptionStatus(true));
-        if ((st.payload as any)?.is_active) break;
-        await new Promise(r => setTimeout(r, 2000));
-      }
+    if (outcome === 'cancelled') { setBusy(false); return; }
+
+    // Confirm via /status regardless of whether the redirect was captured
+    // (webhook-written, so retry). The screen re-renders to the active plan on success.
+    let active = false;
+    for (let attempt = 0; attempt < 5 && !active; attempt++) {
+      const st = await dispatch(fetchSubscriptionStatus(true));
+      if ((st.payload as any)?.is_active) active = true;
+      else await new Promise(r => setTimeout(r, 2000));
     }
     setBusy(false);
+    if (!active) {
+      showError('Payment not confirmed', "We couldn't confirm your subscription yet. If you completed checkout, give it a moment and reopen this screen.");
+    }
   };
 
   const confirmCancel = () => {
