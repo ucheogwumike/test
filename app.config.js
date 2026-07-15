@@ -240,13 +240,6 @@ module.exports = {
     android: {
       minSdkVersion: 26,
       googleServicesFile: './google-services.json',
-      adaptiveIcon: {
-        // Full-bleed R icon; backgroundColor is a fallback that shows only where
-        // the mask extends past the (opaque) foreground.
-        backgroundColor: '#2C6790',
-        foregroundImage: './assets/icon.png',
-        monochromeImage: './assets/android-icon-monochrome.png',
-      },
       predictiveBackGestureEnabled: false,
       softwareKeyboardLayoutMode: 'resize',
       package: 'com.reviel.app',
@@ -254,6 +247,7 @@ module.exports = {
         'android.permission.INTERNET',
         'android.permission.READ_CONTACTS',
         'android.permission.ACCESS_COARSE_LOCATION',
+        'android.permission.ACCESS_NOTIFICATION_POLICY',
         'android.permission.health.READ_HEART_RATE',
         'android.permission.health.READ_HEART_RATE_VARIABILITY',
         'android.permission.health.READ_SLEEP',

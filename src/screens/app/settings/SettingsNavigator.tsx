@@ -7,6 +7,7 @@ import SettingsScreen from './SettingsScreen';
 import EditProfileScreen from './EditProfileScreen';
 import ConnectedServicesScreen from './ConnectedServicesScreen';
 import ScreenTimeSettingsScreen from './ScreenTimeSettingsScreen';
+import FocusModeScreen from './FocusModeScreen';
 import IntegrationDetailScreen from './IntegrationDetailScreen';
 import IntegrationSuccessScreen from './IntegrationSuccessScreen';
 import ChooseMusicAppScreen from './ChooseMusicAppScreen';
@@ -56,6 +57,7 @@ export default function SettingsNavigator({ visible, onClose }: Props) {
       case 'edit-profile':        return <EditProfileScreen {...navProps} />;
       case 'connected-services':  return <ConnectedServicesScreen {...navProps} />;
       case 'screen-time':         return <ScreenTimeSettingsScreen {...navProps} />;
+      case 'focus-mode':          return <FocusModeScreen {...navProps} />;
       case 'integration-detail':  return <IntegrationDetailScreen {...navProps} />;
       case 'integration-success': return <IntegrationSuccessScreen {...navProps} />;
       case 'choose-music':        return <ChooseMusicAppScreen {...navProps} />;

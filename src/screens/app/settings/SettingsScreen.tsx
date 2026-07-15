@@ -186,6 +186,13 @@ export default function SettingsScreen({ navigate }: Props) {
           <ToggleRow title="Breathing Reminders"   subtitle="Gentle daily nudges"        value={breathingReminders} onChange={setBreathingReminders} />
           <View style={styles.divider} />
           <ToggleRow title="Screen time alerts"    subtitle="Late-night usage nudges"    value={screenTimeAlerts}   onChange={setScreenTimeAlerts} />
+          <View style={styles.divider} />
+          <NavRow
+            icon="moon-outline"
+            title="Focus"
+            subtitle="Silence other apps while you're here"
+            onPress={() => navigate('focus-mode')}
+          />
         </View>
 
         {/* Account */}

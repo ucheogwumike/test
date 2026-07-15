@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+  <!-- Lets the app read and change the Do Not Disturb interruption filter. This is
+       a special access the user grants in Settings, not a runtime permission. -->
+  <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+
+</manifest>

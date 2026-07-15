@@ -3,6 +3,7 @@ export type SettingsScreenName =
   | 'edit-profile'
   | 'connected-services'
   | 'screen-time'
+  | 'focus-mode'
   | 'integration-detail'
   | 'integration-success'
   | 'choose-music'

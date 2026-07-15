@@ -11,6 +11,7 @@ import {
   fetchSpotifyStatus,
 } from '../store/slices/integrationsSlice';
 import { fetchSubscriptionStatus } from '../store/slices/billingSlice';
+import { useFocusMode } from '../hooks/useFocusMode';
 import {
   registerForPushNotifications,
   addNotificationResponseListener,
@@ -75,6 +76,9 @@ function parseOAuthCallback(url: string): { token?: string; sessionId?: string }
 export default function RootNavigator() {
   const dispatch = useAppDispatch();
   const { token, setupComplete, isHydrating } = useAppSelector((s) => s.auth);
+
+  // Silences other apps' notifications while Reviel is foregrounded (opt-in, Android).
+  useFocusMode();
 
   useEffect(() => {
     dispatch(hydrateAuth());
