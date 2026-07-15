@@ -221,11 +221,13 @@ export const logout = createAsyncThunk(
   'auth/logout',
   async (_, { getState }) => {
     const token = (getState() as { auth: AuthState }).auth.token;
-    try {
-      if (token) await authApi.logout(token);
-    } catch {}
+    // Clear the local session first and unconditionally so sign-out is instant and
+    // always completes — a slow/failed server call or a SecureStore error must never
+    // block it (that would leave the thunk rejected and the user still "logged in").
     clearAuthHeader();
-    await secureStore.clearAuth();
+    await secureStore.clearAuth().catch(() => {});
+    // Best-effort server-side logout; don't await/block the UI on it.
+    if (token) authApi.logout(token).catch(() => {});
   },
 );
 

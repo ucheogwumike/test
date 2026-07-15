@@ -90,8 +90,9 @@ export async function readHRV(date: string): Promise<HRVData | null> {
 
 export async function readSteps(days: number = 7): Promise<StepsData | null> {
   if (!(await ensureInitialized())) return null;
-  // "Today" (days <= 1) → rolling last 24h; multi-day history → midnight-anchored.
-  const { startTime, endTime } = days <= 1 ? rollingRange(24) : rangeFor(days);
+  // "Today" (days <= 1) → the local calendar day, midnight→23:59:59.999 in the
+  // device's time zone; multi-day history → midnight-anchored range.
+  const { startTime, endTime } = days <= 1 ? getLocalDayBounds(new Date().toISOString()) : rangeFor(days);
   console.log(`${TAG} readSteps range=${startTime} -> ${endTime}`);
 
   const { records } = await readRecords('Steps', {
