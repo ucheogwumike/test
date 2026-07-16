@@ -41,6 +41,9 @@ interface IntegrationsState {
     todaySteps: StepsData | null;
     sleep: SleepData | null;
     source: HealthSource | null;
+    // Health Connect writers seen on-device, and the one pinned as source of truth.
+    dataOrigins: string[];
+    primaryOrigin: string | null;
   };
   spotify: ServiceState & {
     listening: SpotifyListeningData | null;
@@ -71,7 +74,7 @@ const serviceBase = (): ServiceState => ({
 });
 
 const initialState: IntegrationsState = {
-  googleHealth: { ...serviceBase(), hrv: null, heartRate: null, steps: null, todaySteps: null, sleep: null, source: null },
+  googleHealth: { ...serviceBase(), hrv: null, heartRate: null, steps: null, todaySteps: null, sleep: null, source: null, dataOrigins: [], primaryOrigin: null },
   spotify:      { ...serviceBase(), listening: null },
   calendar:     { ...serviceBase(), meetings: [], todayMeetings: [], workDetails: null, meetingDensity: null, afterHours: [], todayAfterHours: [] },
   itunes:       { ...serviceBase(), developerToken: null },
@@ -111,6 +114,7 @@ export const disconnectGoogleHealth = createAsyncThunk(
   async (_, { getState }) => {
     const source = (getState() as any).integrations.googleHealth.source as HealthSource | null;
     await AsyncStorage.removeItem(HEALTH_SOURCE_KEY);
+    await healthConnect.setPrimaryOrigin(null);
     if (source === 'api') {
       try { await googleHealthApi.disconnect(); } catch {}
     } else if (source === 'health_connect') {
@@ -218,6 +222,36 @@ export const fetchSleep = createAsyncThunk<SleepData, { days?: number }>(
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
+  },
+);
+
+// Lists the Health Connect writers present on-device plus the currently pinned
+// source of truth, and suggests one (highest-volume) for first-time setup.
+export const fetchHealthDataOrigins = createAsyncThunk<
+  { origins: string[]; primary: string | null; suggested: string | null }
+>(
+  'integrations/googleHealth/dataOrigins',
+  async (_, { rejectWithValue }) => {
+    try {
+      const [origins, primary, suggested] = await Promise.all([
+        healthConnect.listDataOrigins(),
+        healthConnect.getPrimaryOrigin(),
+        healthConnect.detectPrimaryOrigin(),
+      ]);
+      return { origins, primary, suggested };
+    } catch (e: any) {
+      return rejectWithValue(e?.message ?? 'Failed to list data sources');
+    }
+  },
+);
+
+// Pins (or clears, with null) the primary Health Connect source. Once pinned,
+// every read is scoped to it; cleared, Health Connect reconciles across sources.
+export const setHealthPrimaryOrigin = createAsyncThunk<string | null, string | null>(
+  'integrations/googleHealth/setPrimaryOrigin',
+  async (pkg) => {
+    await healthConnect.setPrimaryOrigin(pkg);
+    return pkg;
   },
 );
 
@@ -432,6 +466,7 @@ export const fetchCurrentWeather = createAsyncThunk<WeatherData, { lat: number; 
   async ({ lat, lon }, { rejectWithValue }) => {
     try {
       const { data } = await weatherApi.getCurrent(lat, lon);
+      console.log('[Weather] current response:', JSON.stringify(data, null, 2));
       return data.data!;
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
@@ -444,6 +479,7 @@ export const fetchCachedWeather = createAsyncThunk<WeatherData>(
   async (_, { rejectWithValue }) => {
     try {
       const { data } = await weatherApi.getCached();
+      console.log('[Weather] cached response:', JSON.stringify(data, null, 2));
       return data.data!;
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
@@ -467,7 +503,7 @@ export const connectGoogleHealth = createAsyncThunk<void, { source: HealthSource
       } else {
         // Health Connect has no OAuth redirect — permissions granted here IS
         // the completed connection, so fire the confirmation immediately.
-        await healthConnect.requestPermissions('com.reviel.app');
+        await healthConnect.requestPermissions();
         console.log('Health Connect permissions granted');
         notificationsApi.trigger('integration_connected', 'health').catch(() => {});
       }
@@ -538,6 +574,16 @@ const integrationsSlice = createSlice({
       .addCase(disconnectGoogleHealth.fulfilled, (s) => {
         s.googleHealth.connected = false;
         s.googleHealth.source = null;
+        s.googleHealth.dataOrigins = [];
+        s.googleHealth.primaryOrigin = null;
+      })
+
+      .addCase(fetchHealthDataOrigins.fulfilled, (s, a) => {
+        s.googleHealth.dataOrigins = a.payload.origins;
+        s.googleHealth.primaryOrigin = a.payload.primary;
+      })
+      .addCase(setHealthPrimaryOrigin.fulfilled, (s, a) => {
+        s.googleHealth.primaryOrigin = a.payload;
       })
 
       .addCase(fetchHRV.pending,   (s) => { s.googleHealth.isLoading = true;  s.googleHealth.error = null; })

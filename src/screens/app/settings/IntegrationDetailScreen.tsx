@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity,
   StyleSheet, ActivityIndicator, AppState, Modal, Pressable,
@@ -13,6 +13,8 @@ import {
   disconnectCalendar,
   fetchGoogleHealthStatus,
   fetchCalendarStatus,
+  fetchHealthDataOrigins,
+  setHealthPrimaryOrigin,
 } from '../../../store/slices/integrationsSlice';
 import type { HealthSource } from '../../../store/slices/integrationsSlice';
 import SettingsHeader from './SettingsHeader';
@@ -91,6 +93,49 @@ const SOURCE_OPTIONS: SourceOption[] = [
   },
 ];
 
+// ── Data-origin (source of truth) picker ───────────────────────────────────────
+
+// Friendly labels for known Health Connect writers; unknown packages fall back
+// to the raw package name.
+const ORIGIN_META: Record<string, { label: string; icon: string }> = {
+  'com.fitbit.FitbitMobile':               { label: 'Fitbit',              icon: 'watch-outline' },
+  'com.google.android.apps.fitness':       { label: 'Google Fit',          icon: 'fitness-outline' },
+  'com.google.android.apps.healthdata':    { label: 'Health Connect',      icon: 'phone-portrait-outline' },
+  'com.sec.android.app.shealth':           { label: 'Samsung Health',      icon: 'heart-outline' },
+  'com.garmin.android.apps.connectmobile': { label: 'Garmin Connect',      icon: 'watch-outline' },
+  'com.google.android.gms':                { label: 'Google Play services', icon: 'phone-portrait-outline' },
+};
+
+function originMeta(pkg: string): { label: string; icon: string } {
+  return ORIGIN_META[pkg] ?? { label: pkg, icon: 'ellipse-outline' };
+}
+
+function SourceRadio({ selected, icon, title, desc, badge, onPress }: {
+  selected: boolean; icon: string; title: string; desc: string; badge?: string; onPress: () => void;
+}) {
+  return (
+    <TouchableOpacity style={styles.radioRow} onPress={onPress} activeOpacity={0.75}>
+      <View style={styles.readIcon}>
+        <Ionicons name={icon as any} size={18} color="rgba(255,255,255,0.8)" />
+      </View>
+      <View style={styles.radioBody}>
+        <View style={styles.radioTitleRow}>
+          <Text style={styles.readTitle}>{title}</Text>
+          {badge && (
+            <View style={styles.badge}><Text style={styles.badgeText}>{badge}</Text></View>
+          )}
+        </View>
+        <Text style={styles.readDesc} numberOfLines={1}>{desc}</Text>
+      </View>
+      <Ionicons
+        name={selected ? 'radio-button-on' : 'radio-button-off'}
+        size={20}
+        color={selected ? '#4ade80' : 'rgba(255,255,255,0.3)'}
+      />
+    </TouchableOpacity>
+  );
+}
+
 export default function IntegrationDetailScreen({ navigate, goBack, params }: SettingsNavProps) {
   const dispatch = useAppDispatch();
   const service  = (params?.service ?? 'calendar') as ServiceKey;
@@ -106,6 +151,29 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
   const [disconnecting,      setDisconnecting]      = useState(false);
   const [confirmVisible,     setConfirmVisible]     = useState(false);
   const [sourcePickerVisible, setSourcePickerVisible] = useState(false);
+  const [originsLoading,     setOriginsLoading]     = useState(false);
+  const [suggestedOrigin,    setSuggestedOrigin]    = useState<string | null>(null);
+
+  // Health Connect "source of truth" is only relevant once connected on-device.
+  const showSourceOfTruth =
+    service === 'health' && isConnected && googleHealth.source === 'health_connect';
+
+  const loadOrigins = useCallback(async () => {
+    setOriginsLoading(true);
+    const res = await dispatch(fetchHealthDataOrigins());
+    if ((res as any).meta?.requestStatus === 'fulfilled') {
+      setSuggestedOrigin((res.payload as any)?.suggested ?? null);
+    }
+    setOriginsLoading(false);
+  }, [dispatch]);
+
+  useEffect(() => {
+    if (showSourceOfTruth) loadOrigins();
+  }, [showSourceOfTruth, loadOrigins]);
+
+  const selectPrimary = (pkg: string | null) => {
+    dispatch(setHealthPrimaryOrigin(pkg));
+  };
 
   const wasConnecting      = useRef(false);
   const connectingSourceRef = useRef<HealthSource | null>(null);
@@ -242,6 +310,55 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
               <Ionicons name="checkmark-circle" size={20} color="#4ade80" />
               <Text style={styles.connectedText}>Connected</Text>
             </View>
+
+            {showSourceOfTruth && (
+              <>
+                <Text style={styles.sectionLabel}>SOURCE OF TRUTH</Text>
+                <Text style={styles.sourceHint}>
+                  Pick which device Reviel should trust. Choose one to match its app exactly,
+                  or let Health Connect combine every source.
+                </Text>
+                <View style={styles.card}>
+                  <SourceRadio
+                    selected={!googleHealth.primaryOrigin}
+                    icon="git-merge-outline"
+                    title="All sources"
+                    desc="Health Connect reconciles every connected app."
+                    onPress={() => selectPrimary(null)}
+                  />
+                  {googleHealth.dataOrigins.map(pkg => {
+                    const meta = originMeta(pkg);
+                    return (
+                      <React.Fragment key={pkg}>
+                        <View style={styles.divider} />
+                        <SourceRadio
+                          selected={googleHealth.primaryOrigin === pkg}
+                          icon={meta.icon}
+                          title={meta.label}
+                          desc={pkg === suggestedOrigin ? 'Most active on this device' : pkg}
+                          badge={pkg === suggestedOrigin ? 'Suggested' : undefined}
+                          onPress={() => selectPrimary(pkg)}
+                        />
+                      </React.Fragment>
+                    );
+                  })}
+                  {originsLoading && (
+                    <View style={styles.originsStatus}>
+                      <ActivityIndicator size="small" color="rgba(255,255,255,0.5)" />
+                    </View>
+                  )}
+                  {!originsLoading && googleHealth.dataOrigins.length === 0 && (
+                    <>
+                      <View style={styles.divider} />
+                      <Text style={styles.originsEmpty}>
+                        No wearable data found on this device yet.
+                      </Text>
+                    </>
+                  )}
+                </View>
+              </>
+            )}
+
             <TouchableOpacity
               style={[styles.disconnectBtn, disconnecting && { opacity: 0.5 }]}
               onPress={() => setConfirmVisible(true)}
@@ -400,6 +517,37 @@ const styles = StyleSheet.create({
   readTitle: { fontSize: 14, fontWeight: '600', color: '#ffffff' },
   readDesc:  { fontSize: 12, color: 'rgba(255,255,255,0.5)', lineHeight: 18 },
   divider: { height: 1, backgroundColor: 'rgba(255,255,255,0.07)', marginHorizontal: 14 },
+
+  // ── Source of truth (data-origin picker) ──
+  sourceHint: {
+    width: '100%',
+    fontSize: 12,
+    color: 'rgba(255,255,255,0.5)',
+    lineHeight: 18,
+    marginBottom: 10,
+  },
+  radioRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 14,
+    gap: 12,
+  },
+  radioBody: { flex: 1, gap: 3 },
+  radioTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  badge: {
+    backgroundColor: 'rgba(74,222,128,0.15)',
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  badgeText: { fontSize: 10, fontWeight: '700', color: '#4ade80', letterSpacing: 0.4 },
+  originsStatus: { padding: 16, alignItems: 'center' },
+  originsEmpty: {
+    fontSize: 12,
+    color: 'rgba(255,255,255,0.4)',
+    padding: 14,
+    lineHeight: 18,
+  },
 
   privacyNote: {
     width: '100%',

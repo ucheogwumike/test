@@ -58,7 +58,8 @@ export function useWeather() {
   if (!data) return { weatherSignal: null, isLoading, refresh };
 
   const w = data.weather;
-  const tempStr = `${Math.round(w.temperature_celsius)}°C`;
+  const toFahrenheit = (celsius: number) => (celsius * 9) / 5 + 32;
+  const tempStr = `${Math.round(toFahrenheit(w.temperature_celsius))}°F`;
 
   return {
     weatherSignal: {
@@ -66,7 +67,7 @@ export function useWeather() {
       condition: w.condition,
       icon:      conditionIcon(w.condition_type, data.day.is_daytime),
       humidity:  w.humidity_percent,
-      feelsLike: Math.round(w.feels_like_celsius),
+      feelsLike: Math.round(toFahrenheit(w.feels_like_celsius)),
       uvIndex:   w.uv_index,
     },
     isLoading,
