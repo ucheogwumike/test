@@ -4,7 +4,9 @@ import {
   ScrollView, RefreshControl,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import type { AppStackParamList } from '../../../types/navigation';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import {
@@ -177,6 +179,7 @@ const CATEGORY_ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
 
 export default function PatternsTab({ onOpenSettings, onGoToReachOut }: Props) {
   const dispatch    = useAppDispatch();
+  const navigation  = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
   const screenTime  = useScreenTime();
   const [view, setView]             = useState<'main' | 'signals'>('main');
   const [refreshing, setRefreshing] = useState(false);
@@ -448,6 +451,22 @@ Rules: max 4 insights, only include insights for signals provided, no generic we
     >
       <Text style={styles.title}>Patterns</Text>
 
+      {/* ── Weekly Recap CTA ──────────────────────────────────────────── */}
+      <TouchableOpacity
+        style={styles.recapCard}
+        onPress={() => navigation.navigate('WeeklyRecap')}
+        activeOpacity={0.85}
+      >
+        <View style={styles.recapIconWrap}>
+          <Ionicons name="sparkles-outline" size={20} color="rgba(255,255,255,0.95)" />
+        </View>
+        <View style={styles.recapBody}>
+          <Text style={styles.recapTitle}>Weekly Recap</Text>
+          <Text style={styles.recapSub}>Your week, looking back — a story in a few taps</Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color="rgba(255,255,255,0.55)" />
+      </TouchableOpacity>
+
       {/* ── This Week ─────────────────────────────────────────────────── */}
       <View style={styles.weekCard}>
         <Text style={styles.sectionLabel}>THIS WEEK</Text>
@@ -648,6 +667,31 @@ const styles = StyleSheet.create({
 
   // ── Main view ──
   title: { fontSize: 28, fontWeight: '700', color: '#fff', marginBottom: 18 },
+
+  // ── Weekly recap CTA ──
+  recapCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    backgroundColor: 'rgba(124,124,240,0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(124,124,240,0.3)',
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 24,
+  },
+  recapIconWrap: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(124,124,240,0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  recapBody: { flex: 1, gap: 3 },
+  recapTitle: { fontSize: 15, fontWeight: '700', color: '#fff' },
+  recapSub: { fontSize: 12, color: 'rgba(255,255,255,0.6)', lineHeight: 17 },
 
   // ── This week card ──
   weekCard: {

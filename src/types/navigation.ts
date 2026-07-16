@@ -28,6 +28,7 @@ export type AppStackParamList = {
   Home: undefined;
   NotificationReveal: { ref_id: string; category: NotificationCategory };
   NotificationHistory: undefined;
+  WeeklyRecap: undefined;
 };
 
 export type WelcomeScreenProps    = NativeStackScreenProps<AuthStackParamList, 'Welcome'>;
@@ -44,3 +45,4 @@ export type PatternAfterOnboardingScreenProps = NativeStackScreenProps<AuthStack
 export type HomeScreenProps       = NativeStackScreenProps<AppStackParamList, 'Home'>;
 export type NotificationRevealScreenProps  = NativeStackScreenProps<AppStackParamList, 'NotificationReveal'>;
 export type NotificationHistoryScreenProps = NativeStackScreenProps<AppStackParamList, 'NotificationHistory'>;
+export type WeeklyRecapScreenProps         = NativeStackScreenProps<AppStackParamList, 'WeeklyRecap'>;
