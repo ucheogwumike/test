@@ -7,6 +7,7 @@ import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import {
   fetchSubscriptionStatus,
+  confirmSubscriptionActive,
   openBillingPortal,
   cancelSubscription,
   startCheckout,
@@ -103,18 +104,15 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
       return;
     }
     const outcome = await openBillingUrl(res.payload as string);
-    if (outcome === 'cancelled') { setBusy(false); return; }
 
-    // Confirm via /status regardless of whether the redirect was captured
-    // (webhook-written, so retry). The screen re-renders to the active plan on success.
-    let active = false;
-    for (let attempt = 0; attempt < 5 && !active; attempt++) {
-      const st = await dispatch(fetchSubscriptionStatus(true));
-      if ((st.payload as any)?.is_active) active = true;
-      else await new Promise(r => setTimeout(r, 2000));
-    }
+    // Never conclude "no payment" from the redirect alone — a completed checkout
+    // can still come back as 'cancelled'/'dismissed' when the bridge callback
+    // isn't captured. Always confirm against the server.
+    const confirmed = await dispatch(
+      confirmSubscriptionActive({ attempts: outcome === 'cancelled' ? 1 : 8 }),
+    );
     setBusy(false);
-    if (!active) {
+    if (confirmed.payload !== true && outcome !== 'cancelled') {
       showError('Payment not confirmed', "We couldn't confirm your subscription yet. If you completed checkout, give it a moment and reopen this screen.");
     }
   };

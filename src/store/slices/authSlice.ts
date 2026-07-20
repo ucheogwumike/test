@@ -1,7 +1,7 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { authApi, LoginPayload, RegisterPayload } from '../../api/auth';
 import { accountApi, UpdateProfilePayload } from '../../api/account';
-import type { User, LoginData } from '../../types/api';
+import type { User, LoginData, ReachOutContact } from '../../types/api';
 import { secureStore } from '../../utils/secureStore';
 import apiClient from '../../api/client';
 
@@ -188,6 +188,24 @@ export const completeResource = createAsyncThunk<string, string>(
   },
 );
 
+// Saves (or clears, with null) the user's go-to Reach Out person. Stored on
+// meta_data alongside completed_resources so it survives reinstalls.
+export const saveReachOutContact = createAsyncThunk<ReachOutContact | null, ReachOutContact | null>(
+  'auth/saveReachOutContact',
+  async (contact, { getState, rejectWithValue }) => {
+    try {
+      const user = (getState() as { auth: AuthState }).auth.user;
+      const meta = { ...(user?.meta_data ?? {}) };
+      if (contact) meta.reach_out_contact = contact;
+      else delete meta.reach_out_contact;
+      await accountApi.setup({ meta_data: meta });
+      return contact;
+    } catch (e: any) {
+      return rejectWithValue(e.response?.data?.message ?? 'Failed to save contact');
+    }
+  },
+);
+
 export const loginWithGoogle = createAsyncThunk<
   LoginData & { setupComplete: boolean },
   { token: string; sessionId?: string }
@@ -349,6 +367,15 @@ const authSlice = createSlice({
             meta_data: { ...(state.user.meta_data ?? {}), completed_resources: [...existing, action.payload] },
           };
         }
+      })
+
+      // ── Reach Out contact ────────────────────────────────────────────────────
+      .addCase(saveReachOutContact.fulfilled, (state, action) => {
+        if (!state.user) return;
+        const meta = { ...(state.user.meta_data ?? {}) };
+        if (action.payload) meta.reach_out_contact = action.payload;
+        else delete meta.reach_out_contact;
+        state.user = { ...state.user, meta_data: meta };
       })
 
       // ── Logout ──────────────────────────────────────────────────────────────

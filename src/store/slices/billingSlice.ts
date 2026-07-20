@@ -30,6 +30,25 @@ export const fetchSubscriptionStatus = createAsyncThunk<SubscriptionStatus, bool
   },
 );
 
+// Polls /billing/status until the subscription reads active. Entitlement is
+// written by the Stripe webhook, so it can land seconds after the browser
+// returns — a single check right after checkout is unreliable. Backs off
+// 1s→2s→4s→8s (capped), so the default 8 attempts span roughly 40s.
+export const confirmSubscriptionActive = createAsyncThunk<boolean, { attempts?: number } | undefined>(
+  'billing/confirmActive',
+  async (arg, { dispatch }) => {
+    const attempts = arg?.attempts ?? 8;
+    for (let i = 0; i < attempts; i++) {
+      const st = await dispatch(fetchSubscriptionStatus(true));
+      if ((st.payload as any)?.is_active) return true;
+      if (i < attempts - 1) {
+        await new Promise(r => setTimeout(r, Math.min(1000 * 2 ** i, 8000)));
+      }
+    }
+    return false;
+  },
+);
+
 // Create a Stripe checkout session for a new subscription; returns the hosted
 // URL for the caller to open (via openBillingUrl). Entitlement is granted by the
 // Stripe webhook, so callers re-check status after the browser returns.

@@ -12,8 +12,12 @@ export type BillingOutcome = 'success' | 'cancelled' | 'dismissed';
 function classify(callbackUrl: string): BillingOutcome {
   let to = '';
   try { to = new URL(callbackUrl).searchParams.get('to') ?? ''; } catch { /* ignore */ }
-  if (to.includes('cancel')) return 'cancelled';
-  return 'success'; // payment/success, or the portal return_url
+  // Only an explicit payment/cancel* route counts as a cancellation. Anything
+  // else (success, the portal return_url, or an unparseable/absent `to`) is
+  // treated as "may have paid" and confirmed against the server by the caller.
+  const outcome: BillingOutcome = /^payment\/cancel/.test(to) ? 'cancelled' : 'success';
+  console.log(`[Billing] callback url=${callbackUrl} to=${to} -> ${outcome}`);
+  return outcome;
 }
 
 /**
@@ -42,7 +46,9 @@ export async function openBillingUrl(url: string): Promise<BillingOutcome> {
       linkingPromise,
       new Promise<undefined>((r) => setTimeout(() => r(undefined), 2000)),
     ]);
-    return callback ? classify(callback) : 'dismissed';
+    if (callback) return classify(callback);
+    console.log(`[Billing] no bridge callback captured (browser result=${result.type}) -> dismissed`);
+    return 'dismissed';
   } finally {
     sub.remove();
   }
