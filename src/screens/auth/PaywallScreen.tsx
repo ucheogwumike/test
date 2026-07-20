@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { confirmAuth, markSetupComplete } from '../../store/slices/authSlice';
-import { startCheckout, fetchSubscriptionStatus } from '../../store/slices/billingSlice';
+import { startCheckout, confirmSubscriptionActive } from '../../store/slices/billingSlice';
 import { openBillingUrl } from '../../lib/billingCheckout';
 import type { PaywallScreenProps } from '../../types/navigation';
 
@@ -44,20 +44,18 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
     }
     // Open Stripe checkout in an in-app session (same bridge redirect as Google sign-in).
     const outcome = await openBillingUrl(res.payload as string);
-    if (outcome === 'cancelled') { setBusy(false); return; }
 
-    // 'success' OR 'dismissed': the redirect isn't always captured (depends on the
-    // backend BASE_URL matching the app's deep-link host), and payment may still have
-    // gone through — so confirm via /status either way (webhook-written, so retry).
-    let active = false;
-    for (let attempt = 0; attempt < 5 && !active; attempt++) {
-      const st = await dispatch(fetchSubscriptionStatus(true));
-      if ((st.payload as any)?.is_active) active = true;
-      else await new Promise(r => setTimeout(r, 2000));
-    }
+    // Never conclude "no payment" from the redirect alone — on Android the bridge
+    // callback often isn't captured, so a completed checkout can come back as
+    // 'cancelled'/'dismissed'. Always confirm against the server; when it did look
+    // like a deliberate cancel we just check once instead of polling.
+    const confirmed = await dispatch(
+      confirmSubscriptionActive({ attempts: outcome === 'cancelled' ? 1 : 8 }),
+    );
     setBusy(false);
-    if (active) enterApp();
-    else Alert.alert(
+    if (confirmed.payload === true) { enterApp(); return; }
+    if (outcome === 'cancelled') return; // genuine cancellation — no error to show
+    Alert.alert(
       'Payment not confirmed',
       "We couldn't confirm your subscription yet. If you completed checkout, give it a moment and try again.",
       [{ text: 'OK' }],

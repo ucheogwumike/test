@@ -15,6 +15,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAppSelector } from '../../hooks/useAppSelector';
 import { accountApi, notificationsApi } from '../../api/account';
+import ContactPicker from '../../components/ContactPicker';
+import type { ReachOutContact } from '../../types/api';
 import { intelligenceApi } from '../../api/intelligence';
 import type { OnboardingChatScreenProps } from '../../types/navigation';
 
@@ -28,10 +30,12 @@ type Step =
   | 'sleep'
   | 'heaviest'
   | 'hardestHours'
-  | 'supportCircle';
+  | 'supportCircle'
+  | 'reachOutContact';
 
 const STEP_ORDER: Step[] = [
-  'name', 'profession', 'state', 'energy', 'sleep', 'heaviest', 'hardestHours', 'supportCircle',
+  'name', 'profession', 'state', 'energy', 'sleep', 'heaviest', 'hardestHours',
+  'supportCircle', 'reachOutContact',
 ];
 const TOTAL_STEPS = STEP_ORDER.length;
 
@@ -44,6 +48,7 @@ const QUOTES: Record<Step, string> = {
   heaviest: "When I know what's sitting heaviest on you, I can meet you where it actually hurts — not somewhere general.",
   hardestHours: "Once I learn your timing, I can reach for you before the hard part — not just after it's already here.",
   supportCircle: "Here's something I want you to know from the start: I'm not trying to keep you here. When I'm not enough — and sometimes I won't be — I'll help you reach a real person who loves you. I've done my job when you need me less.",
+  reachOutContact: "Let's make that easy now, while things are calm. Pick one person, and when the hard moment comes I'll already know who to help you reach — no scrolling, no deciding.",
 };
 
 const HEADLINES: Record<Step, string> = {
@@ -55,9 +60,10 @@ const HEADLINES: Record<Step, string> = {
   heaviest: "What's sitting heaviest on you right now? Choose anything that fits.",
   hardestHours: 'When are your days usually hardest?',
   supportCircle: "Who's someone you'd want in your corner? You can always add more later.",
+  reachOutContact: 'Who should I help you reach when it gets heavy?',
 };
 
-const SKIPPABLE = new Set<Step>(['profession', 'state', 'energy', 'sleep', 'heaviest', 'hardestHours', 'supportCircle']);
+const SKIPPABLE = new Set<Step>(['profession', 'state', 'energy', 'sleep', 'heaviest', 'hardestHours', 'supportCircle', 'reachOutContact']);
 
 const PROFESSION_EXAMPLES = ['Night-shift nurse', 'Software engineer', 'Server', 'Family caregiver', 'Something else'];
 const MOOD_OPTIONS = ['Overwhelmed', 'Anxious', 'Tired', 'Numb', 'Okay', 'Good'];
@@ -196,6 +202,8 @@ export default function OnboardingChatScreen({ navigation }: OnboardingChatScree
   const [heaviestNote,    setHeaviestNote]    = useState('');
   const [selectedHours,   setSelectedHours]   = useState<string | null>(null);
   const [supportSelected, setSupportSelected] = useState<string[]>([]);
+  const [reachOutContact, setReachOutContact] = useState<ReachOutContact | null>(null);
+  const [showContactPicker, setShowContactPicker] = useState(false);
 
   const toggleInSet = (list: string[], key: string) =>
     list.includes(key) ? list.filter(k => k !== key) : [...list, key];
@@ -255,6 +263,9 @@ export default function OnboardingChatScreen({ navigation }: OnboardingChatScree
           user_hardest_hours:  hardestHoursLabel,
           user_support_circle: supportCircle,
         },
+        // Top-level (not part of the registration stat) so Reach Out can read it
+        // directly — see saveReachOutContact in authSlice.
+        ...(reachOutContact ? { reach_out_contact: reachOutContact } : {}),
       },
     })
       .then(() => notificationsApi.trigger('onboarding_complete').catch(() => {}))
@@ -483,12 +494,66 @@ export default function OnboardingChatScreen({ navigation }: OnboardingChatScree
       );
     }
 
+    if (step === 'reachOutContact') {
+      return (
+        <View style={styles.fieldBlock}>
+          <TouchableOpacity
+            style={styles.contactBtn}
+            onPress={() => setShowContactPicker(true)}
+            activeOpacity={0.75}
+          >
+            <Ionicons
+              name={reachOutContact ? 'person-circle-outline' : 'person-add-outline'}
+              size={20}
+              color="rgba(255,255,255,0.6)"
+            />
+            <View style={styles.contactBtnBody}>
+              <Text style={[styles.contactBtnText, reachOutContact && styles.contactBtnTextFilled]}>
+                {reachOutContact ? reachOutContact.name : 'Pick from contacts'}
+              </Text>
+              {!!reachOutContact?.phone && (
+                <Text style={styles.contactBtnPhone}>{reachOutContact.phone}</Text>
+              )}
+            </View>
+            {reachOutContact
+              ? <Ionicons name="checkmark-circle" size={20} color="rgba(100,210,120,0.9)" />
+              : <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.25)" />}
+          </TouchableOpacity>
+
+          {reachOutContact && (
+            <TouchableOpacity onPress={() => setReachOutContact(null)} activeOpacity={0.7}>
+              <Text style={styles.contactClear}>Remove</Text>
+            </TouchableOpacity>
+          )}
+
+          <Text style={styles.helperText}>
+            Only you can see this. You can change it any time from Reach Out.
+          </Text>
+        </View>
+      );
+    }
+
     return null;
   };
 
-  const isLastStep = step === 'supportCircle';
+  const isLastStep = step === 'reachOutContact';
 
   // ── Render ───────────────────────────────────────────────────────────────────
+
+  if (showContactPicker) {
+    return (
+      <View style={styles.container}>
+        <View style={styles.overlay} pointerEvents="none" />
+        <View style={{ flex: 1, paddingTop: insets.top + 10 }}>
+          <ContactPicker
+            title="Your person"
+            onCancel={() => setShowContactPicker(false)}
+            onSelect={(contact) => { setReachOutContact(contact); setShowContactPicker(false); }}
+          />
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>
@@ -622,6 +687,30 @@ const styles = StyleSheet.create({
   helperText: {
     fontSize: 13,
     color: 'rgba(255,255,255,0.5)',
+  },
+
+  // ── Reach Out contact step ──
+  contactBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: 'rgba(255,255,255,0.07)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 16,
+    marginBottom: 12,
+  },
+  contactBtnBody: { flex: 1, gap: 2 },
+  contactBtnText: { fontSize: 15, color: 'rgba(255,255,255,0.5)' },
+  contactBtnTextFilled: { color: '#fff', fontWeight: '600' },
+  contactBtnPhone: { fontSize: 13, color: 'rgba(255,255,255,0.45)' },
+  contactClear: {
+    fontSize: 13,
+    color: 'rgba(255,255,255,0.45)',
+    textDecorationLine: 'underline',
+    marginBottom: 12,
   },
 
   exampleLabel: {

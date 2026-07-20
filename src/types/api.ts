@@ -14,8 +14,16 @@ export interface User {
   meta_data?: {
     completed_resources?: string[];
     user_registration_stat?: Record<string, unknown>;
+    /** The person the user chose during onboarding as their go-to for Reach Out. */
+    reach_out_contact?: ReachOutContact;
     [key: string]: unknown;
   };
+}
+
+/** A saved "reach out" person. Phone may be empty when typed by hand. */
+export interface ReachOutContact {
+  name: string;
+  phone: string;
 }
 
 // ─── Common API envelope ──────────────────────────────────────────────────────

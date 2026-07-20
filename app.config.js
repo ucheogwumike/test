@@ -239,6 +239,12 @@ module.exports = {
     },
     android: {
       minSdkVersion: 26,
+      // minSdk 26 means every device uses the adaptive icon, so this block —
+      // not `icon` — is what actually shows in the launcher.
+      adaptiveIcon: {
+        foregroundImage: './assets/icon.png',
+        backgroundColor: '#2A6288',
+      },
       googleServicesFile: './google-services.json',
       predictiveBackGestureEnabled: false,
       softwareKeyboardLayoutMode: 'resize',
