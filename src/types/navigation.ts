@@ -21,7 +21,16 @@ export type AuthStackParamList = {
   Paywall: undefined;
   PremiumPlans: undefined;
   ForgotPassword: undefined;
-  PatternAfterOnboarding: undefined;
+  PatternAfterOnboarding: {
+    preferredName: string;
+    profession: string;
+    currentState: string;
+    energyLevel: number;
+    sleepState: string;
+    heaviestOn: string[];
+    hardestHours: string;
+    supportCircle: string[];
+  };
 };
 
 export type AppStackParamList = {

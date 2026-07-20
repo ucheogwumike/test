@@ -77,6 +77,30 @@ export default function HomeScreen() {
     checkTourStatus();
   }, []);
 
+  useEffect(() => {
+    const checkStartupTriggers = async () => {
+      try {
+        const [openSettings, initialTab] = await Promise.all([
+          AsyncStorage.getItem('@reviel:open_settings_on_start'),
+          AsyncStorage.getItem('@reviel:initial_tab_on_start'),
+        ]);
+
+        if (openSettings === 'true') {
+          await AsyncStorage.removeItem('@reviel:open_settings_on_start');
+          setSettingsOpen(true);
+        }
+
+        if (initialTab) {
+          await AsyncStorage.removeItem('@reviel:initial_tab_on_start');
+          setActiveTab(initialTab as Tab);
+        }
+      } catch (e) {
+        // Safe fallback
+      }
+    };
+    checkStartupTriggers();
+  }, []);
+
   const handleFinishTour = async () => {
     try {
       await AsyncStorage.setItem('@reviel:presence_tour_completed', 'true');

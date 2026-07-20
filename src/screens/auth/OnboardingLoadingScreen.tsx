@@ -65,8 +65,27 @@ export default function OnboardingLoadingScreen({ navigation, route }: Onboardin
   }, []);
 
   const handleStart = useCallback(() => {
-    navigation.navigate('Paywall');
-  }, [navigation]);
+    navigation.navigate('PatternAfterOnboarding', {
+      preferredName,
+      profession,
+      currentState,
+      energyLevel,
+      sleepState,
+      heaviestOn,
+      hardestHours,
+      supportCircle,
+    });
+  }, [
+    navigation,
+    preferredName,
+    profession,
+    currentState,
+    energyLevel,
+    sleepState,
+    heaviestOn,
+    hardestHours,
+    supportCircle,
+  ]);
 
   // ── Render ─────────────────────────────────────────────────────────────────
 
