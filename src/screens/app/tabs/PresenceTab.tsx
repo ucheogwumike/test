@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState, useCallback } from "react";
 import {
   View,
   Text,
@@ -9,6 +9,8 @@ import {
   TextInput,
   Platform,
   FlatList,
+  Modal,
+  Dimensions,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useAppSelector } from "../../../hooks/useAppSelector";
@@ -20,6 +22,16 @@ import {
 } from "../../../store/slices/intelligenceSlice";
 import type { ChatMessage } from "../../../store/slices/intelligenceSlice";
 import BroadcastingOrb from "../../../components/BroadcastingOrb";
+import {
+  ExpoSpeechRecognitionModule,
+  useSpeechRecognitionEvent,
+} from "expo-speech-recognition";
+import * as Speech from "expo-speech";
+
+const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get("window");
+
+// ─── Silence timeout (ms) after last partial result ───────────────────────────
+const SILENCE_TIMEOUT_MS = 2000;
 
 function stripHtml(html: string): string {
   return html
@@ -59,7 +71,7 @@ function SlideIn({ children }: { children: React.ReactNode }) {
   );
 }
 
-// ─── LoadingDots ──────────────────────────────────────────────────────────────
+// ─── Loading dots ─────────────────────────────────────────────────────────────
 
 function LoadingDots() {
   const dots = [
@@ -72,10 +84,10 @@ function LoadingDots() {
     const pulse = (anim: Animated.Value, delay: number) => {
       const run = () =>
         Animated.sequence([
-          Animated.delay(delay),
           Animated.timing(anim, {
             toValue: 1,
-            duration: 560,
+            duration: 480,
+            delay,
             easing: Easing.out(Easing.quad),
             useNativeDriver: true,
           }),
@@ -185,7 +197,7 @@ function ErrorRow({ userText, onRetry, onDismiss }: ErrorRowProps) {
         </View>
         <View style={styles.aiRow}>
           <Text style={styles.errorText}>
-            Reviel couldn{"’"}t respond. Check your connection and try again.
+            Reviel couldn{"'"}t respond. Check your connection and try again.
           </Text>
           <View style={styles.errorActions}>
             <TouchableOpacity
@@ -212,6 +224,295 @@ function ErrorRow({ userText, onRetry, onDismiss }: ErrorRowProps) {
         </View>
       </View>
     </SlideIn>
+  );
+}
+
+// ─── Voice Orb (animated mic visualiser) ─────────────────────────────────────
+
+function VoiceOrb({ active, speaking }: { active: boolean; speaking: boolean }) {
+  const ring1 = useRef(new Animated.Value(1)).current;
+  const ring2 = useRef(new Animated.Value(1)).current;
+  const ring3 = useRef(new Animated.Value(1)).current;
+  const loopRef = useRef<Animated.CompositeAnimation | null>(null);
+
+  useEffect(() => {
+    if (active || speaking) {
+      const pulse = (val: Animated.Value, delay: number) =>
+        Animated.loop(
+          Animated.sequence([
+            Animated.timing(val, {
+              toValue: 1.6,
+              duration: 900,
+              delay,
+              easing: Easing.out(Easing.quad),
+              useNativeDriver: true,
+            }),
+            Animated.timing(val, {
+              toValue: 1,
+              duration: 700,
+              easing: Easing.in(Easing.quad),
+              useNativeDriver: true,
+            }),
+          ])
+        );
+      loopRef.current = Animated.parallel([
+        pulse(ring1, 0),
+        pulse(ring2, 260),
+        pulse(ring3, 520),
+      ]);
+      loopRef.current.start();
+    } else {
+      loopRef.current?.stop();
+      [ring1, ring2, ring3].forEach((r) =>
+        Animated.timing(r, { toValue: 1, duration: 300, useNativeDriver: true }).start()
+      );
+    }
+    return () => loopRef.current?.stop();
+  }, [active, speaking]);
+
+  const ringColor = speaking ? "rgba(139,92,246," : "rgba(99,179,237,";
+
+  return (
+    <View style={voiceStyles.orbContainer}>
+      {[ring3, ring2, ring1].map((r, i) => (
+        <Animated.View
+          key={i}
+          style={[
+            voiceStyles.ring,
+            {
+              width: 90 + i * 30,
+              height: 90 + i * 30,
+              borderRadius: (90 + i * 30) / 2,
+              borderColor: `${ringColor}${0.12 - i * 0.03})`,
+              transform: [{ scale: r }],
+            },
+          ]}
+        />
+      ))}
+      <View
+        style={[
+          voiceStyles.orbCore,
+          speaking && { backgroundColor: "rgba(139,92,246,0.85)" },
+        ]}
+      >
+        <Ionicons
+          name={speaking ? "volume-high" : "mic"}
+          size={32}
+          color="#ffffff"
+        />
+      </View>
+    </View>
+  );
+}
+
+// ─── Voice Overlay ────────────────────────────────────────────────────────────
+
+interface VoiceOverlayProps {
+  visible: boolean;
+  onClose: () => void;
+  onTranscript: (text: string) => void;
+  isSpeaking: boolean;
+}
+
+function VoiceOverlay({ visible, onClose, onTranscript, isSpeaking }: VoiceOverlayProps) {
+  const [isListening, setIsListening] = useState(false);
+  const [partial, setPartial] = useState("");
+  const [status, setStatus] = useState<"idle" | "listening" | "processing">("idle");
+  const silenceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastPartialRef = useRef("");
+  const overlayAnim = useRef(new Animated.Value(0)).current;
+  const hasSubmitted = useRef(false);
+
+  // ── Animate in/out ──────────────────────────────────────────────────────────
+  useEffect(() => {
+    Animated.timing(overlayAnim, {
+      toValue: visible ? 1 : 0,
+      duration: 320,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start(() => {
+      if (!visible) {
+        setPartial("");
+        setStatus("idle");
+        setIsListening(false);
+        hasSubmitted.current = false;
+      }
+    });
+  }, [visible]);
+
+  // ── Auto-start when overlay opens ───────────────────────────────────────────
+  useEffect(() => {
+    if (visible && !isListening) {
+      startListening();
+    }
+    if (!visible) {
+      stopListening();
+    }
+  }, [visible]);
+
+  // ── Speech recognition events ───────────────────────────────────────────────
+  useSpeechRecognitionEvent("start", () => {
+    setIsListening(true);
+    setStatus("listening");
+    hasSubmitted.current = false;
+  });
+
+  useSpeechRecognitionEvent("end", () => {
+    setIsListening(false);
+    if (!hasSubmitted.current && lastPartialRef.current.trim()) {
+      submitTranscript(lastPartialRef.current.trim());
+    } else {
+      setStatus("idle");
+    }
+  });
+
+  useSpeechRecognitionEvent("result", (evt) => {
+    const text = evt.results?.[0]?.transcript ?? "";
+    lastPartialRef.current = text;
+    setPartial(text);
+
+    // Reset silence timer on every new result
+    if (silenceTimer.current) clearTimeout(silenceTimer.current);
+    if (!evt.isFinal) {
+      silenceTimer.current = setTimeout(() => {
+        // User stopped speaking — finalise
+        if (lastPartialRef.current.trim() && !hasSubmitted.current) {
+          ExpoSpeechRecognitionModule.stop();
+        }
+      }, SILENCE_TIMEOUT_MS);
+    } else if (evt.isFinal && text.trim()) {
+      submitTranscript(text.trim());
+    }
+  });
+
+  useSpeechRecognitionEvent("error", (evt) => {
+    // no-speech is expected when silence occurs — just close gracefully
+    if (evt.error !== "no-speech") {
+      console.warn("Speech recognition error:", evt.error);
+    }
+    setIsListening(false);
+    setStatus("idle");
+  });
+
+  const startListening = useCallback(async () => {
+    try {
+      const perm = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+      if (!perm.granted) return;
+      setPartial("");
+      lastPartialRef.current = "";
+      hasSubmitted.current = false;
+      ExpoSpeechRecognitionModule.start({
+        lang: "en-US",
+        interimResults: true,
+        continuous: true,
+      });
+    } catch (e) {
+      console.warn("Could not start speech recognition", e);
+    }
+  }, []);
+
+  const stopListening = useCallback(() => {
+    if (silenceTimer.current) clearTimeout(silenceTimer.current);
+    try {
+      ExpoSpeechRecognitionModule.stop();
+    } catch (_) {}
+  }, []);
+
+  const submitTranscript = (text: string) => {
+    if (hasSubmitted.current) return;
+    hasSubmitted.current = true;
+    if (silenceTimer.current) clearTimeout(silenceTimer.current);
+    setStatus("processing");
+    setPartial(text);
+    onTranscript(text);
+    setTimeout(() => onClose(), 400);
+  };
+
+  const handleClose = () => {
+    stopListening();
+    onClose();
+  };
+
+  const translateY = overlayAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [SCREEN_H * 0.4, 0],
+  });
+
+  const statusLabel =
+    isSpeaking
+      ? "Reviel is speaking…"
+      : status === "listening"
+      ? "Listening…"
+      : status === "processing"
+      ? "Got it…"
+      : "Tap mic to speak";
+
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="none"
+      onRequestClose={handleClose}
+      statusBarTranslucent
+    >
+      <View style={voiceStyles.backdrop}>
+        <Animated.View
+          style={[
+            voiceStyles.sheet,
+            {
+              opacity: overlayAnim,
+              transform: [{ translateY }],
+            },
+          ]}
+        >
+          {/* Close */}
+          <TouchableOpacity style={voiceStyles.closeBtn} onPress={handleClose} activeOpacity={0.7}>
+            <Ionicons name="chevron-down" size={22} color="rgba(255,255,255,0.6)" />
+          </TouchableOpacity>
+
+          {/* Orb visualiser */}
+          <VoiceOrb active={isListening && !isSpeaking} speaking={isSpeaking} />
+
+          {/* Status label */}
+          <Text style={voiceStyles.statusLabel}>{statusLabel}</Text>
+
+          {/* Partial transcript */}
+          <View style={voiceStyles.transcriptBox}>
+            {partial ? (
+              <Text style={voiceStyles.transcriptText}>{partial}</Text>
+            ) : (
+              <Text style={voiceStyles.transcriptPlaceholder}>
+                {isSpeaking ? "" : "Your words will appear here…"}
+              </Text>
+            )}
+          </View>
+
+          {/* Manual submit / re-listen */}
+          <View style={voiceStyles.actions}>
+            {partial && !isSpeaking && status !== "processing" && (
+              <TouchableOpacity
+                style={voiceStyles.sendVoiceBtn}
+                onPress={() => submitTranscript(partial.trim())}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="arrow-up" size={18} color="#fff" />
+                <Text style={voiceStyles.sendVoiceBtnText}>Send</Text>
+              </TouchableOpacity>
+            )}
+            {status === "idle" && !isSpeaking && (
+              <TouchableOpacity
+                style={voiceStyles.relistenBtn}
+                onPress={startListening}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="mic" size={18} color="rgba(255,255,255,0.7)" />
+                <Text style={voiceStyles.relistenText}>Tap to speak</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        </Animated.View>
+      </View>
+    </Modal>
   );
 }
 
@@ -248,8 +549,35 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
   const user = useAppSelector((s) => s.auth.user);
   const [message, setMessage] = useState("");
   const [showHistory, setShowHistory] = useState(true);
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const prevResponseRef = useRef<string | null>(null);
   const hasMessages = messages.length > 0;
   const showChatContent = hasMessages || isLoading || !!error;
+
+  // ── TTS: read Reviel's latest response aloud ────────────────────────────────
+  useEffect(() => {
+    if (!lastResponse) return;
+    const responseText = stripHtml(lastResponse.message ?? "");
+    if (!responseText || responseText === prevResponseRef.current) return;
+    prevResponseRef.current = responseText;
+    Speech.stop().then(() => {
+      setIsSpeaking(true);
+      Speech.speak(responseText, {
+        language: "en-US",
+        onDone: () => setIsSpeaking(false),
+        onStopped: () => setIsSpeaking(false),
+        onError: () => setIsSpeaking(false),
+      });
+    });
+  }, [lastResponse]);
+
+  // ── Stop TTS when screen unmounts ───────────────────────────────────────────
+  useEffect(() => {
+    return () => {
+      Speech.stop().catch(() => {});
+    };
+  }, []);
 
   const exerciseCTA: { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void } | null =
     hasMessages && lastResponse
@@ -308,16 +636,25 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
   }, [hasMessages]);
 
   // ── Handlers ──────────────────────────────────────────────────────────────
-  const handleSend = () => {
-    const text = message.trim();
-    if (!text || isLoading) return;
-    setMessage("");
+  const dispatchMessage = (text: string) => {
     setShowHistory(false);
     setTimeout(() => {
       dispatch(clearMessages());
       dispatch(sendMessage({ message: text, user_id: user?.user_id ?? "anonymous" }));
       setShowHistory(true);
     }, 300);
+  };
+
+  const handleSend = () => {
+    const text = message.trim();
+    if (!text || isLoading) return;
+    setMessage("");
+    dispatchMessage(text);
+  };
+
+  const handleVoiceTranscript = (text: string) => {
+    if (!text || isLoading) return;
+    dispatchMessage(text);
   };
 
   const handleRetry = () => {
@@ -441,14 +778,29 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
         >
           <Ionicons name="arrow-up" size={18} color="#ffffff" />
         </TouchableOpacity>
-        <TouchableOpacity style={styles.micBtn} activeOpacity={0.8}>
+        <TouchableOpacity
+          style={[styles.micBtn, isSpeaking && styles.micBtnSpeaking]}
+          activeOpacity={0.8}
+          onPress={() => {
+            Speech.stop().then(() => setIsSpeaking(false)).catch(() => {});
+            setVoiceOpen(true);
+          }}
+        >
           <Ionicons
-            name="mic-outline"
+            name={isSpeaking ? "volume-high-outline" : "mic-outline"}
             size={20}
-            color="rgba(255,255,255,0.85)"
+            color={isSpeaking ? "#ffffff" : "rgba(255,255,255,0.85)"}
           />
         </TouchableOpacity>
       </View>
+
+      {/* ── Voice overlay ─────────────────────────────────────────────────── */}
+      <VoiceOverlay
+        visible={voiceOpen}
+        onClose={() => setVoiceOpen(false)}
+        onTranscript={handleVoiceTranscript}
+        isSpeaking={isSpeaking}
+      />
     </View>
   );
 }
@@ -647,6 +999,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  micBtnSpeaking: {
+    backgroundColor: "rgba(139,92,246,0.45)",
+  },
 
   // ── Clear button ────────────────────────────────────────────────────────────
   chatHeader: {
@@ -685,5 +1040,133 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "500",
     color: "rgba(255,255,255,0.85)",
+  },
+});
+
+// ─── Voice overlay styles ─────────────────────────────────────────────────────
+
+const voiceStyles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    justifyContent: "flex-end",
+    backgroundColor: "rgba(4,12,28,0.72)",
+  },
+  sheet: {
+    backgroundColor: "rgba(10,14,30,0.97)",
+    borderTopLeftRadius: 32,
+    borderTopRightRadius: 32,
+    paddingHorizontal: 28,
+    paddingBottom: Platform.OS === "ios" ? 44 : 28,
+    paddingTop: 20,
+    alignItems: "center",
+    minHeight: SCREEN_H * 0.5,
+    borderTopWidth: 1,
+    borderColor: "rgba(255,255,255,0.1)",
+  },
+  closeBtn: {
+    alignSelf: "center",
+    padding: 8,
+    marginBottom: 12,
+  },
+
+  // ── Orb ────────────────────────────────────────────────────────────────────
+  orbContainer: {
+    width: 160,
+    height: 160,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 24,
+    marginTop: 8,
+  },
+  ring: {
+    position: "absolute",
+    borderWidth: 1.5,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  orbCore: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    backgroundColor: "rgba(99,179,237,0.75)",
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#63B3ED",
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.9,
+    shadowRadius: 20,
+    elevation: 10,
+  },
+
+  // ── Status ─────────────────────────────────────────────────────────────────
+  statusLabel: {
+    fontSize: 15,
+    fontWeight: "600",
+    color: "rgba(255,255,255,0.7)",
+    letterSpacing: 0.5,
+    marginBottom: 20,
+  },
+
+  // ── Transcript ─────────────────────────────────────────────────────────────
+  transcriptBox: {
+    width: "100%",
+    minHeight: 70,
+    backgroundColor: "rgba(255,255,255,0.06)",
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.12)",
+    paddingHorizontal: 18,
+    paddingVertical: 14,
+    marginBottom: 24,
+  },
+  transcriptText: {
+    color: "#ffffff",
+    fontSize: 17,
+    lineHeight: 24,
+    textAlign: "center",
+  },
+  transcriptPlaceholder: {
+    color: "rgba(255,255,255,0.3)",
+    fontSize: 15,
+    textAlign: "center",
+    lineHeight: 22,
+  },
+
+  // ── Action buttons ─────────────────────────────────────────────────────────
+  actions: {
+    flexDirection: "row",
+    gap: 12,
+    alignItems: "center",
+  },
+  sendVoiceBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "rgba(99,179,237,0.25)",
+    borderRadius: 24,
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderWidth: 1,
+    borderColor: "rgba(99,179,237,0.5)",
+  },
+  sendVoiceBtnText: {
+    color: "#ffffff",
+    fontSize: 15,
+    fontWeight: "600",
+  },
+  relistenBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "rgba(255,255,255,0.08)",
+    borderRadius: 24,
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.18)",
+  },
+  relistenText: {
+    color: "rgba(255,255,255,0.7)",
+    fontSize: 15,
   },
 });
