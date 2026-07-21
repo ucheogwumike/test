@@ -27,6 +27,10 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
   const dispatch = useAppDispatch();
   const [busy, setBusy] = useState(false);
 
+  const goToPatterns = () => {
+    navigation.navigate('PatternAfterOnboarding');
+  };
+
   const enterApp = () => {
     dispatch(confirmAuth());
     dispatch(markSetupComplete());
@@ -38,7 +42,7 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
     if ((res as any).meta?.requestStatus === 'rejected') {
       setBusy(false);
       const msg = (res.payload as string) ?? 'Could not start checkout';
-      if (/already have an active subscription/i.test(msg)) { enterApp(); return; }
+      if (/already have an active subscription/i.test(msg)) { goToPatterns(); return; }
       Alert.alert('Checkout', msg);
       return;
     }
