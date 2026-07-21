@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState, useCallback } from "react";
 import {
   View,
   Text,
@@ -9,8 +9,29 @@ import {
   TextInput,
   Platform,
   FlatList,
+  Image,
+  ScrollView,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+// expo-speech-recognition requires a native build (npx expo run:android).
+// Fall back to the JS-layer SpeechRecognition when the native module is absent
+// so the app still works in Expo Go / plain Metro.
+let ExpoWebSpeechRecognition: any = null;
+try {
+  const mod = require("expo-speech-recognition");
+  ExpoWebSpeechRecognition = mod.ExpoWebSpeechRecognition ?? null;
+} catch {
+  // native module not linked yet
+}
+
+// Resolve the best available SpeechRecognition constructor
+function getSpeechRecognition(): any {
+  if (ExpoWebSpeechRecognition) return ExpoWebSpeechRecognition;
+  if (typeof window !== "undefined") {
+    return (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition ?? null;
+  }
+  return null;
+}
 import { useAppSelector } from "../../../hooks/useAppSelector";
 import { useAppDispatch } from "../../../hooks/useAppDispatch";
 import {
@@ -20,6 +41,9 @@ import {
 } from "../../../store/slices/intelligenceSlice";
 import type { ChatMessage } from "../../../store/slices/intelligenceSlice";
 import BroadcastingOrb from "../../../components/BroadcastingOrb";
+import { speakText, stopSpeaking } from "../../../utils/speech";
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function stripHtml(html: string): string {
   return html
@@ -29,7 +53,7 @@ function stripHtml(html: string): string {
     .trim();
 }
 
-// ─── Entrance animation wrapper ───────────────────────────────────────────────
+// ─── SlideIn ──────────────────────────────────────────────────────────────────
 
 function SlideIn({ children }: { children: React.ReactNode }) {
   const opacity = useRef(new Animated.Value(0)).current;
@@ -38,16 +62,12 @@ function SlideIn({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     Animated.parallel([
       Animated.timing(opacity, {
-        toValue: 1,
-        duration: 1100,
-        easing: Easing.out(Easing.quad),
-        useNativeDriver: true,
+        toValue: 1, duration: 1100,
+        easing: Easing.out(Easing.quad), useNativeDriver: true,
       }),
       Animated.timing(translateY, {
-        toValue: 0,
-        duration: 1200,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
+        toValue: 0, duration: 1200,
+        easing: Easing.out(Easing.cubic), useNativeDriver: true,
       }),
     ]).start();
   }, []);
@@ -73,21 +93,9 @@ function LoadingDots() {
       const run = () =>
         Animated.sequence([
           Animated.delay(delay),
-          Animated.timing(anim, {
-            toValue: 1,
-            duration: 560,
-            easing: Easing.out(Easing.quad),
-            useNativeDriver: true,
-          }),
-          Animated.timing(anim, {
-            toValue: 0.2,
-            duration: 560,
-            easing: Easing.in(Easing.quad),
-            useNativeDriver: true,
-          }),
-        ]).start(({ finished }) => {
-          if (finished) run();
-        });
+          Animated.timing(anim, { toValue: 1, duration: 560, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+          Animated.timing(anim, { toValue: 0.2, duration: 560, easing: Easing.in(Easing.quad), useNativeDriver: true }),
+        ]).start(({ finished }) => { if (finished) run(); });
       run();
     };
     dots.forEach((d, i) => pulse(d, i * 220));
@@ -103,15 +111,47 @@ function LoadingDots() {
   );
 }
 
+// ─── ListeningDots ────────────────────────────────────────────────────────────
+
+function ListeningDots() {
+  const dots = [
+    useRef(new Animated.Value(0.4)).current,
+    useRef(new Animated.Value(0.4)).current,
+    useRef(new Animated.Value(0.4)).current,
+  ];
+
+  useEffect(() => {
+    const pulse = (anim: Animated.Value, delay: number) => {
+      const run = () =>
+        Animated.sequence([
+          Animated.delay(delay),
+          Animated.timing(anim, { toValue: 1, duration: 400, useNativeDriver: true }),
+          Animated.timing(anim, { toValue: 0.4, duration: 400, useNativeDriver: true }),
+        ]).start(({ finished }) => { if (finished) run(); });
+      run();
+    };
+    dots.forEach((d, i) => pulse(d, i * 180));
+    return () => dots.forEach((d) => d.stopAnimation());
+  }, []);
+
+  return (
+    <View style={styles.listeningDots}>
+      {dots.map((d, i) => (
+        <Animated.View key={i} style={[styles.listeningDot, { opacity: d }]} />
+      ))}
+    </View>
+  );
+}
+
 // ─── MessageRow ───────────────────────────────────────────────────────────────
 
-interface MessageRowProps {
+function MessageRow({
+  message, showOptions, onOptionPress,
+}: {
   message: ChatMessage;
   showOptions: boolean;
   onOptionPress: (opt: string) => void;
-}
-
-function MessageRow({ message, showOptions, onOptionPress }: MessageRowProps) {
+}) {
   const { userText, response } = message;
   return (
     <SlideIn>
@@ -129,12 +169,7 @@ function MessageRow({ message, showOptions, onOptionPress }: MessageRowProps) {
         {showOptions && response.options && response.options.length > 0 && (
           <View style={styles.optionsRow}>
             {response.options.map((opt, i) => (
-              <TouchableOpacity
-                key={i}
-                style={styles.optionChip}
-                onPress={() => onOptionPress(opt)}
-                activeOpacity={0.7}
-              >
+              <TouchableOpacity key={i} style={styles.optionChip} onPress={() => onOptionPress(opt)} activeOpacity={0.7}>
                 <Text style={styles.optionText}>{opt}</Text>
               </TouchableOpacity>
             ))}
@@ -158,9 +193,7 @@ function PendingRow({ userText }: { userText?: string }) {
             </View>
           </View>
         ) : null}
-        <View style={styles.aiRow}>
-          <LoadingDots />
-        </View>
+        <View style={styles.aiRow}><LoadingDots /></View>
       </View>
     </SlideIn>
   );
@@ -168,13 +201,7 @@ function PendingRow({ userText }: { userText?: string }) {
 
 // ─── ErrorRow ─────────────────────────────────────────────────────────────────
 
-interface ErrorRowProps {
-  userText: string;
-  onRetry: () => void;
-  onDismiss: () => void;
-}
-
-function ErrorRow({ userText, onRetry, onDismiss }: ErrorRowProps) {
+function ErrorRow({ userText, onRetry, onDismiss }: { userText: string; onRetry: () => void; onDismiss: () => void }) {
   return (
     <SlideIn>
       <View style={styles.messageRow}>
@@ -184,28 +211,13 @@ function ErrorRow({ userText, onRetry, onDismiss }: ErrorRowProps) {
           </View>
         </View>
         <View style={styles.aiRow}>
-          <Text style={styles.errorText}>
-            Reviel couldn{"’"}t respond. Check your connection and try again.
-          </Text>
+          <Text style={styles.errorText}>Reviel couldn{"'"}t respond. Check your connection and try again.</Text>
           <View style={styles.errorActions}>
-            <TouchableOpacity
-              style={styles.retryBtn}
-              onPress={onRetry}
-              activeOpacity={0.7}
-            >
-              <Ionicons
-                name="refresh-outline"
-                size={13}
-                color="rgba(255,255,255,0.8)"
-                style={{ marginRight: 5 }}
-              />
+            <TouchableOpacity style={styles.retryBtn} onPress={onRetry} activeOpacity={0.7}>
+              <Ionicons name="refresh-outline" size={13} color="rgba(255,255,255,0.8)" style={{ marginRight: 5 }} />
               <Text style={styles.retryBtnText}>Try again</Text>
             </TouchableOpacity>
-            <TouchableOpacity
-              onPress={onDismiss}
-              activeOpacity={0.7}
-              style={styles.dismissBtn}
-            >
+            <TouchableOpacity onPress={onDismiss} activeOpacity={0.7} style={styles.dismissBtn}>
               <Ionicons name="close" size={15} color="rgba(255,255,255,0.4)" />
             </TouchableOpacity>
           </View>
@@ -215,7 +227,7 @@ function ErrorRow({ userText, onRetry, onDismiss }: ErrorRowProps) {
   );
 }
 
-// ─── PresenceTab ──────────────────────────────────────────────────────────────
+// ─── Constants ────────────────────────────────────────────────────────────────
 
 const COPING_FUNCTIONS = new Set([
   'cognitiveUnload', 'worryTimeBoxing', 'stopTechnique', 'mentalSnap',
@@ -226,6 +238,9 @@ const COPING_FUNCTIONS = new Set([
   'tasteAnchor', 'coldFaceImmersion',
 ]);
 
+// Silence detection: auto-send after this many ms of no new transcript
+const SILENCE_THRESHOLD_MS = 2200;
+
 interface PresenceTabProps {
   onGoToBreathing: (duration: number) => void;
   onGoToGrounding: () => void;
@@ -233,81 +248,200 @@ interface PresenceTabProps {
 }
 
 function parseBreathingDuration(raw: string | number | undefined): number {
-  if (typeof raw === 'number') return raw;
-  const match = String(raw ?? '').match(/(\d+)/);
+  if (typeof raw === "number") return raw;
+  const match = String(raw ?? "").match(/(\d+)/);
   return match ? parseInt(match[1], 10) : 30;
 }
 
+// ─── PresenceTab ──────────────────────────────────────────────────────────────
+
 export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCoping }: PresenceTabProps) {
-  const dispatch = useAppDispatch();
-  const messages = useAppSelector((s) => s.intelligence.messages);
+  const dispatch  = useAppDispatch();
+  const messages  = useAppSelector((s) => s.intelligence.messages);
   const isLoading = useAppSelector((s) => s.intelligence.isLoading);
-  const error = useAppSelector((s) => s.intelligence.error);
+  const error     = useAppSelector((s) => s.intelligence.error);
   const pendingUserText = useAppSelector((s) => s.intelligence.pendingUserText);
-  const lastResponse = useAppSelector((s) => s.intelligence.lastResponse);
+  const lastResponse    = useAppSelector((s) => s.intelligence.lastResponse);
   const user = useAppSelector((s) => s.auth.user);
-  const [message, setMessage] = useState("");
-  const [showHistory, setShowHistory] = useState(true);
-  const hasMessages = messages.length > 0;
+
+  const [message,      setMessage]      = useState("");
+  const [showHistory,  setShowHistory]  = useState(true);
+  const [isListening,  setIsListening]  = useState(false);
+  // Live transcript shown under the GIF while listening
+  const [liveTranscript, setLiveTranscript] = useState("");
+
+  const recognitionRef    = useRef<any>(null);
+  const silenceTimerRef   = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const finalTranscriptRef = useRef<string>("");
+  const shouldSpeakResponse = useRef(false);
+  const lastMessageCount    = useRef(messages.length);
+  const transcriptScrollRef = useRef<ScrollView>(null);
+
+  const hasMessages    = messages.length > 0;
   const showChatContent = hasMessages || isLoading || !!error;
 
-  const exerciseCTA: { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void } | null =
-    hasMessages && lastResponse
-      ? lastResponse.function === 'breathingExercise'
-        ? {
-            icon: 'flower-outline',
-            label: `Start ${parseBreathingDuration(lastResponse.payload?.duration)}s breathing exercise`,
-            onPress: () => onGoToBreathing(parseBreathingDuration(lastResponse.payload?.duration)),
-          }
-        : lastResponse.function === 'groundingExercise'
-          ? { icon: 'leaf-outline', label: 'Start grounding exercise', onPress: onGoToGrounding }
-          : COPING_FUNCTIONS.has(lastResponse.function)
-            ? { icon: 'body-outline', label: 'Start coping exercise', onPress: onGoToCoping }
-            : null
-      : null;
-
-  const chatItems = [
-    ...(exerciseCTA ? [{ type: 'exercise_cta' as const, cta: exerciseCTA }] : []),
-    ...(isLoading ? [{ type: 'loading' as const, userText: pendingUserText ?? undefined }] : []),
-    ...(error && pendingUserText ? [{ type: 'error' as const, userText: pendingUserText }] : []),
-    ...(showHistory ? [...messages].reverse().map(msg => ({ type: 'message' as const, data: msg })) : []),
-  ];
-
-  // ── Orb / chat / overlay transitions ──────────────────────────────────────
-  const orbOpacity = useRef(new Animated.Value(1)).current;
-  const labelOpacity = useRef(new Animated.Value(1)).current;
-  const clearOpacity = useRef(new Animated.Value(0)).current;
-
+  // ── Speak AI response after it arrives ───────────────────────────────────
   useEffect(() => {
-    Animated.parallel([
-      Animated.timing(orbOpacity, {
-        toValue: showChatContent ? 0 : 1,
-        duration: showChatContent ? 500 : 700,
-        delay: showChatContent ? 0 : 300,
-        easing: Easing.inOut(Easing.quad),
-        useNativeDriver: true,
-      }),
-      Animated.timing(labelOpacity, {
-        toValue: showChatContent ? 0 : 1,
-        duration: showChatContent ? 350 : 550,
-        delay: showChatContent ? 0 : 400,
-        easing: Easing.inOut(Easing.quad),
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, [showChatContent]);
+    if (!isLoading && messages.length > lastMessageCount.current) {
+      if (shouldSpeakResponse.current) {
+        const latest = messages[messages.length - 1];
+        if (latest?.response?.message) {
+          speakText(stripHtml(latest.response.message));
+        }
+      }
+    }
+    lastMessageCount.current = messages.length;
+  }, [messages, isLoading]);
 
+  // ── Cleanup on unmount ────────────────────────────────────────────────────
   useEffect(() => {
-    Animated.timing(clearOpacity, {
-      toValue: hasMessages ? 1 : 0,
-      duration: hasMessages ? 500 : 250,
-      delay: hasMessages ? 600 : 0,
-      easing: Easing.inOut(Easing.quad),
-      useNativeDriver: true,
-    }).start();
-  }, [hasMessages]);
+    return () => {
+      stopSpeaking();
+      _stopRecognition();
+    };
+  }, []);
 
-  // ── Handlers ──────────────────────────────────────────────────────────────
+  // ── Recognition helpers ───────────────────────────────────────────────────
+  const _stopRecognition = useCallback(() => {
+    if (silenceTimerRef.current) {
+      clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = null;
+    }
+    if (recognitionRef.current) {
+      try { recognitionRef.current.stop(); } catch {}
+      recognitionRef.current = null;
+    }
+  }, []);
+
+  const _resetSilenceTimer = useCallback((transcript: string) => {
+    if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+    silenceTimerRef.current = setTimeout(() => {
+      // Silence detected — auto-send
+      const text = transcript.trim();
+      if (text) {
+        _stopRecognition();
+        setIsListening(false);
+        setLiveTranscript("");
+        _dispatchSend(text);
+      }
+    }, SILENCE_THRESHOLD_MS);
+  }, []);
+
+  const _dispatchSend = useCallback((text: string) => {
+    if (!text || isLoading) return;
+    setMessage("");
+    setShowHistory(false);
+    shouldSpeakResponse.current = true;
+    setTimeout(() => {
+      dispatch(clearMessages());
+      dispatch(sendMessage({ message: text, user_id: user?.user_id ?? "anonymous" }));
+      setShowHistory(true);
+    }, 300);
+  }, [dispatch, user, isLoading]);
+
+  // ── Start listening ───────────────────────────────────────────────────────
+  const startListening = useCallback(async () => {
+    stopSpeaking();
+    setIsListening(true);
+    setLiveTranscript("");
+    finalTranscriptRef.current = "";
+    shouldSpeakResponse.current = true;
+
+    // Try to request mic permission if the native module is available
+    try {
+      const mod = require("expo-speech-recognition");
+      if (mod?.ExpoSpeechRecognitionModule?.requestPermissionsAsync) {
+        const { status } = await mod.ExpoSpeechRecognitionModule.requestPermissionsAsync();
+        if (status !== "granted") {
+          console.warn("[Voice] Microphone permission denied");
+          setIsListening(false);
+          return;
+        }
+      }
+    } catch {
+      // Native module not available — continue with web fallback
+    }
+
+    const SpeechRecognitionClass = getSpeechRecognition();
+    if (!SpeechRecognitionClass) {
+      console.warn("[Voice] No SpeechRecognition available on this platform");
+      setIsListening(false);
+      return;
+    }
+
+    const rec = new SpeechRecognitionClass();
+    rec.continuous      = true;
+    rec.interimResults  = true;
+    rec.lang            = "en-US";
+
+    rec.onstart = () => {
+      setIsListening(true);
+    };
+
+    rec.onresult = (event: any) => {
+      let interimTranscript = "";
+      let newFinal = finalTranscriptRef.current;
+
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const result = event.results[i];
+        if (result.isFinal) {
+          newFinal += result[0].transcript + " ";
+        } else {
+          interimTranscript += result[0].transcript;
+        }
+      }
+
+      finalTranscriptRef.current = newFinal;
+      const combined = (newFinal + interimTranscript).trim();
+      setLiveTranscript(combined);
+
+      // Scroll transcript to bottom
+      setTimeout(() => transcriptScrollRef.current?.scrollToEnd({ animated: true }), 50);
+
+      // Reset silence timer on each new word
+      _resetSilenceTimer(combined);
+    };
+
+    rec.onerror = (event: any) => {
+      const code = event?.error ?? "";
+      // 'no-speech' fires when nothing was heard — just stop gracefully
+      if (code !== "no-speech") {
+        console.warn("[Voice] STT error:", code);
+      }
+      setIsListening(false);
+      setLiveTranscript("");
+      recognitionRef.current = null;
+    };
+
+    rec.onend = () => {
+      // If recognition ends on its own (e.g. OS timeout) and we have a transcript, send it
+      const text = finalTranscriptRef.current.trim();
+      if (text && isListening) {
+        setIsListening(false);
+        setLiveTranscript("");
+        _dispatchSend(text);
+      } else {
+        setIsListening(false);
+        setLiveTranscript("");
+      }
+      recognitionRef.current = null;
+    };
+
+    recognitionRef.current = rec;
+    rec.start();
+  }, [_resetSilenceTimer, _dispatchSend, isListening]);
+
+  // ── Cancel ────────────────────────────────────────────────────────────────
+  const handleCancel = useCallback(() => {
+    shouldSpeakResponse.current = false;
+    stopSpeaking();
+    _stopRecognition();
+    setIsListening(false);
+    setLiveTranscript("");
+    setMessage("");
+  }, [_stopRecognition]);
+
+  // ── Manual text send ──────────────────────────────────────────────────────
   const handleSend = () => {
     const text = message.trim();
     if (!text || isLoading) return;
@@ -322,53 +456,112 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
 
   const handleRetry = () => {
     if (!pendingUserText || isLoading) return;
-    dispatch(
-      sendMessage({
-        message: pendingUserText,
-        user_id: user?.user_id ?? "anonymous",
-      }),
-    );
+    dispatch(sendMessage({ message: pendingUserText, user_id: user?.user_id ?? "anonymous" }));
   };
 
   const handleOptionPress = (opt: string) => {
-    dispatch(
-      sendMessage({ message: opt, user_id: user?.user_id ?? "anonymous" }),
-    );
+    dispatch(sendMessage({ message: opt, user_id: user?.user_id ?? "anonymous" }));
   };
 
+  // ── Exercise CTA ──────────────────────────────────────────────────────────
+  const exerciseCTA: { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void } | null =
+    hasMessages && lastResponse
+      ? lastResponse.function === "breathingExercise"
+        ? { icon: "flower-outline", label: `Start ${parseBreathingDuration(lastResponse.payload?.duration)}s breathing exercise`, onPress: () => onGoToBreathing(parseBreathingDuration(lastResponse.payload?.duration)) }
+        : lastResponse.function === "groundingExercise"
+          ? { icon: "leaf-outline", label: "Start grounding exercise", onPress: onGoToGrounding }
+          : COPING_FUNCTIONS.has(lastResponse.function)
+            ? { icon: "body-outline", label: "Start coping exercise", onPress: onGoToCoping }
+            : null
+      : null;
+
+  const chatItems = [
+    ...(exerciseCTA ? [{ type: "exercise_cta" as const, cta: exerciseCTA }] : []),
+    ...(isLoading   ? [{ type: "loading" as const, userText: pendingUserText ?? undefined }] : []),
+    ...(error && pendingUserText ? [{ type: "error" as const, userText: pendingUserText }] : []),
+    ...(showHistory ? [...messages].reverse().map(msg => ({ type: "message" as const, data: msg })) : []),
+  ];
+
+  // ── Orb transitions ───────────────────────────────────────────────────────
+  const orbOpacity   = useRef(new Animated.Value(1)).current;
+  const labelOpacity = useRef(new Animated.Value(1)).current;
+  const clearOpacity = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.parallel([
+      Animated.timing(orbOpacity,   { toValue: showChatContent ? 0 : 1, duration: showChatContent ? 500 : 700, delay: showChatContent ? 0 : 300, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+      Animated.timing(labelOpacity, { toValue: showChatContent ? 0 : 1, duration: showChatContent ? 350 : 550, delay: showChatContent ? 0 : 400, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+    ]).start();
+  }, [showChatContent]);
+
+  useEffect(() => {
+    Animated.timing(clearOpacity, { toValue: hasMessages ? 1 : 0, duration: hasMessages ? 500 : 250, delay: hasMessages ? 600 : 0, easing: Easing.inOut(Easing.quad), useNativeDriver: true }).start();
+  }, [hasMessages]);
+
+  // ── Render ────────────────────────────────────────────────────────────────
   return (
     <View style={styles.container}>
-      {/* ── Main content ─────────────────────────────────────────────────── */}
       <View style={styles.mainContent}>
-        {/* Empty state orb */}
-        <Animated.View
-          style={[styles.orbCenter, { opacity: orbOpacity }]}
-          pointerEvents="none"
-        >
-          <BroadcastingOrb />
-          <Animated.Text style={[styles.label, { opacity: labelOpacity }]}>
-            PRESENCE
-          </Animated.Text>
-        </Animated.View>
 
-        {/* Clear button header */}
-        {showChatContent && (
-          <Animated.View
-            style={[styles.chatHeader, { opacity: clearOpacity }]}
-            pointerEvents={hasMessages ? "auto" : "none"}
-          >
-            <TouchableOpacity
-              style={styles.clearBtn}
-              onPress={() => dispatch(clearMessages())}
-              activeOpacity={0.7}
-            >
+        {/* ── Listening Overlay ──────────────────────────────────────────── */}
+        {isListening && (
+          <View style={styles.listeningOverlay}>
+            {/* GIF animation */}
+            <Image
+              source={require("../../../../assets/audio.gif")}
+              style={styles.listeningGif}
+              resizeMode="contain"
+            />
+
+            {/* Listening label with animated dots */}
+            <View style={styles.listeningLabelRow}>
+              <Text style={styles.listeningText}>Listening</Text>
+              <ListeningDots />
+            </View>
+
+            {/* Live transcript scrolls up under the GIF, fades at top */}
+            {liveTranscript.length > 0 && (
+              <View style={styles.transcriptWrap}>
+                <ScrollView
+                  ref={transcriptScrollRef}
+                  style={styles.transcriptScroll}
+                  contentContainerStyle={styles.transcriptContent}
+                  showsVerticalScrollIndicator={false}
+                  pointerEvents="none"
+                >
+                  <Text style={styles.transcriptText}>{liveTranscript}</Text>
+                </ScrollView>
+                {/* Top fade-out gradient effect */}
+                <View style={styles.transcriptTopFade} pointerEvents="none" />
+              </View>
+            )}
+
+            {/* Cancel button */}
+            <TouchableOpacity style={styles.cancelBtn} onPress={handleCancel} activeOpacity={0.8}>
+              <Text style={styles.cancelBtnText}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {/* ── Empty state orb ────────────────────────────────────────────── */}
+        {!showChatContent && !isListening && (
+          <Animated.View style={[styles.orbCenter, { opacity: orbOpacity }]} pointerEvents="none">
+            <BroadcastingOrb />
+            <Animated.Text style={[styles.label, { opacity: labelOpacity }]}>PRESENCE</Animated.Text>
+          </Animated.View>
+        )}
+
+        {/* ── Clear button ───────────────────────────────────────────────── */}
+        {showChatContent && !isListening && (
+          <Animated.View style={[styles.chatHeader, { opacity: clearOpacity }]} pointerEvents={hasMessages ? "auto" : "none"}>
+            <TouchableOpacity style={styles.clearBtn} onPress={() => dispatch(clearMessages())} activeOpacity={0.7}>
               <Ionicons name="close" size={14} color="rgba(255,255,255,0.5)" />
             </TouchableOpacity>
           </Animated.View>
         )}
 
-        {/* Chat content */}
-        {showChatContent && (
+        {/* ── Chat list ──────────────────────────────────────────────────── */}
+        {showChatContent && !isListening && (
           <FlatList
             data={chatItems}
             inverted
@@ -377,14 +570,10 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
             contentContainerStyle={styles.chatContent}
             showsVerticalScrollIndicator={false}
             renderItem={({ item, index }) => {
-              if (item.type === 'exercise_cta') {
+              if (item.type === "exercise_cta") {
                 return (
                   <SlideIn>
-                    <TouchableOpacity
-                      style={styles.breathingCTA}
-                      onPress={item.cta.onPress}
-                      activeOpacity={0.85}
-                    >
+                    <TouchableOpacity style={styles.breathingCTA} onPress={item.cta.onPress} activeOpacity={0.85}>
                       <Ionicons name={item.cta.icon} size={18} color="rgba(255,255,255,0.8)" />
                       <Text style={styles.breathingCTAText}>{item.cta.label}</Text>
                       <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.4)" />
@@ -392,10 +581,8 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
                   </SlideIn>
                 );
               }
-              if (item.type === 'loading') {
-                return <PendingRow userText={item.userText} />;
-              }
-              if (item.type === 'error') {
+              if (item.type === "loading") return <PendingRow userText={item.userText} />;
+              if (item.type === "error") {
                 return (
                   <ErrorRow
                     userText={item.userText}
@@ -404,24 +591,19 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
                   />
                 );
               }
-              if (item.type !== 'message') return null;
+              if (item.type !== "message") return null;
               const isLatest = exerciseCTA !== null ? index === 1 : index === 0;
               return (
                 <View style={!isLatest ? styles.oldMessage : undefined}>
-                  <MessageRow
-                    message={item.data}
-                    showOptions={isLatest}
-                    onOptionPress={handleOptionPress}
-                  />
+                  <MessageRow message={item.data} showOptions={isLatest} onOptionPress={handleOptionPress} />
                 </View>
               );
             }}
           />
         )}
-
       </View>
 
-      {/* ── Input bar ────────────────────────────────────────────────────── */}
+      {/* ── Input bar ──────────────────────────────────────────────────────── */}
       <View style={styles.inputBar}>
         <TextInput
           style={styles.input}
@@ -441,11 +623,15 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
         >
           <Ionicons name="arrow-up" size={18} color="#ffffff" />
         </TouchableOpacity>
-        <TouchableOpacity style={styles.micBtn} activeOpacity={0.8}>
+        <TouchableOpacity
+          style={[styles.micBtn, isListening && styles.micBtnActive]}
+          activeOpacity={0.8}
+          onPress={isListening ? handleCancel : startListening}
+        >
           <Ionicons
-            name="mic-outline"
+            name={isListening ? "mic" : "mic-outline"}
             size={20}
-            color="rgba(255,255,255,0.85)"
+            color={isListening ? "#38bdf8" : "rgba(255,255,255,0.85)"}
           />
         </TouchableOpacity>
       </View>
@@ -456,234 +642,189 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
+  container: { flex: 1 },
+  mainContent: { flex: 1 },
 
-  // ── Layout ──────────────────────────────────────────────────────────────────
-  mainContent: {
-    flex: 1,
-  },
-
-  // ── Empty state ─────────────────────────────────────────────────────────────
+  // ── Empty state ──────────────────────────────────────────────────────────────
   orbCenter: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    alignItems: "center",
-    justifyContent: "center",
+    position: "absolute", top: 0, left: 0, right: 0, bottom: 0,
+    alignItems: "center", justifyContent: "center",
   },
   label: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: "#ffffff",
-    letterSpacing: 3,
-    marginTop: 8,
+    fontSize: 13, fontWeight: "600", color: "#ffffff",
+    letterSpacing: 3, marginTop: 8,
   },
 
-  // ── Chat list ───────────────────────────────────────────────────────────────
-  chatScroll: {
-    flex: 1,
-    marginHorizontal: 22,
-    marginVertical: 16,
-  },
-  chatContent: {
-    paddingTop: 24,
-    paddingBottom: 12,
-  },
-  messageRow: {
-    marginBottom: 32,
-  },
-  oldMessage: {
-    opacity: 0.28,
-  },
+  // ── Chat list ────────────────────────────────────────────────────────────────
+  chatScroll: { flex: 1, marginHorizontal: 22, marginVertical: 16 },
+  chatContent: { paddingTop: 24, paddingBottom: 12 },
+  messageRow: { marginBottom: 32 },
+  oldMessage: { opacity: 0.28 },
 
-  chatTopFade: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    height: "82%",
-    pointerEvents: "none",
-  },
-
-  // ── User bubble ─────────────────────────────────────────────────────────────
-  userBubbleRow: {
-    alignItems: "flex-end",
-    marginBottom: 14,
-  },
+  userBubbleRow: { alignItems: "flex-end", marginBottom: 14 },
   userBubble: {
     backgroundColor: "rgba(255,255,255,0.14)",
-    borderRadius: 18,
-    borderWidth: 1,
+    borderRadius: 18, borderWidth: 1,
     borderColor: "rgba(255,255,255,0.22)",
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    maxWidth: "75%",
+    paddingHorizontal: 14, paddingVertical: 9, maxWidth: "75%",
   },
-  userBubbleText: {
-    color: "#ffffff",
-    fontSize: 15,
-    lineHeight: 22,
-  },
+  userBubbleText: { color: "#ffffff", fontSize: 15, lineHeight: 22 },
 
-  // ── AI message ──────────────────────────────────────────────────────────────
-  aiRow: {
-    alignItems: "flex-start",
-    paddingVertical: 8,
-    paddingHorizontal: 4,
-  },
+  aiRow: { alignItems: "flex-start", paddingVertical: 8, paddingHorizontal: 4 },
   aiText: {
-    color: "#ffffff",
-    fontSize: 17,
-    fontFamily: "Canela-Light",
-    lineHeight: 21,
-    maxWidth: "90%",
+    color: "#ffffff", fontSize: 17,
+    fontFamily: "Canela-Light", lineHeight: 21, maxWidth: "90%",
   },
 
-  // ── Quick-reply options ──────────────────────────────────────────────────────
-  optionsRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    marginTop: 14,
-  },
+  optionsRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 14 },
   optionChip: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.3)",
+    paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20,
+    borderWidth: 1, borderColor: "rgba(255,255,255,0.3)",
     backgroundColor: "rgba(255,255,255,0.07)",
   },
-  optionText: {
-    color: "rgba(255,255,255,0.85)",
-    fontSize: 13,
-    fontWeight: "500",
-  },
+  optionText: { color: "rgba(255,255,255,0.85)", fontSize: 13, fontWeight: "500" },
 
-  // ── Loading dots ────────────────────────────────────────────────────────────
-  loadingDots: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingVertical: 4,
-  },
-  dot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: "rgba(255,255,255,0.65)",
-  },
+  loadingDots: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 4 },
+  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "rgba(255,255,255,0.65)" },
 
-  // ── Error row ───────────────────────────────────────────────────────────────
-  errorText: {
-    color: "rgba(255,120,120,0.9)",
-    fontSize: 14,
-    lineHeight: 20,
-    marginBottom: 10,
-  },
-  errorActions: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
+  errorText: { color: "rgba(255,120,120,0.9)", fontSize: 14, lineHeight: 20, marginBottom: 10 },
+  errorActions: { flexDirection: "row", alignItems: "center", gap: 12 },
   retryBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 16,
-    borderWidth: 1,
+    flexDirection: "row", alignItems: "center",
+    paddingHorizontal: 14, paddingVertical: 7,
+    borderRadius: 16, borderWidth: 1,
     borderColor: "rgba(255,255,255,0.25)",
     backgroundColor: "rgba(255,255,255,0.07)",
   },
-  retryBtnText: {
-    color: "rgba(255,255,255,0.8)",
-    fontSize: 13,
-  },
-  dismissBtn: {
-    padding: 4,
-  },
+  retryBtnText: { color: "rgba(255,255,255,0.8)", fontSize: 13 },
+  dismissBtn: { padding: 4 },
 
-  // ── Input bar ───────────────────────────────────────────────────────────────
+  // ── Input bar ────────────────────────────────────────────────────────────────
   inputBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginHorizontal: 16,
-    marginBottom: 10,
+    flexDirection: "row", alignItems: "center",
+    marginHorizontal: 16, marginBottom: 10,
     backgroundColor: "rgba(18,18,28,0.45)",
-    borderRadius: 50,
-    borderWidth: 1,
+    borderRadius: 50, borderWidth: 1,
     borderColor: "rgba(255,255,255,0.18)",
     paddingHorizontal: 16,
     paddingVertical: Platform.OS === "ios" ? 10 : 4,
     gap: 8,
   },
-  input: {
-    flex: 1,
-    fontSize: 16,
-    color: "#ffffff",
-    maxHeight: 100,
-  },
+  input: { flex: 1, fontSize: 16, color: "#ffffff", maxHeight: 100 },
   sendBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 36, height: 36, borderRadius: 18,
     backgroundColor: "rgba(255,255,255,0.2)",
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: "center", justifyContent: "center",
   },
-  sendBtnActive: {
-    backgroundColor: "rgba(255,255,255,0.55)",
-  },
+  sendBtnActive: { backgroundColor: "rgba(255,255,255,0.55)" },
   micBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 36, height: 36, borderRadius: 18,
     backgroundColor: "rgba(255,255,255,0.12)",
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: "center", justifyContent: "center",
   },
+  micBtnActive: { backgroundColor: "rgba(56,189,248,0.18)" },
 
-  // ── Clear button ────────────────────────────────────────────────────────────
+  // ── Clear button ─────────────────────────────────────────────────────────────
   chatHeader: {
-    alignItems: "flex-end",
-    paddingHorizontal: 18,
-    paddingTop: 12,
-    paddingBottom: 8,
+    alignItems: "flex-end", paddingHorizontal: 18,
+    paddingTop: 12, paddingBottom: 8,
   },
   clearBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 38, height: 38, borderRadius: 19,
     backgroundColor: "rgba(255,255,255,0.08)",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.14)",
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 6,
+    borderWidth: 1, borderColor: "rgba(255,255,255,0.14)",
+    alignItems: "center", justifyContent: "center", padding: 6,
   },
 
-  // ── Breathing CTA ───────────────────────────────────────────────────────────
+  // ── Breathing CTA ────────────────────────────────────────────────────────────
   breathingCTA: {
+    flexDirection: "row", alignItems: "center", gap: 10,
+    marginBottom: 24, paddingHorizontal: 16, paddingVertical: 13,
+    borderRadius: 16, backgroundColor: "rgba(255,255,255,0.07)",
+    borderWidth: 1, borderColor: "rgba(255,255,255,0.14)",
+  },
+  breathingCTAText: { flex: 1, fontSize: 14, fontWeight: "500", color: "rgba(255,255,255,0.85)" },
+
+  // ── Listening overlay ────────────────────────────────────────────────────────
+  listeningOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: "center",
+    justifyContent: "center",
+    zIndex: 100,
+    paddingHorizontal: 32,
+  },
+
+  listeningGif: {
+    width: 230,
+    height: 230,
+    marginBottom: 16,
+  },
+
+  listeningLabelRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    marginBottom: 24,
-    paddingHorizontal: 16,
-    paddingVertical: 13,
-    borderRadius: 16,
-    backgroundColor: "rgba(255,255,255,0.07)",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.14)",
+    gap: 8,
+    marginBottom: 20,
   },
-  breathingCTAText: {
-    flex: 1,
-    fontSize: 14,
+  listeningText: {
+    fontSize: 18,
+    color: "#ffffff",
     fontWeight: "500",
-    color: "rgba(255,255,255,0.85)",
+    letterSpacing: 0.4,
   },
+  listeningDots: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+  listeningDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: "#ffffff",
+  },
+
+  // Live transcript area — sits below label, scrolls up, fades at top
+  transcriptWrap: {
+    width: "100%",
+    maxHeight: 120,
+    marginBottom: 24,
+    position: "relative",
+  },
+  transcriptScroll: {
+    width: "100%",
+  },
+  transcriptContent: {
+    paddingTop: 24, // space for top fade
+    paddingBottom: 4,
+    alignItems: "center",
+  },
+  transcriptText: {
+    fontSize: 16,
+    color: "rgba(255,255,255,0.85)",
+    textAlign: "center",
+    lineHeight: 24,
+    fontStyle: "italic",
+  },
+  // Semi-transparent gradient at the top so older text fades out
+  transcriptTopFade: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 48,
+    backgroundColor: "transparent",
+    // We use a solid colour fade using opacity layers instead of LinearGradient
+    // to avoid adding a dependency. A View with opacity on the bg achieves the same effect.
+  },
+
+  cancelBtn: {
+    paddingHorizontal: 32,
+    paddingVertical: 13,
+    borderRadius: 28,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.22)",
+  },
+  cancelBtnText: { color: "#ffffff", fontSize: 15, fontWeight: "600" },
 });

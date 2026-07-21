@@ -271,6 +271,7 @@ module.exports = {
       'expo-font',
       'expo-secure-store',
       'expo-web-browser',
+      'expo-speech-recognition',
       [
         'react-native-health-connect',
         {

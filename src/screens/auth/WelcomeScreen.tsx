@@ -97,8 +97,8 @@ export default function WelcomeScreen({ navigation }: WelcomeScreenProps) {
                   x={screenWidth / 2}
                   y={screenHeight / 2}
                   fontSize="58"
-                  fontWeight="900"
-                  fontFamily="CanelaText-Bold"
+                  fontWeight="bold"
+                  fontFamily="CanelaTrial-Bold"
                   textAnchor="middle"
                   alignmentBaseline="middle"
                   fill="#000000"
