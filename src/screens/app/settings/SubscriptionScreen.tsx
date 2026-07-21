@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, ActivityIndicator,
+  View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, ScrollView, RefreshControl,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
@@ -69,6 +69,7 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
   const dispatch = useAppDispatch();
   const { status, isLoading } = useAppSelector(s => s.billing);
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   const [modal, setModal] = useState<{
     visible: boolean; title: string; message: string; buttons: ModalButton[];
@@ -78,6 +79,12 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
   const refresh = () => dispatch(fetchSubscriptionStatus(true));
 
   useEffect(() => { refresh(); }, []);
+
+  const onPullToRefresh = async () => {
+    setRefreshing(true);
+    await refresh();
+    setRefreshing(false);
+  };
 
   const showError = (title: string, message: string) =>
     setModal({ visible: true, title, message, buttons: [{ label: 'OK' }] });
@@ -152,7 +159,17 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
     <View style={styles.container}>
       <SettingsHeader title="Subscription Management" onBack={goBack} />
 
-      <View style={styles.body}>
+      <ScrollView
+        style={styles.body}
+        contentContainerStyle={styles.bodyContent}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onPullToRefresh}
+            tintColor="rgba(255,255,255,0.6)"
+          />
+        }
+      >
         {isLoading && !status ? (
           <ActivityIndicator style={{ marginTop: 40 }} color="rgba(255,255,255,0.6)" />
         ) : isActive ? (
@@ -199,7 +216,7 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
             </View>
           </>
         )}
-      </View>
+      </ScrollView>
 
       {isActive && !status?.cancel_at_period_end && (
         <View style={styles.footer}>
@@ -246,7 +263,8 @@ function PlanUpsellRow({
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  body: { flex: 1, paddingHorizontal: 20, paddingTop: 8 },
+  body: { flex: 1 },
+  bodyContent: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 8 },
   footer: { paddingHorizontal: 20, paddingBottom: 40, gap: 12 },
 
   planHeader: {

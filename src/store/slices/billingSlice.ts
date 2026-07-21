@@ -22,7 +22,10 @@ export const fetchSubscriptionStatus = createAsyncThunk<SubscriptionStatus, bool
   'billing/status',
   async (refresh, { rejectWithValue }) => {
     try {
+      console.log('fetchSubscriptionStatus', refresh);
       const { data } = await billingApi.getStatus(refresh ?? false);
+      console.log('fetchSubscriptionStatus raw', data);
+      console.log('fetchSubscriptionStatus result', data.data);
       return data.data as SubscriptionStatus;
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed to load subscription');

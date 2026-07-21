@@ -23,6 +23,8 @@ export const oauthApi = {
     ),
 };
 
+console.log(apiClient.defaults.baseURL, apiClient.defaults.headers);
+
 export const authApi = {
   login: (payload: LoginPayload) =>
     apiClient.post<ApiEnvelope<LoginData>>('/api/auth/v1/login', payload),

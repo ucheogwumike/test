@@ -40,6 +40,14 @@ function getMetaPreview(meta: Record<string, unknown>): string {
   return typeof msg === 'string' ? stripHtml(msg) : '';
 }
 
+// Internal/system-generated turns are tagged with a bracketed prefix, e.g.
+// "[System] ...", and should never surface in the user-facing history.
+const SYSTEM_QUERY_PATTERN = /^\[[^\]]+\]/;
+
+function isSystemQuery(query: string): boolean {
+  return SYSTEM_QUERY_PATTERN.test(query.trim());
+}
+
 // ─── Interfaces ───────────────────────────────────────────────────────────────
 
 interface GroupedSession {
@@ -158,9 +166,12 @@ export default function HistoryTab({ onOpenTheme, onOpenSettings }: HistoryTabPr
 
   // 1. Group consecutive message turns dynamically based on time proximity (10 mins)
   const groupedSessions = useMemo(() => {
-    const sorted = [...sessions].sort(
-      (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
-    );
+    const sorted = sessions
+      .filter((item) => {
+        const query = typeof item.meta_data?.query === 'string' ? item.meta_data.query : '';
+        return !isSystemQuery(query);
+      })
+      .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
 
     const groups: GroupedSession[] = [];
     const threshold = 10 * 60 * 1000; // 10 minutes
