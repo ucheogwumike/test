@@ -151,6 +151,7 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
   const [disconnecting,      setDisconnecting]      = useState(false);
   const [confirmVisible,     setConfirmVisible]     = useState(false);
   const [sourcePickerVisible, setSourcePickerVisible] = useState(false);
+  const [sourceExplainerVisible, setSourceExplainerVisible] = useState(false);
   const [originsLoading,     setOriginsLoading]     = useState(false);
   const [suggestedOrigin,    setSuggestedOrigin]    = useState<string | null>(null);
 
@@ -235,7 +236,9 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
       setConnecting(false);
       const statusResult = await fetchStatus();
       if ((statusResult.payload as any)?.connected === true) {
-        navigate('integration-success', { title: config.successTitle, desc: config.successDesc });
+        // Health Connect can have multiple writers (Fitbit, Samsung Health, etc.) —
+        // explain the source-of-truth picker below before sending the user onward.
+        setSourceExplainerVisible(true);
       }
       return;
     }
@@ -400,6 +403,15 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
           { label: 'Cancel', cancel: true },
           { label: 'Disconnect', destructive: true, onPress: confirmDisconnect },
         ]}
+      />
+
+      {/* ── Health Connect source-of-truth explainer ────────────────────────── */}
+      <AppModal
+        visible={sourceExplainerVisible}
+        title="Choose your data source"
+        message="Health Connect can receive data from more than one app on this device, like Fitbit or Samsung Health. Pick which one you want Reviel to read from below."
+        onDismiss={() => setSourceExplainerVisible(false)}
+        buttons={[{ label: 'Got it' }]}
       />
 
       {/* ── Health source picker ──────────────────────────────────────────── */}

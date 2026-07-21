@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Modal, View, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AppBackground from '../../../../components/AppBackground';
@@ -24,11 +24,22 @@ interface StackEntry {
 interface Props {
   visible: boolean;
   onClose: () => void;
+  initialScreen?: SettingsScreenName;
 }
 
-export default function SettingsNavigator({ visible, onClose }: Props) {
+export default function SettingsNavigator({ visible, onClose, initialScreen }: Props) {
   const insets = useSafeAreaInsets();
   const [stack, setStack] = useState<StackEntry[]>([{ screen: 'main' }]);
+  const wasVisible = useRef(false);
+
+  // Jump straight to a requested screen when the modal opens (e.g. a deep
+  // link from a tab banner) instead of always landing on the settings home.
+  useEffect(() => {
+    if (visible && !wasVisible.current) {
+      setStack(initialScreen ? [{ screen: 'main' }, { screen: initialScreen }] : [{ screen: 'main' }]);
+    }
+    wasVisible.current = visible;
+  }, [visible, initialScreen]);
 
   const current = stack[stack.length - 1];
 

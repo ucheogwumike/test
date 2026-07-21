@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity, Image,
   Switch, ActivityIndicator, AppState, Platform, StyleSheet,
@@ -98,6 +98,19 @@ export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
     update({ ...prefs, trackedApps: [...DEFAULT_TRACKED_APPS] });
   };
 
+  // Pre-selected (tracked) apps float to the top so the user's doomscrolling
+  // list is visible without scrolling past every other installed app.
+  const trackedApps = prefs?.trackedApps;
+  const sortedApps = useMemo(() => {
+    const tracked = new Set(trackedApps ?? []);
+    return [...apps].sort((a, b) => {
+      const aOn = tracked.has(a.packageName);
+      const bOn = tracked.has(b.packageName);
+      if (aOn !== bOn) return aOn ? -1 : 1;
+      return a.appName.localeCompare(b.appName);
+    });
+  }, [apps, trackedApps]);
+
   // ── Render ─────────────────────────────────────────────────────────────────
   if (!prefs) {
     return (
@@ -177,7 +190,7 @@ export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
                   <ActivityIndicator style={{ marginTop: 24 }} color="rgba(255,255,255,0.6)" />
                 ) : (
                   <View style={styles.appList}>
-                    {apps.map((app, i) => {
+                    {sortedApps.map((app, i) => {
                       const on = prefs.trackedApps.includes(app.packageName);
                       return (
                         <TouchableOpacity
@@ -195,7 +208,7 @@ export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
                           <View style={[styles.check, on && styles.checkOn]}>
                             {on && <Ionicons name="checkmark" size={15} color="#fff" />}
                           </View>
-                          {i < apps.length - 1 && <View style={styles.divider} />}
+                          {i < sortedApps.length - 1 && <View style={styles.divider} />}
                         </TouchableOpacity>
                       );
                     })}

@@ -14,6 +14,7 @@ import HistoryTab   from './tabs/HistoryTab';
 import ResourcesTab from './tabs/ResourcesTab';
 import EnvironmentDrawer from '../../../components/EnvironmentDrawer';
 import SettingsNavigator from './settings/SettingsNavigator';
+import type { SettingsScreenName } from './settings/types';
 import { useAppSelector } from '../../hooks/useAppSelector';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { sendMessage } from '../../store/slices/intelligenceSlice';
@@ -59,6 +60,7 @@ export default function HomeScreen() {
   const [activeTab, setActiveTab] = useState<Tab>('Presence');
   const [themeDrawerOpen,    setThemeDrawerOpen]    = useState(false);
   const [settingsOpen,       setSettingsOpen]       = useState(false);
+  const [settingsInitialScreen, setSettingsInitialScreen] = useState<SettingsScreenName | undefined>(undefined);
   const [resourceDeepLink, setResourceDeepLink] = useState<ResourceDeepLink>(null);
 
   const [showTour, setShowTour] = useState(false);
@@ -154,7 +156,12 @@ export default function HomeScreen() {
   const renderTab = () => {
     switch (activeTab) {
       case 'Presence':  return <PresenceTab onGoToBreathing={goToBreathing} onGoToGrounding={goToGrounding} onGoToCoping={goToCoping} />;
-      case 'Patterns':  return <PatternsTab onOpenSettings={() => setSettingsOpen(true)} onGoToReachOut={goToReachOut} />;
+      case 'Patterns':  return (
+        <PatternsTab
+          onOpenSettings={(screen) => { setSettingsInitialScreen(screen); setSettingsOpen(true); }}
+          onGoToReachOut={goToReachOut}
+        />
+      );
       case 'History':   return (
         <HistoryTab
           onOpenTheme={() => setThemeDrawerOpen(true)}
@@ -271,7 +278,8 @@ export default function HomeScreen() {
 
       <SettingsNavigator
         visible={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
+        onClose={() => { setSettingsOpen(false); setSettingsInitialScreen(undefined); }}
+        initialScreen={settingsInitialScreen}
       />
 
       {showTour && <TourGuide onFinish={handleFinishTour} />}

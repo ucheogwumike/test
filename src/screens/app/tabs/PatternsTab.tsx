@@ -28,6 +28,7 @@ import {
 import { useScreenTime, fmtMinutes } from '../../../hooks/useScreenTime';
 import { useWeather } from '../../../hooks/useWeather';
 import { intelligenceApi } from '../../../api/intelligence';
+import type { SettingsScreenName } from '../settings/types';
 
 // ── Date helpers ──────────────────────────────────────────────────────────────
 
@@ -69,7 +70,7 @@ interface Insight {
 }
 
 interface Props {
-  onOpenSettings: () => void;
+  onOpenSettings: (screen?: SettingsScreenName) => void;
   onGoToReachOut: () => void;
 }
 
@@ -479,13 +480,15 @@ Rules: max 4 insights, only include insights for signals provided, no generic we
       {screenTime.supported && !screenTime.hasPermission && (
         <TouchableOpacity
           style={styles.permissionBanner}
-          onPress={screenTime.requestPermission}
+          onPress={() => onOpenSettings('connected-services')}
           activeOpacity={0.8}
         >
           <Ionicons name="phone-portrait-outline" size={18} color="rgba(255,255,255,0.85)" />
           <View style={styles.permissionBannerBody}>
-            <Text style={styles.permissionBannerTitle}>Enable Screen Time signals</Text>
-            <Text style={styles.permissionBannerSub}>Tap to grant Usage Access in Settings</Text>
+            <Text style={styles.permissionBannerTitle}>Screen Time signals are off</Text>
+            <Text style={styles.permissionBannerSub}>
+              Go to your phone's Settings {'>'} Apps {'>'} Special access {'>'} Usage access, then enable it for Reviel
+            </Text>
           </View>
           <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.35)" />
         </TouchableOpacity>
