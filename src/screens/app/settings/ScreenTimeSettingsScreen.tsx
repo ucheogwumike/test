@@ -1,9 +1,10 @@
 import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity, Image,
-  Switch, ActivityIndicator, AppState, Platform, StyleSheet, Alert,
+  Switch, ActivityIndicator, AppState, Platform, StyleSheet,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import AppModal, { ModalButton } from '../../../components/AppModal';
 import SettingsHeader from './SettingsHeader';
 import type { SettingsNavProps } from './types';
 import {
@@ -25,6 +26,10 @@ export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
   const [apps, setApps]             = useState<AppInfo[]>([]);
   const [loadingApps, setLoading]   = useState(false);
   const awaitingPerm                = useRef(false);
+  const [modal, setModal] = useState<{
+    visible: boolean; title: string; message: string; buttons: ModalButton[];
+  }>({ visible: false, title: '', message: '', buttons: [] });
+  const closeModal = () => setModal(m => ({ ...m, visible: false }));
 
   const isAndroid = Platform.OS === 'android';
   // Samsung's Settings app ignores the package: deep-link data we pass and
@@ -97,14 +102,15 @@ export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
     }
     // Give Samsung users a heads-up before dropping them into the full app
     // list instead of Reviel's toggle directly.
-    Alert.alert(
-      'One more step on Samsung',
-      'Samsung opens the full app list here instead of jumping straight to Reviel — find "Reviel" in the list and turn on Usage access.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Open Settings', onPress: openUsageAccessSettings },
+    setModal({
+      visible: true,
+      title: 'One more step on Samsung',
+      message: 'Samsung opens the full app list here instead of jumping straight to Reviel — find "Reviel" in the list and turn on Usage access.',
+      buttons: [
+        { label: 'Cancel', cancel: true },
+        { label: 'Open Settings', onPress: openUsageAccessSettings },
       ],
-    );
+    });
   };
 
   const toggleApp = (pkg: string) => {
@@ -240,6 +246,14 @@ export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
           </>
         )}
       </ScrollView>
+
+      <AppModal
+        visible={modal.visible}
+        title={modal.title}
+        message={modal.message}
+        buttons={modal.buttons}
+        onDismiss={closeModal}
+      />
     </View>
   );
 }
