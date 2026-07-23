@@ -39,6 +39,7 @@ import {
   clearIntelligenceError,
 } from "../../../store/slices/intelligenceSlice";
 import type { ChatMessage } from "../../../store/slices/intelligenceSlice";
+import BroadcastingOrb from "../../../components/BroadcastingOrb";
 import { speakText, stopSpeaking } from "../../../utils/speech";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -292,9 +293,10 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
   const hasMessages    = messages.length > 0;
   const showChatContent = hasMessages || isLoading || !!error;
 
-  // ── Speak AI response after it arrives, then resume listening ────────────
-  // The mic is explicitly off (isListening false) for the whole stretch from
-  // "AI starts talking" to "AI finishes talking", then turned back on.
+  // ── Mic off once a message is sent ────────────────────────────────────────
+  // Voice replies are disabled, so once a transcribed message goes out the
+  // mic stays off until the user taps it again — it no longer auto-resumes
+  // listening, which is what kept stray noise from being sent as messages.
   useEffect(() => {
     if (!isLoading && messages.length > lastMessageCount.current) {
       if (shouldSpeakResponse.current) {
@@ -312,7 +314,9 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
           isSpeakingRef.current = true;
           _stopRecognition();
           setIsListening(false);
-          speakText(stripHtml(latest.response.message), "en", resumeListening);
+          // Voice replies are disabled — mic stays off after a message is
+          // sent instead of resuming once the (no longer played) reply ends.
+          // speakText(stripHtml(latest.response.message), "en", resumeListening);
         } else {
           resumeListening();
         }
@@ -588,11 +592,15 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
         {/* ── Empty state orb ────────────────────────────────────────────── */}
         {!showChatContent && (
           <Animated.View style={[styles.orbCenter, { opacity: orbOpacity }]} pointerEvents="none">
-            <Image
-              source={{ uri: "https://revielappsassets.blob.core.windows.net/backgroundvideos/audio.gif" }}
-              style={styles.orbGif}
-              resizeMode="contain"
-            />
+            {isListening ? (
+              <Image
+                source={{ uri: "https://revielappsassets.blob.core.windows.net/backgroundvideos/audio.gif" }}
+                style={styles.orbGif}
+                resizeMode="contain"
+              />
+            ) : (
+              <BroadcastingOrb />
+            )}
             <Animated.Text style={[styles.label, { opacity: labelOpacity }]}>PRESENCE</Animated.Text>
           </Animated.View>
         )}

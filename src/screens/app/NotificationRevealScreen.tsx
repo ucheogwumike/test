@@ -66,7 +66,9 @@ export default function NotificationRevealScreen({ navigation, route }: Notifica
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, paddingHorizontal: 24 },
+  // Same fix as NotificationHistoryScreen — pushed transparently over the
+  // full-screen background video, so it needs its own dark scrim for contrast.
+  container: { flex: 1, paddingHorizontal: 24, backgroundColor: 'rgba(4, 12, 28, 0.88)' },
 
   backButton: {
     width: 36,

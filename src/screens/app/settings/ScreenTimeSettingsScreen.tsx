@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity, Image,
-  Switch, ActivityIndicator, AppState, Platform, StyleSheet,
+  Switch, ActivityIndicator, AppState, Platform, StyleSheet, Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import SettingsHeader from './SettingsHeader';
@@ -27,6 +27,10 @@ export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
   const awaitingPerm                = useRef(false);
 
   const isAndroid = Platform.OS === 'android';
+  // Samsung's Settings app ignores the package: deep-link data we pass and
+  // always opens the full Usage access app list instead of jumping straight
+  // to Reviel's toggle — warn the user so they know to look for it.
+  const isSamsung = Platform.OS === 'android' && Platform.constants.Manufacturer?.toLowerCase() === 'samsung';
 
   // ── Load persisted prefs once ──────────────────────────────────────────────
   useEffect(() => { loadScreenTimePrefs().then(setPrefs); }, []);
@@ -76,7 +80,7 @@ export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
     if (value && !hasPermission) requestPermission();
   };
 
-  const requestPermission = async () => {
+  const openUsageAccessSettings = async () => {
     try {
       const ScreenTime = (await import('expo-screen-time')).default;
       awaitingPerm.current = true;
@@ -84,6 +88,23 @@ export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
     } catch {
       awaitingPerm.current = false;
     }
+  };
+
+  const requestPermission = () => {
+    if (!isSamsung) {
+      openUsageAccessSettings();
+      return;
+    }
+    // Give Samsung users a heads-up before dropping them into the full app
+    // list instead of Reviel's toggle directly.
+    Alert.alert(
+      'One more step on Samsung',
+      'Samsung opens the full app list here instead of jumping straight to Reviel — find "Reviel" in the list and turn on Usage access.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Open Settings', onPress: openUsageAccessSettings },
+      ],
+    );
   };
 
   const toggleApp = (pkg: string) => {
