@@ -2,11 +2,21 @@ import apiClient from './client';
 import type { ApiEnvelope, IntelligenceResponse } from '../types/api';
 
 export const intelligenceApi = {
-  sendMessage: (message: string, user_id: string) =>
+  sendMessage: (message: string, user_id: string, chat_session_id?: string | null) =>
     apiClient.post<IntelligenceResponse>('/api/intelligence/v1/reviel/intelligence', {
       message,
       user_id,
+      ...(chat_session_id ? { chat_session_id } : {}),
     }),
+
+  // Mints a fresh chat_session_id for a new conversation thread. Pure value
+  // generator on the backend — the id only becomes real once sent back on
+  // the first sendMessage call above.
+  newSession: (user_id: string) =>
+    apiClient.post<{ success: boolean; chat_session_id: string }>(
+      '/api/intelligence/v1/reviel/session/new',
+      { user_id },
+    ),
 
   runPreferenceAnalysis: () =>
     apiClient.post<ApiEnvelope>('/api/companion/v1/reviel/preference/analysis'),

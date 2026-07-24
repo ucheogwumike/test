@@ -37,6 +37,9 @@ import {
   sendMessage,
   clearMessages,
   clearIntelligenceError,
+  hydrateChatSession,
+  startChatSession,
+  endChatSession,
 } from "../../../store/slices/intelligenceSlice";
 import type { ChatMessage } from "../../../store/slices/intelligenceSlice";
 import BroadcastingOrb from "../../../components/BroadcastingOrb";
@@ -261,6 +264,7 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
   const error     = useAppSelector((s) => s.intelligence.error);
   const pendingUserText = useAppSelector((s) => s.intelligence.pendingUserText);
   const lastResponse    = useAppSelector((s) => s.intelligence.lastResponse);
+  const chatSessionId   = useAppSelector((s) => s.intelligence.chatSessionId);
   const user = useAppSelector((s) => s.auth.user);
 
   const [message,      setMessage]      = useState("");
@@ -334,6 +338,11 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
     };
   }, []);
 
+  // ── Restore an in-progress chat session (survives app restarts) ──────────
+  useEffect(() => {
+    dispatch(hydrateChatSession());
+  }, [dispatch]);
+
   // ── Recognition helpers ───────────────────────────────────────────────────
   // Fully tears down the current native recognition instance, including its
   // event handlers. Nulling the handlers (rather than just calling .stop())
@@ -376,17 +385,30 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Mints a chat_session_id on the first message of a new thread; reuses the
+  // active one otherwise. Falls back to sending without one if the mint call
+  // fails, rather than blocking the message.
+  const _ensureChatSession = useCallback(async (): Promise<string | null> => {
+    if (chatSessionId) return chatSessionId;
+    try {
+      return await dispatch(startChatSession({ user_id: user?.user_id ?? "anonymous" })).unwrap();
+    } catch {
+      return null;
+    }
+  }, [dispatch, user, chatSessionId]);
+
   const _dispatchSend = useCallback((text: string) => {
     if (!text || isLoading) return;
     setMessage("");
     setShowHistory(false);
     shouldSpeakResponse.current = true;
-    setTimeout(() => {
+    setTimeout(async () => {
       dispatch(clearMessages());
-      dispatch(sendMessage({ message: text, user_id: user?.user_id ?? "anonymous" }));
+      const sessionId = await _ensureChatSession();
+      dispatch(sendMessage({ message: text, user_id: user?.user_id ?? "anonymous", chat_session_id: sessionId }));
       setShowHistory(true);
     }, 300);
-  }, [dispatch, user, isLoading]);
+  }, [dispatch, user, isLoading, _ensureChatSession]);
 
   // ── Start a single native recognition instance ────────────────────────────
   // This only manages one turn of capture. It gets called again after every
@@ -533,20 +555,21 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
     if (!text || isLoading) return;
     setMessage("");
     setShowHistory(false);
-    setTimeout(() => {
+    setTimeout(async () => {
       dispatch(clearMessages());
-      dispatch(sendMessage({ message: text, user_id: user?.user_id ?? "anonymous" }));
+      const sessionId = await _ensureChatSession();
+      dispatch(sendMessage({ message: text, user_id: user?.user_id ?? "anonymous", chat_session_id: sessionId }));
       setShowHistory(true);
     }, 300);
   };
 
   const handleRetry = () => {
     if (!pendingUserText || isLoading) return;
-    dispatch(sendMessage({ message: pendingUserText, user_id: user?.user_id ?? "anonymous" }));
+    dispatch(sendMessage({ message: pendingUserText, user_id: user?.user_id ?? "anonymous", chat_session_id: chatSessionId }));
   };
 
   const handleOptionPress = (opt: string) => {
-    dispatch(sendMessage({ message: opt, user_id: user?.user_id ?? "anonymous" }));
+    dispatch(sendMessage({ message: opt, user_id: user?.user_id ?? "anonymous", chat_session_id: chatSessionId }));
   };
 
   // ── Exercise CTA ──────────────────────────────────────────────────────────
@@ -608,7 +631,11 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
         {/* ── Clear button ───────────────────────────────────────────────── */}
         {showChatContent && (
           <Animated.View style={[styles.chatHeader, { opacity: clearOpacity }]} pointerEvents={hasMessages ? "auto" : "none"}>
-            <TouchableOpacity style={styles.clearBtn} onPress={() => dispatch(clearMessages())} activeOpacity={0.7}>
+            <TouchableOpacity
+              style={styles.clearBtn}
+              onPress={() => { dispatch(clearMessages()); dispatch(endChatSession()); }}
+              activeOpacity={0.7}
+            >
               <Ionicons name="close" size={14} color="rgba(255,255,255,0.5)" />
             </TouchableOpacity>
           </Animated.View>

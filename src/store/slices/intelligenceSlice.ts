@@ -1,5 +1,6 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { intelligenceApi } from '../../api/intelligence';
+import { chatSessionStore } from '../../lib/chatSession';
 import type { IntelligenceResponse } from '../../types/api';
 
 export interface ChatMessage {
@@ -16,6 +17,10 @@ interface IntelligenceState {
   isLoading: boolean;
   error: string | null;
   pendingUserText: string | null;
+  // Groups every turn of the active Presence-tab conversation server-side.
+  // Persists across app restarts (see chatSessionStore) and is only cleared
+  // when the user explicitly closes the chat.
+  chatSessionId: string | null;
 }
 
 const initialState: IntelligenceState = {
@@ -26,24 +31,53 @@ const initialState: IntelligenceState = {
   isLoading: false,
   error: null,
   pendingUserText: null,
+  chatSessionId: null,
 };
 
 // ─── Thunks ───────────────────────────────────────────────────────────────────
 
 export const sendMessage = createAsyncThunk<
   IntelligenceResponse,
-  { message: string; user_id: string; silent?: boolean }
+  { message: string; user_id: string; silent?: boolean; chat_session_id?: string | null }
 >(
   'intelligence/sendMessage',
-  async ({ message, user_id }, { rejectWithValue }) => {
+  async ({ message, user_id, chat_session_id }, { rejectWithValue }) => {
     try {
-      const { data } = await intelligenceApi.sendMessage(message, user_id);
+      const { data } = await intelligenceApi.sendMessage(message, user_id, chat_session_id);
       console.log('[Reviel] response:', JSON.stringify(data, null, 2));
       return data;
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed to reach Reviel');
     }
   },
+);
+
+// Restores a chat_session_id saved from a previous app session, so a
+// conversation left open survives the app being backgrounded/killed.
+export const hydrateChatSession = createAsyncThunk<string | null>(
+  'intelligence/hydrateChatSession',
+  async () => chatSessionStore.get(),
+);
+
+// Mints a fresh chat_session_id for a new conversation thread — call only
+// when no session is already active (see PresenceTab's ensure-session logic).
+export const startChatSession = createAsyncThunk<string, { user_id: string }>(
+  'intelligence/startChatSession',
+  async ({ user_id }, { rejectWithValue }) => {
+    try {
+      const { data } = await intelligenceApi.newSession(user_id);
+      await chatSessionStore.save(data.chat_session_id);
+      return data.chat_session_id;
+    } catch (e: any) {
+      return rejectWithValue(e.response?.data?.message ?? 'Failed to start chat session');
+    }
+  },
+);
+
+// Ends the active thread — the next message will mint a new chat_session_id.
+export const endChatSession = createAsyncThunk<void>(
+  'intelligence/endChatSession',
+  async () => { await chatSessionStore.clear(); },
 );
 
 export const runPreferenceAnalysis = createAsyncThunk(
@@ -124,7 +158,11 @@ const intelligenceSlice = createSlice({
 
       .addCase(runTriggerAnalysis.pending,   (s) => { s.isLoading = true;  s.error = null; })
       .addCase(runTriggerAnalysis.fulfilled, (s, a) => { s.isLoading = false; s.triggerAnalysis = a.payload; })
-      .addCase(runTriggerAnalysis.rejected,  (s, a) => { s.isLoading = false; s.error = a.payload as string; });
+      .addCase(runTriggerAnalysis.rejected,  (s, a) => { s.isLoading = false; s.error = a.payload as string; })
+
+      .addCase(hydrateChatSession.fulfilled, (s, a) => { s.chatSessionId = a.payload; })
+      .addCase(startChatSession.fulfilled,   (s, a) => { s.chatSessionId = a.payload; })
+      .addCase(endChatSession.fulfilled,     (s)    => { s.chatSessionId = null; });
   },
 });
 
