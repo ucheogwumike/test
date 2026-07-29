@@ -9,8 +9,8 @@ Pod::Spec.new do |s|
   s.description    = package['description']
   s.license        = { :type => 'MIT' }
   s.author         = { 'Reviel' => '' }
-  s.homepage       = ''
-  s.platforms      = { :ios => '16.0' }
+  s.homepage       = 'https://reviel.app'
+  s.platforms      = { :ios => '15.1' }
   s.swift_version  = '5.9'
   s.source         = { :git => '' }
   s.static_framework = true

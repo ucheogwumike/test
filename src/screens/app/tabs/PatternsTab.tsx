@@ -136,7 +136,7 @@ const INTEGRATION_CARDS = [
   { icon: 'musical-notes-outline'  as const, title: 'Music App',        sub: 'Spotify, Apple Music e.t.c'  },
 ];
 
-function EmptyState({ onOpenSettings }: { onOpenSettings: () => void }) {
+function EmptyState({ onOpenSettings }: { onOpenSettings: (screen?: SettingsScreenName) => void }) {
   return (
     <ScrollView contentContainerStyle={styles.emptyContainer} showsVerticalScrollIndicator={false}>
       <Text style={styles.emptyTitle}>Your patterns will appear here</Text>
@@ -154,7 +154,7 @@ function EmptyState({ onOpenSettings }: { onOpenSettings: () => void }) {
         ))}
       </View>
 
-      <TouchableOpacity style={styles.goButton} onPress={onOpenSettings} activeOpacity={0.85}>
+      <TouchableOpacity style={styles.goButton} onPress={() => onOpenSettings('connected-services')} activeOpacity={0.85}>
         <Text style={styles.goButtonText}>Go to Integrations</Text>
       </TouchableOpacity>
     </ScrollView>

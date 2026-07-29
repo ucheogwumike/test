@@ -235,7 +235,7 @@ module.exports = {
     userInterfaceStyle: 'light',
     ios: {
       supportsTablet: true,
-      bundleIdentifier: 'com.reviel.app',
+      bundleIdentifier: 'com.reviel.ios',
     },
     android: {
       minSdkVersion: 26,

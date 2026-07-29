@@ -84,6 +84,11 @@ export const login = createAsyncThunk<LoginData & { setupComplete: boolean }, Lo
       const { data } = await authApi.login(payload);
       const result = data.data!;
       console.log(data);
+      // Account was soft-deleted (see deleteAccount below) — refuse the
+      // session locally rather than persisting a token for it.
+      if (result.user?.meta_data?.deleted) {
+        return rejectWithValue('This account has been deleted. Contact presence@reviel.app if this is a mistake.');
+      }
       setAuthHeader(result.token);
       await Promise.all([
         secureStore.saveToken(result.token),
@@ -140,6 +145,9 @@ export const verifyCode = createAsyncThunk<
       const { data } = await authApi.verifyCode(code, verificationToken);
       console.log('[verifyCode] raw response:', JSON.stringify(data, null, 2));
       const { user, token } = data.data!;
+      if (user?.meta_data?.deleted) {
+        return rejectWithValue('This account has been deleted. Contact presence@reviel.app if this is a mistake.');
+      }
       const authToken = token ?? verificationToken;
       console.log('[verifyCode] user_id:', user?.user_id, '| token from server:', !!token, '| using fallback login token:', !token);
       const loginData: LoginData = { token: authToken, session_id: '', expires_in: 0, user };
@@ -217,6 +225,11 @@ export const loginWithGoogle = createAsyncThunk<
       setAuthHeader(token);
       const { data } = await accountApi.getProfile();
       const user = data.data!.user;
+      if (user?.meta_data?.deleted) {
+        if (existingToken) setAuthHeader(existingToken);
+        else clearAuthHeader();
+        return rejectWithValue('This account has been deleted. Contact presence@reviel.app if this is a mistake.');
+      }
       const setupComplete = hasRegistrationStat(data.data?.user);
       console.log('[Auth] User profile on Google login:', JSON.stringify(data.data?.user, null, 2));
       await Promise.all([
@@ -246,6 +259,27 @@ export const logout = createAsyncThunk(
     await secureStore.clearAuth().catch(() => {});
     // Best-effort server-side logout; don't await/block the UI on it.
     if (token) authApi.logout(token).catch(() => {});
+  },
+);
+
+// Soft-delete: flags the account via meta_data (same merge pattern as
+// completeResource/saveReachOutContact above) rather than a hard delete
+// endpoint, then signs the device out locally. login/verifyCode/loginWithGoogle
+// all check this flag and refuse the session for a deleted account — but that
+// check is client-side only; nothing here revokes the token server-side.
+export const deleteAccount = createAsyncThunk(
+  'auth/deleteAccount',
+  async (_, { getState, rejectWithValue }) => {
+    try {
+      const { user, token } = (getState() as { auth: AuthState }).auth;
+      const meta = { ...(user?.meta_data ?? {}), deleted: true };
+      await accountApi.setup({ meta_data: meta });
+      clearAuthHeader();
+      await secureStore.clearAuth().catch(() => {});
+      if (token) authApi.logout(token).catch(() => {});
+    } catch (e: any) {
+      return rejectWithValue(e.response?.data?.message ?? 'Failed to delete account');
+    }
   },
 );
 
@@ -389,6 +423,24 @@ const authSlice = createSlice({
         state.devCode           = null;
         state.setupComplete     = null;
         state.isHydrating       = false;
+      })
+
+      // ── Delete account ──────────────────────────────────────────────────────
+      .addCase(deleteAccount.pending,   (state) => { state.isLoading = true;  state.error = null; })
+      .addCase(deleteAccount.fulfilled, (state) => {
+        state.isLoading          = false;
+        state.user               = null;
+        state.token              = null;
+        state.sessionId          = null;
+        state.pendingEmail       = null;
+        state.pendingAuth        = null;
+        state.verificationToken  = null;
+        state.devCode            = null;
+        state.setupComplete      = null;
+      })
+      .addCase(deleteAccount.rejected,  (state, action) => {
+        state.isLoading = false;
+        state.error = action.payload as string;
       });
   },
 });

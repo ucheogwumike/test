@@ -23,6 +23,10 @@ prepare_react_native_project!
 target 'reviel' do
   use_expo_modules!
 
+  # react-native-firebase's Swift pods (FirebaseCoreInternal) need GoogleUtilities
+  # to expose a module map when building as static libraries (no use_frameworks!).
+  pod 'GoogleUtilities', :modular_headers => true
+
   if ENV['EXPO_USE_COMMUNITY_AUTOLINKING'] == '1'
     config_command = ['node', '-e', "process.argv=['', '', 'config'];require('@react-native-community/cli').run()"];
   else

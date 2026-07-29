@@ -3,6 +3,7 @@ import {
   View,
   Text,
   TouchableOpacity,
+  Pressable,
   StyleSheet,
   Dimensions,
   Animated,
@@ -15,10 +16,27 @@ import { APP_VERSION } from '../../constants';
 
 const { width: screenWidth, height: screenHeight } = Dimensions.get('window');
 
+// Shared by the SvgText glyph and the zoom's focal point so they can't drift
+// apart — that mismatch is why the zoom used to land between 'v' and 'i'
+// instead of on 'v' itself after the font size changed without the focal
+// point being recalculated.
+const WORDMARK_FONT_SIZE = 125;
+const WORDMARK_LETTER_SPACING = -1.5;
+
+// Horizontal offset (px) of the visual center of the 'v' glyph in "Reviel"
+// relative to the whole string's own center (where textAnchor="middle"
+// anchors it). Derived from CanelaTrial-Bold's actual advance widths via
+// fontTools — R:723 e:511 v:482 i:285 e:511 l:284 units (unitsPerEm 1000):
+//   offset = fontSize * ((a_R + a_e - a_i - a_e2 - a_l) / 2 / 1000) - letterSpacing / 2
+function vGlyphOffsetX(fontSize: number, letterSpacing: number): number {
+  return fontSize * 0.077 - letterSpacing / 2;
+}
+
 export default function WelcomeScreen({ navigation }: WelcomeScreenProps) {
   const insets = useSafeAreaInsets();
+  const [started, setStarted] = useState(false);
   const [animFinished, setAnimFinished] = useState(false);
-  
+
   // SVG viewBox string state - animated to zoom smoothly and natively without stretching pixels
   const [viewBox, setViewBox] = useState(`0 0 ${screenWidth} ${screenHeight}`);
   
@@ -27,7 +45,9 @@ export default function WelcomeScreen({ navigation }: WelcomeScreenProps) {
   const contentOpacity = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    const focalX = screenWidth / 2 - 20; // focus coordinate of the letter 'v'
+    if (!started) return;
+
+    const focalX = screenWidth / 2 + vGlyphOffsetX(WORDMARK_FONT_SIZE, WORDMARK_LETTER_SPACING);
     const focalY = screenHeight / 2; // vertical center coordinate
 
     const animTarget = {
@@ -67,22 +87,23 @@ export default function WelcomeScreen({ navigation }: WelcomeScreenProps) {
     return () => {
       tween.kill();
     };
-  }, []);
+  }, [started]);
 
   return (
     <View style={styles.container}>
       {/* SVG White Masking Overlay using viewBox zoom for perfect vector sharpness */}
       {!animFinished && (
-        <View 
+        <Pressable
           style={[
-            StyleSheet.absoluteFillObject, 
-            { 
+            StyleSheet.absoluteFillObject,
+            {
               opacity: overlayOpacity,
             }
-          ]} 
-          pointerEvents="none"
+          ]}
+          pointerEvents={started ? 'none' : 'auto'}
+          onPress={() => setStarted(true)}
         >
-          <Svg 
+          <Svg
             width="100%" 
             height="100%" 
             viewBox={viewBox}
@@ -96,13 +117,13 @@ export default function WelcomeScreen({ navigation }: WelcomeScreenProps) {
                 <SvgText
                   x={screenWidth / 2}
                   y={screenHeight / 2}
-                  fontSize="58"
+                  fontSize={WORDMARK_FONT_SIZE}
                   fontWeight="bold"
                   fontFamily="CanelaTrial-Bold"
                   textAnchor="middle"
                   alignmentBaseline="middle"
                   fill="#000000"
-                  letterSpacing={-1.5}
+                  letterSpacing={WORDMARK_LETTER_SPACING}
                 >
                   Reviel
                 </SvgText>
@@ -111,17 +132,18 @@ export default function WelcomeScreen({ navigation }: WelcomeScreenProps) {
             {/* Opaque white rect masked by our cutout welcomeMask */}
             <Rect x={0} y={0} width={screenWidth} height={screenHeight} fill="#ffffff" mask="url(#welcomeMask)" />
           </Svg>
-        </View>
+        </Pressable>
       )}
 
       {/* Main Content Container (fades in as zoom completes) */}
-      <Animated.View 
+      <Animated.View
         style={[
-          styles.mainContent, 
-          { 
-            opacity: animFinished ? 1 : contentOpacity 
+          styles.mainContent,
+          {
+            opacity: animFinished ? 1 : contentOpacity
           }
         ]}
+        pointerEvents={started ? 'auto' : 'none'}
       >
         {/* Header padding to respect safe areas */}
         <View style={[styles.header, { paddingTop: insets.top + 12 }]} />

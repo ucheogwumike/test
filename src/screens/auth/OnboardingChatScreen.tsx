@@ -10,6 +10,8 @@ import {
   Platform,
   ActivityIndicator,
   PanResponder,
+  Animated,
+  Easing,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -192,6 +194,44 @@ export default function OnboardingChatScreen({ navigation }: OnboardingChatScree
   const step = STEP_ORDER[stepIndex];
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  // Step transitions fade+drift the question out, swap its content while
+  // invisible, then fade+drift it back in — a deliberately unhurried
+  // disappear/appear instead of an instant cut, to keep the pacing calm.
+  const [isTransitioning, setIsTransitioning] = useState(false);
+  const contentOpacity    = useRef(new Animated.Value(1)).current;
+  const contentTranslateY = useRef(new Animated.Value(0)).current;
+
+  const transitionStep = useCallback((updater: (i: number) => number) => {
+    if (isTransitioning) return;
+    setIsTransitioning(true);
+    Animated.parallel([
+      Animated.timing(contentOpacity, {
+        toValue: 0, duration: 180,
+        easing: Easing.out(Easing.quad), useNativeDriver: true,
+      }),
+      Animated.timing(contentTranslateY, {
+        toValue: -8, duration: 180,
+        easing: Easing.out(Easing.quad), useNativeDriver: true,
+      }),
+    ]).start(({ finished }) => {
+      if (!finished) return;
+      setStepIndex(updater);
+      contentTranslateY.setValue(10);
+      Animated.parallel([
+        Animated.timing(contentOpacity, {
+          toValue: 1, duration: 340,
+          easing: Easing.out(Easing.cubic), useNativeDriver: true,
+        }),
+        Animated.timing(contentTranslateY, {
+          toValue: 0, duration: 340,
+          easing: Easing.out(Easing.cubic), useNativeDriver: true,
+        }),
+      ]).start(({ finished: settled }) => {
+        if (settled) setIsTransitioning(false);
+      });
+    });
+  }, [isTransitioning, contentOpacity, contentTranslateY]);
+
   const [name,            setName]            = useState('');
   const [professionText,  setProfessionText]  = useState('');
   const [selectedMood,    setSelectedMood]    = useState<string | null>(null);
@@ -223,12 +263,12 @@ export default function OnboardingChatScreen({ navigation }: OnboardingChatScree
   }, [step, name, selectedSleep, selectedHours]);
 
   const goNext = useCallback(() => {
-    setStepIndex(i => Math.min(i + 1, STEP_ORDER.length - 1));
-  }, []);
+    transitionStep(i => Math.min(i + 1, STEP_ORDER.length - 1));
+  }, [transitionStep]);
 
   const handleBack = () => {
     if (stepIndex === 0) { navigation.goBack(); return; }
-    setStepIndex(i => Math.max(0, i - 1));
+    transitionStep(i => Math.max(0, i - 1));
   };
 
   const handleProfessionContinue = () => {
@@ -576,9 +616,11 @@ export default function OnboardingChatScreen({ navigation }: OnboardingChatScree
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <QuoteBubble text={QUOTES[step]} />
-          <Text style={styles.headline}>{HEADLINES[step]}</Text>
-          {renderBody()}
+          <Animated.View style={{ opacity: contentOpacity, transform: [{ translateY: contentTranslateY }] }}>
+            <QuoteBubble text={QUOTES[step]} />
+            <Text style={styles.headline}>{HEADLINES[step]}</Text>
+            {renderBody()}
+          </Animated.View>
         </ScrollView>
 
         <View style={[styles.footer, { paddingBottom: insets.bottom + 20 }]}>
@@ -595,16 +637,21 @@ export default function OnboardingChatScreen({ navigation }: OnboardingChatScree
             </TouchableOpacity>
           ) : (
             <TouchableOpacity
-              style={[styles.primaryBtn, !canContinue && styles.primaryBtnDisabled]}
+              style={[styles.primaryBtn, (!canContinue || isTransitioning) && styles.primaryBtnDisabled]}
               onPress={step === 'profession' ? handleProfessionContinue : goNext}
-              disabled={!canContinue}
+              disabled={!canContinue || isTransitioning}
               activeOpacity={0.85}
             >
               <Text style={styles.primaryBtnText}>Continue</Text>
             </TouchableOpacity>
           )}
           {SKIPPABLE.has(step) && (
-            <TouchableOpacity onPress={isLastStep ? handleBegin : handleSkip} activeOpacity={0.7} style={styles.skipBtn}>
+            <TouchableOpacity
+              onPress={isLastStep ? handleBegin : handleSkip}
+              disabled={isTransitioning}
+              activeOpacity={0.7}
+              style={styles.skipBtn}
+            >
               <Text style={styles.skipText}>Skip</Text>
             </TouchableOpacity>
           )}

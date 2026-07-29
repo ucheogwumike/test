@@ -6,7 +6,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
-import { logout } from '../../../store/slices/authSlice';
+import { logout, deleteAccount } from '../../../store/slices/authSlice';
 import {
   fetchGoogleHealthStatus,
   fetchCalendarStatus,
@@ -113,12 +113,20 @@ export default function SettingsScreen({ navigate }: Props) {
         {
           label: 'Delete',
           destructive: true,
-          onPress: () => setModal({
-            visible: true,
-            title: 'Contact Support',
-            message: 'To delete your account please email presence@reviel.app',
-            buttons: [{ label: 'OK' }],
-          }),
+          onPress: async () => {
+            try {
+              await dispatch(deleteAccount()).unwrap();
+              // Deletion clears auth state — RootNavigator drops back to the
+              // Welcome screen on its own, nothing further to do here.
+            } catch (message) {
+              setModal({
+                visible: true,
+                title: "Couldn't Delete Account",
+                message: typeof message === 'string' ? message : 'Something went wrong. Please try again.',
+                buttons: [{ label: 'OK' }],
+              });
+            }
+          },
         },
       ],
     });

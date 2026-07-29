@@ -1,5 +1,6 @@
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
+import messaging from '@react-native-firebase/messaging';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -30,6 +31,14 @@ export async function registerForPushNotifications(): Promise<string | null> {
 
   if (finalStatus !== 'granted') {
     return null;
+  }
+
+  // iOS: getDevicePushTokenAsync() returns a raw APNs token, which the
+  // backend's firebase-admin messaging().send() can't target — it needs an
+  // FCM token. @react-native-firebase wraps the APNs token into one.
+  if (Platform.OS === 'ios') {
+    await messaging().registerDeviceForRemoteMessages();
+    return messaging().getToken();
   }
 
   const token = await Notifications.getDevicePushTokenAsync();
