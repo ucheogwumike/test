@@ -236,6 +236,7 @@ module.exports = {
     ios: {
       supportsTablet: true,
       bundleIdentifier: 'com.reviel.ios',
+      googleServicesFile: './GoogleService-Info.plist',
     },
     android: {
       minSdkVersion: 26,

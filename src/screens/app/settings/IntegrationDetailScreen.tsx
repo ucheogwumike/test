@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity,
-  StyleSheet, ActivityIndicator, AppState, Modal, Pressable,
+  StyleSheet, ActivityIndicator, AppState, Modal, Pressable, RefreshControl, Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
@@ -78,20 +78,25 @@ interface SourceOption {
   desc: string;
 }
 
-const SOURCE_OPTIONS: SourceOption[] = [
-  // {
-  //   source: 'api',
-  //   icon: 'cloud-outline',
-  //   title: 'Google Health API',
-  //   desc: 'Connect via your Google account. Reads data synced to Google Fit from wearables and apps.',
-  // },
-  {
-    source: 'health_connect',
-    icon: 'phone-portrait-outline',
-    title: 'Android Health Connect',
-    desc: 'Read directly from this device. Works offline — no Google account needed after setup.',
-  },
-];
+// Health Connect is an Android-only on-device API — it doesn't exist on iOS,
+// so iOS can only read Google Health via the Google account REST API.
+const SOURCE_OPTIONS: SourceOption[] = Platform.OS === 'ios'
+  ? [
+      {
+        source: 'api',
+        icon: 'cloud-outline',
+        title: 'Google Health API',
+        desc: 'Connect via your Google account. Reads data synced to Google Fit from wearables and apps.',
+      },
+    ]
+  : [
+      {
+        source: 'health_connect',
+        icon: 'phone-portrait-outline',
+        title: 'Android Health Connect',
+        desc: 'Read directly from this device. Works offline — no Google account needed after setup.',
+      },
+    ];
 
 // ── Data-origin (source of truth) picker ───────────────────────────────────────
 
@@ -190,6 +195,13 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
     ? dispatch(fetchGoogleHealthStatus())
     : dispatch(fetchCalendarStatus());
 
+  const [refreshing, setRefreshing] = useState(false);
+  const handlePullToRefresh = async () => {
+    setRefreshing(true);
+    await fetchStatus();
+    setRefreshing(false);
+  };
+
   // AppState listener — handles OAuth ('api') and Health Connect ('health_connect') returns
   useEffect(() => {
     const sub = AppState.addEventListener('change', async (state) => {
@@ -276,6 +288,13 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
         style={styles.scroll}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handlePullToRefresh}
+            tintColor="rgba(255,255,255,0.6)"
+          />
+        }
       >
         <View style={[styles.heroIcon, { backgroundColor: config.iconColor }]}>
           <Ionicons name={config.icon as any} size={36} color="#ffffff" />

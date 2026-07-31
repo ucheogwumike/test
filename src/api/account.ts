@@ -69,6 +69,8 @@ export const googleHealthApi = {
       { params: { redirect_uri: redirectUri } },
     ),
 
+    //https://server.reviel.app/api/account/v1/integrations
+
   getStatus: () =>
     apiClient.get<ApiEnvelope<{ is_connected: boolean }>>('/api/account/v1/connect/google/health/status'),
 

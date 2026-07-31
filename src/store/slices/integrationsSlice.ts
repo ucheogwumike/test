@@ -1,5 +1,5 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
-import { Linking } from 'react-native';
+import { Linking, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   googleHealthApi,
@@ -92,6 +92,9 @@ export const fetchGoogleHealthStatus = createAsyncThunk<{ connected: boolean; so
         const stored = await AsyncStorage.getItem(HEALTH_SOURCE_KEY);
         source = (stored as HealthSource) ?? null;
       }
+      // Health Connect doesn't exist on iOS — a 'health_connect' value can only be
+      // stale state left over from before this device's build supported iOS Health.
+      if (Platform.OS === 'ios' && source === 'health_connect') source = null;
       if (!source) return { connected: false, source: null };
 
       if (source === 'health_connect') {
@@ -296,13 +299,15 @@ export const fetchSpotifyListening = createAsyncThunk<SpotifyListeningData>(
 
 // ─── Calendar thunks ──────────────────────────────────────────────────────────
 
-export const fetchCalendarStatus = createAsyncThunk(
+export const fetchCalendarStatus = createAsyncThunk<{ connected: boolean }>(
   'integrations/calendar/status',
   async (_, { rejectWithValue }) => {
     try {
       const { data } = await calendarApi.getStatus();
-      return (data.data as any)?.is_connected ?? false;
+      console.log('[Calendar] status API response:', JSON.stringify(data, null, 2));
+      return { connected: (data.data as any)?.is_connected ?? false };
     } catch (e: any) {
+      console.log('[Calendar] status API error:', e.response?.data ?? e.message);
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
   },
@@ -522,9 +527,8 @@ export const connectCalendar = createAsyncThunk(
   async (_, { rejectWithValue }) => {
     try {
       const { data } = await calendarApi.getAuthUrl('reviel://integrations/callback?service=calendar');
+      console.log('calendar hel',data.data)
       await Linking.openURL(data.data!.auth_url);
-      notificationsApi.trigger('integration_connected', 'calendar').catch(() => {});
-
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed to open Calendar auth');
     }
@@ -618,7 +622,7 @@ const integrationsSlice = createSlice({
 
       // ── Calendar ───────────────────────────────────────────────────────────
       .addCase(fetchCalendarStatus.pending,   (s) => { s.calendar.isLoading = true;  s.calendar.error = null; })
-      .addCase(fetchCalendarStatus.fulfilled, (s, a) => { s.calendar.isLoading = false; s.calendar.connected = a.payload; })
+      .addCase(fetchCalendarStatus.fulfilled, (s, a) => { s.calendar.isLoading = false; s.calendar.connected = a.payload.connected; })
       .addCase(fetchCalendarStatus.rejected,  (s, a) => { s.calendar.isLoading = false; s.calendar.error = a.payload as string; })
 
       .addCase(disconnectCalendar.fulfilled, (s) => { s.calendar.connected = false; })
