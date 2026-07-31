@@ -117,9 +117,9 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
         }
       });
 
-      await WebBrowser.openAuthSessionAsync(data.data!.auth_url, redirectUri);
+      const result = await WebBrowser.openAuthSessionAsync(data.data!.auth_url, redirectUri);
 
-      const callbackUrl = await linkingPromise;
+      const callbackUrl = result.type === "success" ? result.url : await linkingPromise;
 
       sub.remove();
       sub = undefined;

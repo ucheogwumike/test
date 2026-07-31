@@ -38,7 +38,7 @@ interface ServiceConfig {
 
 const SERVICE_CONFIG: Record<ServiceKey, ServiceConfig> = {
   health: {
-    subtitle: 'GOOGLE HEALTH',
+    subtitle: 'HEALTH',
     title: 'Track your physical resilience',
     description: 'Reviel uses anonymised biometric data to understand your energy and recovery cycles — never to judge, only to support.',
     icon: 'fitness-outline',
@@ -78,10 +78,18 @@ interface SourceOption {
   desc: string;
 }
 
-// Health Connect is an Android-only on-device API — it doesn't exist on iOS,
-// so iOS can only read Google Health via the Google account REST API.
+// Health Connect is an Android-only on-device API — it doesn't exist on iOS.
+// iOS instead reads on-device via Apple HealthKit, or via the Google account
+// REST API for wearables (Fitbit, Garmin, etc.) that sync to Google Fit's cloud
+// rather than writing into Apple Health.
 const SOURCE_OPTIONS: SourceOption[] = Platform.OS === 'ios'
   ? [
+      {
+        source: 'healthkit',
+        icon: 'heart-outline',
+        title: 'Apple Health',
+        desc: 'Read directly from this device. Works offline — no Google account needed after setup.',
+      },
       {
         source: 'api',
         icon: 'cloud-outline',
@@ -202,15 +210,20 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
     setRefreshing(false);
   };
 
-  // AppState listener — handles OAuth ('api') and Health Connect ('health_connect') returns
+  // AppState listener — handles OAuth ('api') returns. On-device sources
+  // (Health Connect, HealthKit) and calendar finish elsewhere/inline.
   useEffect(() => {
     const sub = AppState.addEventListener('change', async (state) => {
       if (state === 'active' && wasConnecting.current) {
-        // Health Connect completes inline in handleHealthConnect (its permission
-        // request may resolve without an app background→foreground round-trip, e.g.
-        // when re-connecting after a revoke). Only OAuth-style flows (calendar, or
-        // Google Health 'api') finish via this AppState return.
-        if (service === 'health' && connectingSourceRef.current === 'health_connect') return;
+        // Health Connect and HealthKit complete inline in handleHealthConnect
+        // (their permission request may resolve without an app background→
+        // foreground round-trip, e.g. when re-connecting after a revoke). Only
+        // OAuth-style flows (calendar, or Google Health 'api') finish via this
+        // AppState return.
+        if (
+          service === 'health'
+          && (connectingSourceRef.current === 'health_connect' || connectingSourceRef.current === 'healthkit')
+        ) return;
         wasConnecting.current = false;
         setConnecting(false);
         const result = await fetchStatus();
@@ -239,18 +252,24 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
       return;
     }
 
-    if (source === 'health_connect') {
-      // Health Connect's requestPermission has already resolved here, so completion
-      // is deterministic — don't wait on an AppState round-trip that may never come
-      // (that's what left the spinner rolling when re-connecting after a disconnect).
+    if (source === 'health_connect' || source === 'healthkit') {
+      // Both Health Connect's and HealthKit's permission request have already
+      // resolved here, so completion is deterministic — don't wait on an
+      // AppState round-trip that may never come (that's what left the spinner
+      // rolling when re-connecting after a disconnect).
       wasConnecting.current = false;
       connectingSourceRef.current = null;
       setConnecting(false);
       const statusResult = await fetchStatus();
-      if ((statusResult.payload as any)?.connected === true) {
+      if ((statusResult.payload as any)?.connected === true && source === 'health_connect') {
         // Health Connect can have multiple writers (Fitbit, Samsung Health, etc.) —
         // explain the source-of-truth picker below before sending the user onward.
         setSourceExplainerVisible(true);
+      } else if ((statusResult.payload as any)?.connected === true) {
+        navigate('integration-success', {
+          title: config.successTitle,
+          desc:  config.successDesc,
+        });
       }
       return;
     }

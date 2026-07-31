@@ -10,6 +10,8 @@ import {
   notificationsApi,
 } from '../../api/account';
 import * as healthConnect from '../../services/healthConnect';
+import * as healthKit from '../../services/healthKit';
+import { syncIntegrationMeta } from './authSlice';
 import type {
   HRVData,
   HeartRateData,
@@ -23,7 +25,7 @@ import type {
 } from '../../types/api';
 
 const HEALTH_SOURCE_KEY = 'reviel_health_source';
-export type HealthSource = 'api' | 'health_connect';
+export type HealthSource = 'api' | 'health_connect' | 'healthkit';
 
 // ─── State ────────────────────────────────────────────────────────────────────
 
@@ -102,6 +104,11 @@ export const fetchGoogleHealthStatus = createAsyncThunk<{ connected: boolean; so
         return { connected, source };
       }
 
+      if (source === 'healthkit') {
+        const connected = await healthKit.checkPermissions();
+        return { connected, source };
+      }
+
       // source === 'api'
       const { data } = await googleHealthApi.getStatus();
       const connected = (data.data as any)?.is_connected ?? false;
@@ -114,7 +121,7 @@ export const fetchGoogleHealthStatus = createAsyncThunk<{ connected: boolean; so
 
 export const disconnectGoogleHealth = createAsyncThunk(
   'integrations/googleHealth/disconnect',
-  async (_, { getState }) => {
+  async (_, { getState, dispatch }) => {
     const source = (getState() as any).integrations.googleHealth.source as HealthSource | null;
     await AsyncStorage.removeItem(HEALTH_SOURCE_KEY);
     await healthConnect.setPrimaryOrigin(null);
@@ -122,8 +129,11 @@ export const disconnectGoogleHealth = createAsyncThunk(
       try { await googleHealthApi.disconnect(); } catch {}
     } else if (source === 'health_connect') {
       try { await healthConnect.revokePermissions(); } catch {}
+    } else if (source === 'healthkit') {
+      try { await healthKit.revokePermissions(); } catch {}
     }
     notificationsApi.trigger('integration_disconnected', 'health').catch(() => {});
+    dispatch(syncIntegrationMeta({ health: { connected: false, source: null } }));
   },
 );
 
@@ -134,6 +144,11 @@ export const fetchHRV = createAsyncThunk<HRVData, { date: string }>(
     try {
       if (source === 'health_connect') {
         const result = await healthConnect.readHRV(date);
+        if (!result) return rejectWithValue('No HRV data');
+        return result;
+      }
+      if (source === 'healthkit') {
+        const result = await healthKit.readHRV(date);
         if (!result) return rejectWithValue('No HRV data');
         return result;
       }
@@ -155,6 +170,11 @@ export const fetchRecentHeartRate = createAsyncThunk<HeartRateData, { hours?: nu
     try {
       if (source === 'health_connect') {
         const result = await healthConnect.readHeartRate(hours ?? 24);
+        if (!result) return rejectWithValue('No heart rate data');
+        return result;
+      }
+      if (source === 'healthkit') {
+        const result = await healthKit.readHeartRate(hours ?? 24);
         if (!result) return rejectWithValue('No heart rate data');
         return result;
       }
@@ -181,6 +201,11 @@ export const fetchSteps = createAsyncThunk<StepsData, { days?: number }>(
         if (!result) return rejectWithValue('No steps data');
         return result;
       }
+      if (source === 'healthkit') {
+        const result = await healthKit.readSteps(days ?? 7);
+        if (!result) return rejectWithValue('No steps data');
+        return result;
+      }
       // api
       const { data } = await googleHealthApi.getSteps(days);
       return data.data as unknown as StepsData;
@@ -200,6 +225,11 @@ export const fetchTodaySteps = createAsyncThunk<StepsData>(
         if (!result) return rejectWithValue('No steps data');
         return result;
       }
+      if (source === 'healthkit') {
+        const result = await healthKit.readSteps(1);
+        if (!result) return rejectWithValue('No steps data');
+        return result;
+      }
       // api
       const { data } = await googleHealthApi.getSteps(1);
       return data.data as unknown as StepsData;
@@ -216,6 +246,11 @@ export const fetchSleep = createAsyncThunk<SleepData, { days?: number }>(
     try {
       if (source === 'health_connect') {
         const result = await healthConnect.readSleep(days ?? 1);
+        if (!result) return rejectWithValue('No sleep data');
+        return result;
+      }
+      if (source === 'healthkit') {
+        const result = await healthKit.readSleep(days ?? 1);
         if (!result) return rejectWithValue('No sleep data');
         return result;
       }
@@ -275,10 +310,11 @@ export const fetchSpotifyStatus = createAsyncThunk(
 
 export const disconnectSpotify = createAsyncThunk(
   'integrations/spotify/disconnect',
-  async (_, { rejectWithValue }) => {
+  async (_, { rejectWithValue, dispatch }) => {
     try {
       await spotifyApi.disconnect();
       notificationsApi.trigger('integration_disconnected', 'spotify').catch(() => {});
+      dispatch(syncIntegrationMeta({ spotify: { connected: false } }));
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -315,10 +351,11 @@ export const fetchCalendarStatus = createAsyncThunk<{ connected: boolean }>(
 
 export const disconnectCalendar = createAsyncThunk(
   'integrations/calendar/disconnect',
-  async (_, { rejectWithValue }) => {
+  async (_, { rejectWithValue, dispatch }) => {
     try {
       await calendarApi.disconnect();
       notificationsApi.trigger('integration_disconnected', 'calendar').catch(() => {});
+      dispatch(syncIntegrationMeta({ calendar: { connected: false } }));
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -444,9 +481,10 @@ export const fetchItunesDeveloperToken = createAsyncThunk<string>(
 
 export const connectItunes = createAsyncThunk<void, { user_token: string }>(
   'integrations/itunes/connect',
-  async ({ user_token }, { rejectWithValue }) => {
+  async ({ user_token }, { rejectWithValue, dispatch }) => {
     try {
       await itunesApi.connect(user_token);
+      dispatch(syncIntegrationMeta({ itunes: { connected: true } }));
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -455,9 +493,10 @@ export const connectItunes = createAsyncThunk<void, { user_token: string }>(
 
 export const disconnectItunes = createAsyncThunk(
   'integrations/itunes/disconnect',
-  async (_, { rejectWithValue }) => {
+  async (_, { rejectWithValue, dispatch }) => {
     try {
       await itunesApi.disconnect();
+      dispatch(syncIntegrationMeta({ itunes: { connected: false } }));
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -496,7 +535,7 @@ export const fetchCachedWeather = createAsyncThunk<WeatherData>(
 
 export const connectGoogleHealth = createAsyncThunk<void, { source: HealthSource }>(
   'integrations/googleHealth/connect',
-  async ({ source }, { rejectWithValue }) => {
+  async ({ source }, { rejectWithValue, dispatch }) => {
     try {
       await AsyncStorage.setItem(HEALTH_SOURCE_KEY, source);
       if (source === 'api') {
@@ -505,18 +544,29 @@ export const connectGoogleHealth = createAsyncThunk<void, { source: HealthSource
         // here isn't a completed connection yet.
         const { data } = await googleHealthApi.getAuthUrl('reviel://integrations/callback?service=health');
         await Linking.openURL(data.data!.auth_url);
-      } else {
+      } else if (source === 'health_connect') {
         // Health Connect has no OAuth redirect — permissions granted here IS
         // the completed connection, so fire the confirmation immediately.
         await healthConnect.requestPermissions();
         console.log('Health Connect permissions granted');
         notificationsApi.trigger('integration_connected', 'health').catch(() => {});
+        dispatch(syncIntegrationMeta({ health: { connected: true, source: 'health_connect' } }));
+      } else {
+        // HealthKit: same as Health Connect, no OAuth redirect — the system
+        // permission sheet resolves here. Note this only tells us the user
+        // answered it, not what they chose (HealthKit never exposes read grants).
+        await healthKit.requestPermissions();
+        console.log('HealthKit permissions requested');
+        notificationsApi.trigger('integration_connected', 'health').catch(() => {});
+        dispatch(syncIntegrationMeta({ health: { connected: true, source: 'healthkit' } }));
       }
     } catch (e: any) {
       return rejectWithValue(
         source === 'api'
           ? (e.response?.data?.message ?? 'Failed to open Google Health auth')
-          : 'Failed to request Health Connect permissions',
+          : source === 'health_connect'
+            ? 'Failed to request Health Connect permissions'
+            : 'Failed to request Health access',
       );
     }
   },

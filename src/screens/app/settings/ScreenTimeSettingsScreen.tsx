@@ -13,6 +13,8 @@ import {
   saveScreenTimePrefs,
   DEFAULT_TRACKED_APPS,
 } from '../../../lib/screenTimePrefs';
+import { useAppDispatch } from '../../../hooks/useAppDispatch';
+import { syncIntegrationMeta } from '../../../store/slices/authSlice';
 
 interface AppInfo {
   packageName: string;
@@ -21,6 +23,7 @@ interface AppInfo {
 }
 
 export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
+  const dispatch = useAppDispatch();
   const [prefs, setPrefs]           = useState<ScreenTimePrefs | null>(null);
   const [hasPermission, setHasPerm] = useState(false);
   const [apps, setApps]             = useState<AppInfo[]>([]);
@@ -82,6 +85,7 @@ export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
   const toggleEnabled = (value: boolean) => {
     if (!prefs) return;
     update({ ...prefs, enabled: value });
+    dispatch(syncIntegrationMeta({ screen_time: { connected: value } }));
     if (value && !hasPermission) requestPermission();
   };
 

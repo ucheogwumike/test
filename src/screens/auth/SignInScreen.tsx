@@ -124,9 +124,9 @@ const handleGoogleSignIn = async () => {
       }
     });
 
-    await WebBrowser.openAuthSessionAsync(data.data!.auth_url, redirectUri);
+    const result = await WebBrowser.openAuthSessionAsync(data.data!.auth_url, redirectUri);
 
-    const callbackUrl = await linkingPromise;
+    const callbackUrl = result.type === "success" ? result.url : await linkingPromise;
     console.log("Callback URL:", callbackUrl);
 
     sub.remove();

@@ -292,6 +292,14 @@ module.exports = {
         }
       ],
       [
+        '@kingstinct/react-native-healthkit',
+        {
+          NSHealthShareUsageDescription: 'Reviel reads your steps, heart rate, HRV, and sleep to understand your energy and recovery cycles.',
+          NSHealthUpdateUsageDescription: false,
+          background: false,
+        },
+      ],
+      [
         'expo-contacts',
         {
           contactsPermission: 'Allow Reviel to access your contacts so you can reach out to someone you trust.',

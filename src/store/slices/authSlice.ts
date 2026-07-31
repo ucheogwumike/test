@@ -1,7 +1,7 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { authApi, LoginPayload, RegisterPayload } from '../../api/auth';
 import { accountApi, UpdateProfilePayload } from '../../api/account';
-import type { User, LoginData, ReachOutContact } from '../../types/api';
+import type { User, LoginData, ReachOutContact, ConnectedIntegrationsMeta } from '../../types/api';
 import { secureStore } from '../../utils/secureStore';
 import apiClient from '../../api/client';
 
@@ -214,6 +214,27 @@ export const saveReachOutContact = createAsyncThunk<ReachOutContact | null, Reac
   },
 );
 
+// Merges a partial connected-integrations patch into meta_data and pushes it
+// to the backend, same merge pattern as completeResource/saveReachOutContact.
+// Called from every integration connect/disconnect (health, calendar, spotify,
+// itunes) and from the screen-time master toggle, so meta_data always reflects
+// what's actually connected — not just what onboarding originally set.
+export const syncIntegrationMeta = createAsyncThunk<ConnectedIntegrationsMeta, ConnectedIntegrationsMeta>(
+  'auth/syncIntegrationMeta',
+  async (patch, { getState, rejectWithValue }) => {
+    try {
+      const user = (getState() as { auth: AuthState }).auth.user;
+      const existing = (user?.meta_data?.connected_integrations ?? {}) as ConnectedIntegrationsMeta;
+      const connected_integrations = { ...existing, ...patch };
+      const meta = { ...(user?.meta_data ?? {}), connected_integrations };
+      await accountApi.setup({ meta_data: meta });
+      return patch;
+    } catch (e: any) {
+      return rejectWithValue(e.response?.data?.message ?? 'Failed to sync integration status');
+    }
+  },
+);
+
 export const loginWithGoogle = createAsyncThunk<
   LoginData & { setupComplete: boolean },
   { token: string; sessionId?: string }
@@ -410,6 +431,14 @@ const authSlice = createSlice({
         if (action.payload) meta.reach_out_contact = action.payload;
         else delete meta.reach_out_contact;
         state.user = { ...state.user, meta_data: meta };
+      })
+
+      // ── Integration status sync ─────────────────────────────────────────────
+      .addCase(syncIntegrationMeta.fulfilled, (state, action) => {
+        if (!state.user) return;
+        const existing = (state.user.meta_data?.connected_integrations ?? {}) as ConnectedIntegrationsMeta;
+        const connected_integrations = { ...existing, ...action.payload };
+        state.user = { ...state.user, meta_data: { ...(state.user.meta_data ?? {}), connected_integrations } };
       })
 
       // ── Logout ──────────────────────────────────────────────────────────────

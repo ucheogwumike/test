@@ -93,22 +93,15 @@ export default function ConnectedServicesScreen({ navigate, goBack }: SettingsNa
       key: 'health',
       icon: 'fitness-outline',
       color: 'rgba(80,180,120,0.5)',
-      title: 'Google Health',
+      // The detail screen's own source picker offers Apple Health (iOS) or
+      // Health Connect (Android) alongside the Google account API, so this one
+      // card covers all of them — no separate "Apple HealthKit" card needed.
+      title: 'Health',
       subtitle: 'HRV, sleep, activity',
       connected: googleHealth.connected,
       loading: googleHealth.isLoading,
       available: true,
       service: 'health',
-    },
-    {
-      key: 'healthkit',
-      icon: 'heart-outline',
-      color: 'rgba(255,80,80,0.4)',
-      title: 'Apple HealthKit',
-      subtitle: 'Biometric signals',
-      connected: false,
-      loading: false,
-      available: false,
     },
     {
       key: 'calendar',

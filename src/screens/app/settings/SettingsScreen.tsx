@@ -59,7 +59,7 @@ function ToggleRow({
   );
 }
 
-export default function SettingsScreen({ navigate }: Props) {
+export default function SettingsScreen({ navigate, goBack }: Props) {
   const dispatch = useAppDispatch();
   const user = useAppSelector(s => s.auth.user);
   const { googleHealth, calendar, spotify } = useAppSelector(s => s.integrations);
@@ -139,13 +139,17 @@ export default function SettingsScreen({ navigate }: Props) {
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        {/* Drag handle + logo area */}
+        {/* Back + logo area */}
         <View style={styles.handleRow}>
+          <TouchableOpacity style={styles.backBtn} onPress={goBack} activeOpacity={0.7}>
+            <Ionicons name="chevron-back" size={22} color="#ffffff" />
+          </TouchableOpacity>
           <Image
             source={require('../../../../assets/Reviel.png')}
             style={styles.logo}
             resizeMode="contain"
           />
+          <View style={styles.backBtnSpacer} />
         </View>
 
         {/* Profile */}
@@ -244,9 +248,24 @@ const styles = StyleSheet.create({
   },
 
   handleRow: {
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     paddingTop: 8,
     paddingBottom: 16,
+  },
+  backBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  backBtnSpacer: {
+    width: 38,
   },
   logo: {
     width: 80,

@@ -4,7 +4,7 @@ import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAppSelector } from '../hooks/useAppSelector';
 import { useAppDispatch } from '../hooks/useAppDispatch';
-import { hydrateAuth, loginWithGoogle, checkSetup } from '../store/slices/authSlice';
+import { hydrateAuth, loginWithGoogle, checkSetup, syncIntegrationMeta } from '../store/slices/authSlice';
 import {
   fetchGoogleHealthStatus,
   fetchCalendarStatus,
@@ -131,6 +131,11 @@ export default function RootNavigator() {
       else if (service === 'spotify')  dispatch(fetchSpotifyStatus());
       if (service === 'health' || service === 'calendar' || service === 'spotify') {
         notificationsApi.trigger('integration_connected', service).catch(() => {});
+        dispatch(syncIntegrationMeta(
+          service === 'health'
+            ? { health: { connected: true, source: 'api' } }
+            : { [service]: { connected: true } },
+        ));
       }
     };
 
@@ -152,6 +157,7 @@ export default function RootNavigator() {
       } else if (url.startsWith('reviel://spotify/connected')) {
         dispatch(fetchSpotifyStatus());
         notificationsApi.trigger('integration_connected', 'spotify').catch(() => {});
+        dispatch(syncIntegrationMeta({ spotify: { connected: true } }));
       }
     };
 

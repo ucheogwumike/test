@@ -28,6 +28,7 @@
         <key>CFBundleURLSchemes</key>
         <array>
           <string>com.reviel.ios</string>
+          <string>reviel</string>
         </array>
       </dict>
     </array>
@@ -50,6 +51,8 @@
     <string>Allow $(PRODUCT_NAME) to use speech recognition to transcribe what you say.</string>
     <key>NSContactsUsageDescription</key>
     <string>Allow Reviel to access your contacts so you can reach out to someone you trust.</string>
+    <key>NSHealthShareUsageDescription</key>
+    <string>Reviel reads your steps, heart rate, HRV, and sleep to understand your energy and recovery cycles.</string>
     <key>NSLocationWhenInUseUsageDescription</key>
     <string>Allow Reviel to use your location to show your local weather.</string>
     <key>RCTNewArchEnabled</key>
