@@ -1,4 +1,6 @@
-import { useState } from 'react';
+
+
+import { useState, useEffect } from 'react';
 import { StyleSheet } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
@@ -9,11 +11,16 @@ import { Provider } from 'react-redux';
 import { store } from './src/store';
 import RootNavigator from './src/navigation';
 import { AnimatedSplashScreen } from './components/AnimatedSplashScreen';
-import AppBackground from './components/AppBackground';
+import AppBackground from './components/AppBackground'
+import { initAnalytics } from './src/services/analytics';
 
 export default function App() {
   const [fontsLoaded] = useFonts(CANELA_FONTS);
   const [splashDone, setSplashDone] = useState(true);
+
+  useEffect(() => {
+    initAnalytics();
+  }, []);
 
   if (!fontsLoaded) return null;
 
