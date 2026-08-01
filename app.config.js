@@ -264,7 +264,10 @@ module.exports = {
         {
           action: 'VIEW',
           autoVerify: true,
-          data: [{ scheme: 'https', host: 'server.reviel.app', pathPrefix: '/auth/bridge' }],
+          data: [
+            { scheme: 'https', host: 'server.reviel.app', pathPrefix: '/auth/bridge' },
+            { scheme: 'https', host: 'development.reviel.app', pathPrefix: '/auth/bridge' },
+          ],
           category: ['BROWSABLE', 'DEFAULT'],
         },
       ],
