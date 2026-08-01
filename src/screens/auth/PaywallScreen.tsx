@@ -1,12 +1,16 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, Alert } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { confirmAuth, markSetupComplete } from '../../store/slices/authSlice';
-import { startCheckout, confirmSubscriptionActive } from '../../store/slices/billingSlice';
+import { startCheckout, startPaymentSheet, confirmSubscriptionActive } from '../../store/slices/billingSlice';
 import { openBillingUrl } from '../../lib/billingCheckout';
+import { payWithWallet } from '../../lib/nativePayment';
+import type { PaymentSheetParams } from '../../types/api';
 import type { PaywallScreenProps } from '../../types/navigation';
+
+const WALLET_LABEL = Platform.OS === 'ios' ? 'Pay with Apple Pay' : 'Pay with Google Pay';
 
 const REMINDERS: { icon: string; title: string; body: string }[] = [
   { icon: 'notifications-outline', title: "We'll remind you first", body: 'A note 2 days before your trial ends. Never a surprise charge.' },
@@ -62,6 +66,35 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
     Alert.alert(
       'Payment not confirmed',
       "We couldn't confirm your subscription yet. If you completed checkout, give it a moment and try again.",
+      [{ text: 'OK' }],
+    );
+  };
+
+  const payWithNativeWallet = async () => {
+    setBusy(true);
+    const res = await dispatch(startPaymentSheet({ plan: 'elite' }));
+    if ((res as any).meta?.requestStatus === 'rejected') {
+      setBusy(false);
+      const msg = (res.payload as string) ?? 'Could not start payment';
+      if (/already have an active subscription/i.test(msg)) { goToPatterns(); return; }
+      Alert.alert('Payment', msg);
+      return;
+    }
+
+    const { outcome, message } = await payWithWallet(res.payload as PaymentSheetParams);
+    if (outcome === 'cancelled') { setBusy(false); return; }
+    if (outcome === 'failed') {
+      setBusy(false);
+      Alert.alert('Payment failed', message ?? 'Something went wrong. Please try again.');
+      return;
+    }
+
+    const confirmed = await dispatch(confirmSubscriptionActive({ attempts: 8 }));
+    setBusy(false);
+    if (confirmed.payload === true) { enterApp(); return; }
+    Alert.alert(
+      'Payment not confirmed',
+      "We couldn't confirm your subscription yet. If you completed payment, give it a moment and try again.",
       [{ text: 'OK' }],
     );
   };
@@ -143,6 +176,14 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
             {busy
               ? <ActivityIndicator size="small" color="#1b3f6a" />
               : <Text style={styles.primaryBtnText}>Start my 14 days Trial - free</Text>}
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.walletBtn, busy && { opacity: 0.6 }]}
+            onPress={payWithNativeWallet}
+            activeOpacity={0.85}
+            disabled={busy}
+          >
+            <Text style={styles.walletBtnText}>{WALLET_LABEL}</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.secondaryBtn}
@@ -263,6 +304,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   primaryBtnText: { fontSize: 16, fontWeight: '700', color: '#1b3f6a' },
+  walletBtn: {
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.3)',
+    borderRadius: 100,
+    paddingVertical: 16,
+    alignItems: 'center',
+  },
+  walletBtnText: { fontSize: 15, fontWeight: '700', color: '#ffffff' },
   secondaryBtn: { alignItems: 'center' },
   secondaryBtnText: { fontSize: 16, fontWeight: '700', color: '#ffffff' },
 });

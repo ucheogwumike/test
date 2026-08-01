@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, ScrollView, RefreshControl,
+  View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, ScrollView, RefreshControl, Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
@@ -11,12 +11,16 @@ import {
   openBillingPortal,
   cancelSubscription,
   startCheckout,
+  startPaymentSheet,
 } from '../../../store/slices/billingSlice';
 import { openBillingUrl } from '../../../lib/billingCheckout';
+import { payWithWallet } from '../../../lib/nativePayment';
 import AppModal, { ModalButton } from '../../../components/AppModal';
 import SettingsHeader from './SettingsHeader';
 import type { SettingsNavProps } from './types';
-import type { SubscriptionPlan } from '../../../types/api';
+import type { SubscriptionPlan, PaymentSheetParams } from '../../../types/api';
+
+const WALLET_ICON = Platform.OS === 'ios' ? 'logo-apple' : 'logo-google';
 
 const PLAN_META: Record<SubscriptionPlan, { name: string; price: string }> = {
   free:       { name: 'Free',       price: '$0' },
@@ -124,6 +128,30 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
     }
   };
 
+  const subscribeWithWallet = async (plan: 'elite' | 'elite_plus') => {
+    setBusy(true);
+    const res = await dispatch(startPaymentSheet({ plan }));
+    if ((res as any).meta?.requestStatus === 'rejected') {
+      setBusy(false);
+      showError('Payment', (res.payload as string) ?? 'Could not start payment.');
+      return;
+    }
+
+    const { outcome, message } = await payWithWallet(res.payload as PaymentSheetParams);
+    if (outcome === 'cancelled') { setBusy(false); return; }
+    if (outcome === 'failed') {
+      setBusy(false);
+      showError('Payment failed', message ?? 'Something went wrong. Please try again.');
+      return;
+    }
+
+    const confirmed = await dispatch(confirmSubscriptionActive({ attempts: 8 }));
+    setBusy(false);
+    if (confirmed.payload !== true) {
+      showError('Payment not confirmed', "We couldn't confirm your subscription yet. If you completed payment, give it a moment and reopen this screen.");
+    }
+  };
+
   const confirmCancel = () => {
     setModal({
       visible: true,
@@ -210,9 +238,17 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
             <Text style={styles.freeHeading}>You're on the Free plan</Text>
             <Text style={styles.freeSub}>Upgrade to unlock deeper patterns and a presence that reaches for you.</Text>
             <View style={styles.card}>
-              <PlanUpsellRow name="Elite"      price="$19.99 / month" onPress={() => subscribe('elite')}      loading={busy} />
+              <PlanUpsellRow
+                name="Elite" price="$19.99 / month" loading={busy}
+                onPress={() => subscribe('elite')}
+                onWalletPress={() => subscribeWithWallet('elite')}
+              />
               <View style={styles.divider} />
-              <PlanUpsellRow name="Elite Plus" price="$29.99 / month" onPress={() => subscribe('elite_plus')} loading={busy} />
+              <PlanUpsellRow
+                name="Elite Plus" price="$29.99 / month" loading={busy}
+                onPress={() => subscribe('elite_plus')}
+                onWalletPress={() => subscribeWithWallet('elite_plus')}
+              />
             </View>
           </>
         )}
@@ -241,8 +277,8 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
 }
 
 function PlanUpsellRow({
-  name, price, onPress, loading,
-}: { name: string; price: string; onPress: () => void; loading?: boolean }) {
+  name, price, onPress, onWalletPress, loading,
+}: { name: string; price: string; onPress: () => void; onWalletPress: () => void; loading?: boolean }) {
   return (
     <View style={styles.billingRow}>
       <View style={styles.billingIcon}>
@@ -252,6 +288,9 @@ function PlanUpsellRow({
         <Text style={styles.billingValue}>{name}</Text>
         <Text style={styles.billingLabel}>{price}</Text>
       </View>
+      <TouchableOpacity style={styles.walletIconBtn} onPress={onWalletPress} activeOpacity={0.8} disabled={loading}>
+        <Ionicons name={WALLET_ICON as any} size={18} color="#ffffff" />
+      </TouchableOpacity>
       <TouchableOpacity style={styles.subscribeBtn} onPress={onPress} activeOpacity={0.8} disabled={loading}>
         {loading
           ? <ActivityIndicator size="small" color="#08162A" />
@@ -314,6 +353,12 @@ const styles = StyleSheet.create({
     minWidth: 92, alignItems: 'center',
   },
   subscribeBtnText: { fontSize: 13, fontWeight: '700', color: '#08162A' },
+  walletIconBtn: {
+    width: 36, height: 36, borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)',
+    alignItems: 'center', justifyContent: 'center',
+  },
   divider: { height: 1, backgroundColor: 'rgba(255,255,255,0.07)', marginHorizontal: 16 },
 
   cancelBtn: {

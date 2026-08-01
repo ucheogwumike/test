@@ -1,4 +1,4 @@
-package com.reviel.app
+package com.reviel.android
 
 import android.app.Application
 import android.content.res.Configuration

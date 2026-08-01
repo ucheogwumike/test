@@ -1,6 +1,6 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import { billingApi } from '../../api/account';
-import type { SubscriptionStatus } from '../../types/api';
+import type { SubscriptionStatus, PaymentSheetParams } from '../../types/api';
 
 interface BillingState {
   status: SubscriptionStatus | null;
@@ -69,6 +69,22 @@ export const startCheckout = createAsyncThunk<string, { plan: 'elite' | 'elite_p
   },
 );
 
+// Create the subscription + PaymentIntent/SetupIntent for Stripe's native PaymentSheet
+// (card, Apple Pay, Google Pay) — no browser redirect. Caller passes the result to
+// payWithWallet() (src/lib/nativePayment.ts) to actually present the sheet.
+export const startPaymentSheet = createAsyncThunk<PaymentSheetParams, { plan: 'elite' | 'elite_plus' }>(
+  'billing/paymentSheet',
+  async ({ plan }, { rejectWithValue }) => {
+    try {
+      const { data } = await billingApi.paymentSheet(plan);
+      if (!data.data) return rejectWithValue('No payment sheet params returned');
+      return data.data;
+    } catch (e: any) {
+      return rejectWithValue(e.response?.data?.message ?? 'Could not start payment');
+    }
+  },
+);
+
 // Create a Stripe billing portal session (change plan, update card, cancel);
 // returns the hosted URL for the caller to open.
 export const openBillingPortal = createAsyncThunk<string, void>(
@@ -110,6 +126,10 @@ const billingSlice = createSlice({
      .addCase(startCheckout.pending,   (s) => { s.checkoutLoading = true;  s.error = null; })
      .addCase(startCheckout.fulfilled, (s) => { s.checkoutLoading = false; })
      .addCase(startCheckout.rejected,  (s, a) => { s.checkoutLoading = false; s.error = a.payload as string; })
+
+     .addCase(startPaymentSheet.pending,   (s) => { s.checkoutLoading = true;  s.error = null; })
+     .addCase(startPaymentSheet.fulfilled, (s) => { s.checkoutLoading = false; })
+     .addCase(startPaymentSheet.rejected,  (s, a) => { s.checkoutLoading = false; s.error = a.payload as string; })
 
      .addCase(openBillingPortal.pending,   (s) => { s.checkoutLoading = true;  s.error = null; })
      .addCase(openBillingPortal.fulfilled, (s) => { s.checkoutLoading = false; })

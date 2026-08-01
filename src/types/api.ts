@@ -63,6 +63,14 @@ export interface CheckoutSession {
   session_id: string;
 }
 
+export interface PaymentSheetParams {
+  mode: 'setup' | 'payment';
+  client_secret: string;
+  ephemeral_key: string;
+  customer_id: string;
+  subscription_id: string;
+}
+
 // ─── Auth ─────────────────────────────────────────────────────────────────────
 
 export interface LoginData {

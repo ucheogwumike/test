@@ -1,4 +1,4 @@
-package com.reviel.app
+package com.reviel.android
 
 import android.os.Build
 import android.os.Bundle

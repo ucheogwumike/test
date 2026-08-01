@@ -249,7 +249,7 @@ module.exports = {
       googleServicesFile: './google-services.json',
       predictiveBackGestureEnabled: false,
       softwareKeyboardLayoutMode: 'resize',
-      package: 'com.reviel.app',
+      package: 'com.reviel.android',
       permissions: [
         'android.permission.INTERNET',
         'android.permission.READ_CONTACTS',
@@ -309,6 +309,13 @@ module.exports = {
         'expo-location',
         {
           locationWhenInUsePermission: 'Allow Reviel to use your location to show your local weather.',
+        },
+      ],
+      [
+        '@stripe/stripe-react-native',
+        {
+          merchantIdentifier: process.env.EXPO_PUBLIC_STRIPE_MERCHANT_ID || 'merchant.com.reviel.ios',
+          enableGooglePay: true,
         },
       ],
       withAndroidPermissions,

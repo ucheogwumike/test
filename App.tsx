@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
+import { StripeProvider } from '@stripe/stripe-react-native';
 import { CANELA_FONTS } from './src/constants/fonts';
+import { STRIPE_PUBLISHABLE_KEY, STRIPE_MERCHANT_ID } from './src/constants';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Provider } from 'react-redux';
@@ -19,13 +21,15 @@ export default function App() {
 
   return (
     <GestureHandlerRootView style={styles.root}>
-      <Provider store={store}>
-        <AppBackground />
-        <SafeAreaProvider>
-          <StatusBar style="light" />
-          <RootNavigator />
-        </SafeAreaProvider>
-      </Provider>
+      <StripeProvider publishableKey={STRIPE_PUBLISHABLE_KEY} merchantIdentifier={STRIPE_MERCHANT_ID}>
+        <Provider store={store}>
+          <AppBackground />
+          <SafeAreaProvider>
+            <StatusBar style="light" />
+            <RootNavigator />
+          </SafeAreaProvider>
+        </Provider>
+      </StripeProvider>
     </GestureHandlerRootView>
   );
 }

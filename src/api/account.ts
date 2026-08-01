@@ -10,6 +10,7 @@ import type {
   NotificationPreferences,
   SubscriptionStatus,
   CheckoutSession,
+  PaymentSheetParams,
 } from '../types/api';
 
 export interface SetupPayload {
@@ -225,6 +226,11 @@ export const billingApi = {
   // checkout_url to open. 409 if the user already has an active subscription.
   subscribe: (plan: 'elite' | 'elite_plus') =>
     apiClient.post<ApiEnvelope<CheckoutSession>>('/api/account/v1/billing/subscribe', { plan }),
+
+  // Creates the subscription + PaymentIntent/SetupIntent for the native PaymentSheet
+  // (card, Apple Pay, Google Pay) instead of a hosted Checkout redirect.
+  paymentSheet: (plan: 'elite' | 'elite_plus') =>
+    apiClient.post<ApiEnvelope<PaymentSheetParams>>('/api/account/v1/billing/payment-sheet', { plan }),
 
   // refresh=true re-syncs from Stripe (use right after returning from checkout/portal).
   getStatus: (refresh = false) =>
