@@ -7,6 +7,7 @@ import {
   StyleSheet,
   Dimensions,
   Animated,
+  Platform,
 } from 'react-native';
 import Svg, { Defs, Mask, Rect, Text as SvgText } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -22,6 +23,11 @@ const { width: screenWidth, height: screenHeight } = Dimensions.get('window');
 // point being recalculated.
 const WORDMARK_FONT_SIZE = 125;
 const WORDMARK_LETTER_SPACING = -1.5;
+
+// SvgText resolves fonts natively, bypassing expo-font's JS-side useFonts()
+// mapping. iOS looks up the font's embedded PostScript name; Android's
+// res/font linking resolves by the font file's own name instead.
+const WORDMARK_FONT_FAMILY = Platform.OS === 'ios' ? 'CanelaTrial-Bold' : 'Canela-Bold-Trial';
 
 // Horizontal offset (px) of the visual center of the 'v' glyph in "Reviel"
 // relative to the whole string's own center (where textAnchor="middle"
@@ -119,7 +125,7 @@ export default function WelcomeScreen({ navigation }: WelcomeScreenProps) {
                   y={screenHeight / 2}
                   fontSize={WORDMARK_FONT_SIZE}
                   fontWeight="bold"
-                  fontFamily="CanelaTrial-Bold"
+                  fontFamily={WORDMARK_FONT_FAMILY}
                   textAnchor="middle"
                   alignmentBaseline="middle"
                   fill="#000000"

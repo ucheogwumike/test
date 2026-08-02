@@ -1,6 +1,8 @@
 require('dotenv').config();
+const fs = require('fs');
+const path = require('path');
 
-const { withAndroidManifest, withMainActivity, withAppBuildGradle } = require('@expo/config-plugins');
+const { withAndroidManifest, withMainActivity, withAppBuildGradle, withDangerousMod } = require('@expo/config-plugins');
 
 // Permissions that plugins inject but Reviel does not use.
 const BLOCKED_PERMISSIONS = new Set([
@@ -212,6 +214,30 @@ const withReleaseSigning = (config) => {
   });
 };
 
+// Firebase's Swift pods (e.g. FirebaseCoreInternal) depend on GoogleUtilities,
+// which doesn't define modules. Without this, `pod install` fails with
+// "cannot yet be integrated as static libraries". Podfile is regenerated on
+// every prebuild, so this has to be injected via plugin rather than hand-edited.
+const withPodfileModularHeaders = (config) => {
+  return withDangerousMod(config, [
+    'ios',
+    async (mod) => {
+      const podfilePath = path.join(mod.modRequest.platformProjectRoot, 'Podfile');
+      let contents = fs.readFileSync(podfilePath, 'utf-8');
+
+      if (!contents.includes('use_modular_headers!')) {
+        contents = contents.replace(
+          /(platform :ios[^\n]*\n)/,
+          '$1use_modular_headers!\n'
+        );
+        fs.writeFileSync(podfilePath, contents);
+      }
+
+      return mod;
+    },
+  ]);
+};
+
 const withMinSdkVersion26 = (config) => {
   return withAppBuildGradle(config, (mod) => {
     // expo-root-project Gradle plugin defaults minSdkVersion to 24.
@@ -334,6 +360,7 @@ module.exports = {
       withOnNewIntent,
       withMinSdkVersion26,
       withReleaseSigning,
+      withPodfileModularHeaders,
     ],
     extra: {
       apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://server.reviel.app',
