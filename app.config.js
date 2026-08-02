@@ -278,7 +278,15 @@ module.exports = {
     plugins: [
       'expo-notifications',
       // 'react-native-health-connect',
-      'expo-font',
+      // SvgText on WelcomeScreen renders natively and needs the font linked
+      // into the native project (Info.plist/UIAppFonts, Android assets) —
+      // it doesn't get this from expo-font's JS-side useFonts() loading.
+      [
+        'expo-font',
+        {
+          fonts: ['./assets/fonts/Canela-Bold-Trial.otf'],
+        },
+      ],
       'expo-secure-store',
       'expo-web-browser',
       'expo-speech-recognition',
