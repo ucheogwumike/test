@@ -6,9 +6,13 @@
     <string>development</string>
     <key>com.apple.developer.healthkit</key>
     <true/>
+    <!-- Apple Pay disabled until the Stripe merchant certs (test + live) are set up —
+         provisioning profile doesn't support this entitlement yet, breaks the Archive
+         step in CI. Re-enable once both CSRs are uploaded and the profile is regenerated.
     <key>com.apple.developer.in-app-payments</key>
     <array>
       <string>merchant.com.reviel.ios</string>
     </array>
+    -->
   </dict>
 </plist>
