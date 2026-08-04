@@ -42,12 +42,13 @@ function formatDate(iso: string | null): string {
 }
 
 function Row({
-  icon, label, value, action,
+  icon, label, value, action, wallet,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
   label: string;
   value: string;
   action?: { label: string; onPress: () => void; loading?: boolean };
+  wallet?: { onPress: () => void; disabled?: boolean };
 }) {
   return (
     <View style={styles.billingRow}>
@@ -58,6 +59,11 @@ function Row({
         <Text style={styles.billingLabel}>{label}</Text>
         <Text style={styles.billingValue}>{value}</Text>
       </View>
+      {wallet && (
+        <TouchableOpacity style={styles.walletIconBtn} onPress={wallet.onPress} activeOpacity={0.8} disabled={wallet.disabled}>
+          <Ionicons name={WALLET_ICON as any} size={18} color="#ffffff" />
+        </TouchableOpacity>
+      )}
       {action && (
         <TouchableOpacity style={styles.updateBtn} onPress={action.onPress} activeOpacity={0.7} disabled={action.loading}>
           {action.loading
@@ -230,6 +236,7 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
                 label="Plan"
                 value="Change plan or payment method"
                 action={{ label: 'Manage', onPress: openPortal, loading: busy }}
+                wallet={status!.cancel_at_period_end ? { onPress: () => subscribeWithWallet(plan as 'elite' | 'elite_plus'), disabled: busy } : undefined}
               />
             </View>
           </>

@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Platform } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { confirmAuth, markSetupComplete } from '../../store/slices/authSlice';
-import { startCheckout, startPaymentSheet, confirmSubscriptionActive } from '../../store/slices/billingSlice';
+import { startCheckout, startPaymentSheet, confirmSubscriptionActive, fetchSubscriptionStatus } from '../../store/slices/billingSlice';
 import { openBillingUrl } from '../../lib/billingCheckout';
 import { payWithWallet } from '../../lib/nativePayment';
+import AppModal, { ModalButton } from '../../components/AppModal';
 import type { PaymentSheetParams } from '../../types/api';
 import type { PremiumPlansScreenProps } from '../../types/navigation';
 
@@ -45,9 +46,23 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
   const [plan, setPlan] = useState<Plan>('elite');
   const [busy, setBusy] = useState(false);
 
+  const [modal, setModal] = useState<{
+    visible: boolean; title: string; message: string; buttons: ModalButton[];
+  }>({ visible: false, title: '', message: '', buttons: [] });
+  const closeModal = () => setModal(m => ({ ...m, visible: false }));
+  const showAlert = (title: string, message: string) =>
+    setModal({ visible: true, title, message, buttons: [{ label: 'OK' }] });
+
   const enterApp = () => {
     dispatch(confirmAuth());
     dispatch(markSetupComplete());
+  };
+
+  // Redux billing state disagreed with the server (it said "already active") —
+  // re-sync so the root navigator doesn't route back here as "not subscribed".
+  const enterAppAlreadySubscribed = () => {
+    dispatch(fetchSubscriptionStatus(true));
+    enterApp();
   };
 
   const handleSubscribe = async () => {
@@ -57,8 +72,8 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
       setBusy(false);
       const msg = (res.payload as string) ?? 'Could not start checkout';
       // Already-subscribed users are told to manage in the portal — let them in.
-      if (/already have an active subscription/i.test(msg)) { enterApp(); return; }
-      Alert.alert('Checkout', msg);
+      if (/already have an active subscription/i.test(msg)) { enterAppAlreadySubscribed(); return; }
+      showAlert('Checkout', msg);
       return;
     }
     // Open Stripe checkout in an in-app session (same bridge redirect as Google sign-in).
@@ -74,10 +89,9 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
     setBusy(false);
     if (confirmed.payload === true) { enterApp(); return; }
     if (outcome === 'cancelled') return; // genuine cancellation — no error to show
-    Alert.alert(
+    showAlert(
       'Payment not confirmed',
       "We couldn't confirm your subscription yet. If you completed checkout, give it a moment and try again.",
-      [{ text: 'OK' }],
     );
   };
 
@@ -87,8 +101,8 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
     if ((res as any).meta?.requestStatus === 'rejected') {
       setBusy(false);
       const msg = (res.payload as string) ?? 'Could not start payment';
-      if (/already have an active subscription/i.test(msg)) { enterApp(); return; }
-      Alert.alert('Payment', msg);
+      if (/already have an active subscription/i.test(msg)) { enterAppAlreadySubscribed(); return; }
+      showAlert('Payment', msg);
       return;
     }
 
@@ -96,17 +110,16 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
     if (outcome === 'cancelled') { setBusy(false); return; }
     if (outcome === 'failed') {
       setBusy(false);
-      Alert.alert('Payment failed', message ?? 'Something went wrong. Please try again.');
+      showAlert('Payment failed', message ?? 'Something went wrong. Please try again.');
       return;
     }
 
     const confirmed = await dispatch(confirmSubscriptionActive({ attempts: 8 }));
     setBusy(false);
     if (confirmed.payload === true) { enterApp(); return; }
-    Alert.alert(
+    showAlert(
       'Payment not confirmed',
       "We couldn't confirm your subscription yet. If you completed payment, give it a moment and try again.",
-      [{ text: 'OK' }],
     );
   };
 
@@ -201,6 +214,14 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
         </TouchableOpacity>
         <Text style={styles.footerNote}>No pressure, ever. What you've shared stays yours.</Text>
       </View>
+
+      <AppModal
+        visible={modal.visible}
+        title={modal.title}
+        message={modal.message}
+        buttons={modal.buttons}
+        onDismiss={closeModal}
+      />
     </View>
   );
 }

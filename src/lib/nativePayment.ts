@@ -22,6 +22,7 @@ export async function payWithWallet(
     applePay: { merchantCountryCode: 'US' },
     googlePay: { merchantCountryCode: 'US', currencyCode: 'USD', testEnv: __DEV__ },
     allowsDelayedPaymentMethods: false,
+    
     returnURL: 'reviel://stripe-redirect',
   });
   if (initError) {

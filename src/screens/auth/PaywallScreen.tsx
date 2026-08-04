@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Platform } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
-import { confirmAuth, markSetupComplete } from '../../store/slices/authSlice';
-import { startCheckout, startPaymentSheet, confirmSubscriptionActive } from '../../store/slices/billingSlice';
+import { confirmAuth, markSetupComplete, logout } from '../../store/slices/authSlice';
+import { startCheckout, startPaymentSheet, confirmSubscriptionActive, fetchSubscriptionStatus } from '../../store/slices/billingSlice';
 import { openBillingUrl } from '../../lib/billingCheckout';
 import { payWithWallet } from '../../lib/nativePayment';
+import AppModal, { ModalButton } from '../../components/AppModal';
 import type { PaymentSheetParams } from '../../types/api';
 import type { PaywallScreenProps } from '../../types/navigation';
 
@@ -31,13 +32,35 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
   const dispatch = useAppDispatch();
   const [busy, setBusy] = useState(false);
 
+  const [modal, setModal] = useState<{
+    visible: boolean; title: string; message: string; buttons: ModalButton[];
+  }>({ visible: false, title: '', message: '', buttons: [] });
+  const closeModal = () => setModal(m => ({ ...m, visible: false }));
+  const showAlert = (title: string, message: string) =>
+    setModal({ visible: true, title, message, buttons: [{ label: 'OK' }] });
+
   const goToPatterns = () => {
+    // Redux billing state disagreed with the server (it said "already active") —
+    // re-sync so the root navigator doesn't route back here as "not subscribed".
+    dispatch(fetchSubscriptionStatus(true));
     navigation.navigate('PatternAfterOnboarding');
   };
 
   const enterApp = () => {
     dispatch(confirmAuth());
     dispatch(markSetupComplete());
+  };
+
+  const signOut = () => {
+    setModal({
+      visible: true,
+      title: 'Sign Out',
+      message: 'Are you sure you want to sign out?',
+      buttons: [
+        { label: 'Cancel', cancel: true },
+        { label: 'Sign Out', destructive: true, onPress: () => dispatch(logout()) },
+      ],
+    });
   };
 
   const startTrial = async () => {
@@ -47,7 +70,7 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
       setBusy(false);
       const msg = (res.payload as string) ?? 'Could not start checkout';
       if (/already have an active subscription/i.test(msg)) { goToPatterns(); return; }
-      Alert.alert('Checkout', msg);
+      showAlert('Checkout', msg);
       return;
     }
     // Open Stripe checkout in an in-app session (same bridge redirect as Google sign-in).
@@ -63,10 +86,9 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
     setBusy(false);
     if (confirmed.payload === true) { enterApp(); return; }
     if (outcome === 'cancelled') return; // genuine cancellation — no error to show
-    Alert.alert(
+    showAlert(
       'Payment not confirmed',
       "We couldn't confirm your subscription yet. If you completed checkout, give it a moment and try again.",
-      [{ text: 'OK' }],
     );
   };
 
@@ -77,7 +99,7 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
       setBusy(false);
       const msg = (res.payload as string) ?? 'Could not start payment';
       if (/already have an active subscription/i.test(msg)) { goToPatterns(); return; }
-      Alert.alert('Payment', msg);
+      showAlert('Payment', msg);
       return;
     }
 
@@ -85,17 +107,16 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
     if (outcome === 'cancelled') { setBusy(false); return; }
     if (outcome === 'failed') {
       setBusy(false);
-      Alert.alert('Payment failed', message ?? 'Something went wrong. Please try again.');
+      showAlert('Payment failed', message ?? 'Something went wrong. Please try again.');
       return;
     }
 
     const confirmed = await dispatch(confirmSubscriptionActive({ attempts: 8 }));
     setBusy(false);
     if (confirmed.payload === true) { enterApp(); return; }
-    Alert.alert(
+    showAlert(
       'Payment not confirmed',
       "We couldn't confirm your subscription yet. If you completed payment, give it a moment and try again.",
-      [{ text: 'OK' }],
     );
   };
 
@@ -193,8 +214,24 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
           >
             <Text style={styles.secondaryBtnText}>Choose a plan</Text>
           </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.signOutBtn}
+            onPress={signOut}
+            activeOpacity={0.7}
+            disabled={busy}
+          >
+            <Text style={styles.signOutBtnText}>Sign Out</Text>
+          </TouchableOpacity>
         </View>
       </ScrollView>
+
+      <AppModal
+        visible={modal.visible}
+        title={modal.title}
+        message={modal.message}
+        buttons={modal.buttons}
+        onDismiss={closeModal}
+      />
     </View>
   );
 }
@@ -315,4 +352,6 @@ const styles = StyleSheet.create({
   walletBtnText: { fontSize: 15, fontWeight: '700', color: '#ffffff' },
   secondaryBtn: { alignItems: 'center' },
   secondaryBtnText: { fontSize: 16, fontWeight: '700', color: '#ffffff' },
+  signOutBtn: { alignItems: 'center', marginTop: 4 },
+  signOutBtnText: { fontSize: 14, fontWeight: '600', color: 'rgba(255,255,255,0.5)' },
 });

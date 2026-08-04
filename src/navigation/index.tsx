@@ -45,6 +45,19 @@ function SetupNavigator() {
   );
 }
 
+// Shown instead of AppNavigator when a fully-onboarded user has no active
+// subscription (never subscribed, or a cancellation's period end has passed).
+const SubscribeStack = createNativeStackNavigator();
+function SubscribeNavigator() {
+  return (
+    <SubscribeStack.Navigator initialRouteName="Paywall" screenOptions={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' }, gestureEnabled: false }}>
+      <SubscribeStack.Screen name="Paywall"                  component={PaywallScreen as any} />
+      <SubscribeStack.Screen name="PremiumPlans"             component={PremiumPlansScreen as any} />
+      <SubscribeStack.Screen name="PatternAfterOnboarding"   component={PatternAfterOnboardingScreen as any} />
+    </SubscribeStack.Navigator>
+  );
+}
+
 const TransparentTheme = {
   ...DefaultTheme,
   colors: { ...DefaultTheme.colors, background: 'transparent' },
@@ -78,6 +91,7 @@ function parseOAuthCallback(url: string): { token?: string; sessionId?: string }
 export default function RootNavigator() {
   const dispatch = useAppDispatch();
   const { token, setupComplete, isHydrating } = useAppSelector((s) => s.auth);
+  const { status: billingStatus, error: billingError } = useAppSelector((s) => s.billing);
 
   // Silences other apps' notifications while Reviel is foregrounded (opt-in, Android).
   useFocusMode();
@@ -92,6 +106,14 @@ export default function RootNavigator() {
       dispatch(checkSetup());
     }
   }, [isHydrating, token]);
+
+  // Once fully onboarded, gate access to the app on an active subscription —
+  // covers both "never subscribed" and "subscription lapsed after cancellation".
+  useEffect(() => {
+    if (token && setupComplete === true && billingStatus === null && billingError === null) {
+      dispatch(fetchSubscriptionStatus());
+    }
+  }, [token, setupComplete, billingStatus, billingError]);
 
   // Register for push notifications once the user is fully authenticated
   useEffect(() => {
@@ -173,8 +195,13 @@ export default function RootNavigator() {
     return () => sub.remove();
   }, []);
 
-  // During hydration or profile check, show nothing (background video already visible via AppBackground)
-  if (isHydrating || (token && setupComplete === null)) return null;
+  // During hydration, profile check, or the initial subscription check for a
+  // fully-onboarded user, show nothing (background video already visible via AppBackground)
+  if (
+    isHydrating
+    || (token && setupComplete === null)
+    || (token && setupComplete === true && billingStatus === null && billingError === null)
+  ) return null;
 
   return (
     <NavigationContainer theme={TransparentTheme}>
@@ -185,8 +212,12 @@ export default function RootNavigator() {
           // Logged in but registration stats missing — gate with onboarding
           : setupComplete === false
             ? <Root.Screen name="Setup" component={SetupNavigator} />
-            // Fully set up — show the app
-            : <Root.Screen name="App" component={AppNavigator} />
+            // Fully set up but no active subscription (never subscribed, or a
+            // cancellation's period end has passed) — paywall only, no app access
+            : !billingStatus?.is_active
+              ? <Root.Screen name="Subscribe" component={SubscribeNavigator} />
+              // Fully set up and subscribed — show the app
+              : <Root.Screen name="App" component={AppNavigator} />
         }
       </Root.Navigator>
     </NavigationContainer>
