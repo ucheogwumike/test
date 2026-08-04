@@ -43,18 +43,34 @@ export default function WelcomeScreen({ navigation }: WelcomeScreenProps) {
   const [started, setStarted] = useState(false);
   const [animFinished, setAnimFinished] = useState(false);
 
+  // Dimensions.get('window') is captured once at module load and can drift
+  // from the screen's true edge-to-edge bounds (status bar / home indicator
+  // bands) on physical devices. onLayout gives the container's actual
+  // rendered size, which the mask below must match exactly or the white
+  // fill falls short of the real edges — leaving the AppBackground video
+  // visible in a sliver there instead of just through the letter cutout.
+  const [layoutSize, setLayoutSize] = useState({ width: screenWidth, height: screenHeight });
+
   // SVG viewBox string state - animated to zoom smoothly and natively without stretching pixels
   const [viewBox, setViewBox] = useState(`0 0 ${screenWidth} ${screenHeight}`);
-  
+
   // Opacities for the transition
   const [overlayOpacity, setOverlayOpacity] = useState(1);
   const contentOpacity = useRef(new Animated.Value(0)).current;
 
+  const handleContainerLayout = (e: { nativeEvent: { layout: { width: number; height: number } } }) => {
+    const { width, height } = e.nativeEvent.layout;
+    if (width === layoutSize.width && height === layoutSize.height) return;
+    setLayoutSize({ width, height });
+    if (!started) setViewBox(`0 0 ${width} ${height}`);
+  };
+
   useEffect(() => {
     if (!started) return;
 
-    const focalX = screenWidth / 2 + vGlyphOffsetX(WORDMARK_FONT_SIZE, WORDMARK_LETTER_SPACING);
-    const focalY = screenHeight / 2; // vertical center coordinate
+    const { width: layoutWidth, height: layoutHeight } = layoutSize;
+    const focalX = layoutWidth / 2 + vGlyphOffsetX(WORDMARK_FONT_SIZE, WORDMARK_LETTER_SPACING);
+    const focalY = layoutHeight / 2; // vertical center coordinate
 
     const animTarget = {
       scale: 1,
@@ -69,8 +85,8 @@ export default function WelcomeScreen({ navigation }: WelcomeScreenProps) {
         const s = animTarget.scale;
 
         // The viewBox dimensions shrink as scale increases
-        const currentWidth = screenWidth / s;
-        const currentHeight = screenHeight / s;
+        const currentWidth = layoutWidth / s;
+        const currentHeight = layoutHeight / s;
 
         // Shift coordinates to keep (focalX, focalY) locked at the screen center
         const currentX = focalX - (focalX / s);
@@ -96,7 +112,7 @@ export default function WelcomeScreen({ navigation }: WelcomeScreenProps) {
   }, [started]);
 
   return (
-    <View style={styles.container}>
+    <View style={styles.container} onLayout={handleContainerLayout}>
       {/* SVG White Masking Overlay using viewBox zoom for perfect vector sharpness */}
       {!animFinished && (
         <Pressable
@@ -110,19 +126,19 @@ export default function WelcomeScreen({ navigation }: WelcomeScreenProps) {
           onPress={() => setStarted(true)}
         >
           <Svg
-            width="100%" 
-            height="100%" 
+            width="100%"
+            height="100%"
             viewBox={viewBox}
             style={StyleSheet.absoluteFillObject}
           >
             <Defs>
-              <Mask id="welcomeMask" x="0" y="0" width={screenWidth} height={screenHeight}>
+              <Mask id="welcomeMask" x="0" y="0" width={layoutSize.width} height={layoutSize.height}>
                 {/* White background: mask canvas is fully opaque */}
-                <Rect x={0} y={0} width={screenWidth} height={screenHeight} fill="#ffffff" />
+                <Rect x={0} y={0} width={layoutSize.width} height={layoutSize.height} fill="#ffffff" />
                 {/* Black cutout text centered perfectly in absolute coordinate space */}
                 <SvgText
-                  x={screenWidth / 2}
-                  y={screenHeight / 2}
+                  x={layoutSize.width / 2}
+                  y={layoutSize.height / 2}
                   fontSize={WORDMARK_FONT_SIZE}
                   fontWeight="bold"
                   fontFamily={WORDMARK_FONT_FAMILY}
@@ -136,7 +152,7 @@ export default function WelcomeScreen({ navigation }: WelcomeScreenProps) {
               </Mask>
             </Defs>
             {/* Opaque white rect masked by our cutout welcomeMask */}
-            <Rect x={0} y={0} width={screenWidth} height={screenHeight} fill="#ffffff" mask="url(#welcomeMask)" />
+            <Rect x={0} y={0} width={layoutSize.width} height={layoutSize.height} fill="#ffffff" mask="url(#welcomeMask)" />
           </Svg>
         </Pressable>
       )}
