@@ -1,9 +1,7 @@
 name: react-native-ios-build-ipa
 
 on:
-  push:
-    branches:
-      - main
+  workflow_dispatch:
 
 jobs:
   build-ios:

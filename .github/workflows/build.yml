@@ -1,9 +1,7 @@
 name: react-native-android-build-apk
 
 on:
-  push:
-    branches:
-      - main
+  workflow_dispatch:
 
 jobs:
   build-android:
