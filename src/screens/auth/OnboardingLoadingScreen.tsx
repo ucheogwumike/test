@@ -85,12 +85,13 @@ export default function OnboardingLoadingScreen({ navigation, route }: Onboardin
         <Text style={styles.screenLabel}>Patterns</Text>
 
         <View style={styles.body}>
-          <Text style={styles.eyebrow}>THAT'S EVERYTHING</Text>
-          <Text style={styles.heading}>Here's what I see, {preferredName}</Text>
-          <Text style={styles.summary}>{summary}</Text>
-          <Text style={styles.summary}>
-            Your patterns page is ready - and when you need a real person, they're one tap away.
-          </Text>
+          <View style={styles.summaryCard}>
+            <Text style={styles.eyebrow}>YOUR PATTERNS</Text>
+            <Text style={styles.summaryText}>
+              That's everything, {preferredName}. Here's what I already see: {summary} Your Patterns page is
+              ready, and when you need a real person, they're one tap away. Let's begin.
+            </Text>
+          </View>
 
           <Text style={styles.insightsLabel}>YOUR INSIGHTS</Text>
 
@@ -141,6 +142,13 @@ const styles = StyleSheet.create({
   },
 
   body: { flex: 1 },
+  summaryCard: {
+    backgroundColor: 'rgba(255,255,255,0.09)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+    borderRadius: 16,
+    padding: 16,
+  },
   eyebrow: {
     fontSize: 11,
     fontWeight: '700',
@@ -148,19 +156,10 @@ const styles = StyleSheet.create({
     color: 'rgba(255,255,255,0.55)',
     marginBottom: 10,
   },
-  heading: {
-    fontSize: 34,
-    fontWeight: '800',
-    color: '#ffffff',
-    lineHeight: 40,
-    letterSpacing: -0.5,
-    marginBottom: 16,
-  },
-  summary: {
+  summaryText: {
     fontSize: 15,
     lineHeight: 22,
-    color: 'rgba(255,255,255,0.72)',
-    marginBottom: 10,
+    color: 'rgba(255,255,255,0.85)',
   },
   insightsLabel: {
     fontSize: 11,

@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, Platform } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, Platform, Modal, TextInput, Pressable } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { confirmAuth, markSetupComplete, logout } from '../../store/slices/authSlice';
-import { startCheckout, startPaymentSheet, confirmSubscriptionActive, fetchSubscriptionStatus } from '../../store/slices/billingSlice';
+import { startCheckout, startPaymentSheet, validateCoupon, confirmSubscriptionActive, fetchSubscriptionStatus } from '../../store/slices/billingSlice';
 import { openBillingUrl } from '../../lib/billingCheckout';
 import { payWithWallet } from '../../lib/nativePayment';
 import AppModal, { ModalButton } from '../../components/AppModal';
@@ -31,6 +31,10 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
   const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
   const [busy, setBusy] = useState(false);
+
+  const [couponModalVisible, setCouponModalVisible] = useState(false);
+  const [couponCode, setCouponCode] = useState('');
+  const [couponBusy, setCouponBusy] = useState(false);
 
   const [modal, setModal] = useState<{
     visible: boolean; title: string; message: string; buttons: ModalButton[];
@@ -63,9 +67,9 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
     });
   };
 
-  const startTrial = async () => {
+  const startTrial = async (coupon?: string) => {
     setBusy(true);
-    const res = await dispatch(startCheckout({ plan: 'elite' }));
+    const res = await dispatch(startCheckout({ plan: 'elite', coupon }));
     if ((res as any).meta?.requestStatus === 'rejected') {
       setBusy(false);
       const msg = (res.payload as string) ?? 'Could not start checkout';
@@ -90,6 +94,28 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
       'Payment not confirmed',
       "We couldn't confirm your subscription yet. If you completed checkout, give it a moment and try again.",
     );
+  };
+
+  const closeCouponModal = () => {
+    if (couponBusy) return;
+    setCouponModalVisible(false);
+    setCouponCode('');
+  };
+
+  const applyCoupon = async () => {
+    const code = couponCode.trim();
+    if (!code) return;
+    setCouponBusy(true);
+    const res = await dispatch(validateCoupon(code));
+    if ((res as any).meta?.requestStatus === 'rejected') {
+      setCouponBusy(false);
+      showAlert('Invalid coupon', (res.payload as string) ?? "That coupon code doesn't look right.");
+      return;
+    }
+    setCouponBusy(false);
+    setCouponModalVisible(false);
+    setCouponCode('');
+    await startTrial(code);
   };
 
   const payWithNativeWallet = async () => {
@@ -180,7 +206,7 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
           <View style={styles.priceCard}>
             <Text style={styles.priceCardLabel}>Yearly</Text>
             <Text style={styles.priceCardValue}>
-              $129<Text style={styles.priceCardUnit}> / year</Text>
+              $89.99<Text style={styles.priceCardUnit}> / year</Text>
             </Text>
           </View>
         </View>
@@ -190,7 +216,7 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
         <View style={styles.footer}>
           <TouchableOpacity
             style={[styles.primaryBtn, busy && { opacity: 0.6 }]}
-            onPress={startTrial}
+            onPress={() => startTrial()}
             activeOpacity={0.85}
             disabled={busy}
           >
@@ -205,6 +231,14 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
             disabled={busy}
           >
             <Text style={styles.walletBtnText}>{WALLET_LABEL}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.walletBtn, busy && { opacity: 0.6 }]}
+            onPress={() => setCouponModalVisible(true)}
+            activeOpacity={0.85}
+            disabled={busy}
+          >
+            <Text style={styles.walletBtnText}>Pay with Coupon</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.secondaryBtn}
@@ -232,6 +266,45 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
         buttons={modal.buttons}
         onDismiss={closeModal}
       />
+
+      <Modal transparent animationType="fade" visible={couponModalVisible} onRequestClose={closeCouponModal}>
+        <Pressable style={styles.couponBackdrop} onPress={closeCouponModal}>
+          <Pressable style={styles.couponCard}>
+            <Text style={styles.couponTitle}>Have a coupon?</Text>
+            <Text style={styles.couponSubtitle}>Enter your code to apply it before checkout.</Text>
+            <TextInput
+              style={styles.couponInput}
+              value={couponCode}
+              onChangeText={setCouponCode}
+              placeholder="Coupon code"
+              placeholderTextColor="rgba(255,255,255,0.35)"
+              autoCapitalize="characters"
+              autoCorrect={false}
+              editable={!couponBusy}
+            />
+            <View style={styles.couponBtnRow}>
+              <TouchableOpacity
+                style={[styles.couponBtn, styles.couponBtnDivider]}
+                onPress={closeCouponModal}
+                activeOpacity={0.7}
+                disabled={couponBusy}
+              >
+                <Text style={styles.couponBtnTextCancel}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.couponBtn}
+                onPress={applyCoupon}
+                activeOpacity={0.7}
+                disabled={couponBusy || !couponCode.trim()}
+              >
+                {couponBusy
+                  ? <ActivityIndicator size="small" color="#ffffff" />
+                  : <Text style={styles.couponBtnText}>Apply</Text>}
+              </TouchableOpacity>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -354,4 +427,67 @@ const styles = StyleSheet.create({
   secondaryBtnText: { fontSize: 16, fontWeight: '700', color: '#ffffff' },
   signOutBtn: { alignItems: 'center', marginTop: 4 },
   signOutBtnText: { fontSize: 14, fontWeight: '600', color: 'rgba(255,255,255,0.5)' },
+
+  couponBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.65)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 32,
+  },
+  couponCard: {
+    width: '100%',
+    backgroundColor: '#111d35',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+    overflow: 'hidden',
+  },
+  couponTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: '#ffffff',
+    textAlign: 'center',
+    paddingTop: 24,
+    paddingHorizontal: 20,
+  },
+  couponSubtitle: {
+    fontSize: 14,
+    color: 'rgba(255,255,255,0.6)',
+    textAlign: 'center',
+    paddingHorizontal: 20,
+    paddingTop: 6,
+    lineHeight: 20,
+  },
+  couponInput: {
+    marginTop: 18,
+    marginHorizontal: 20,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 16,
+    color: '#ffffff',
+    letterSpacing: 1,
+  },
+  couponBtnRow: {
+    flexDirection: 'row',
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.1)',
+    marginTop: 22,
+  },
+  couponBtn: {
+    flex: 1,
+    paddingVertical: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  couponBtnDivider: {
+    borderRightWidth: 1,
+    borderRightColor: 'rgba(255,255,255,0.1)',
+  },
+  couponBtnText: { fontSize: 16, fontWeight: '600', color: '#ffffff' },
+  couponBtnTextCancel: { fontSize: 16, fontWeight: '400', color: 'rgba(255,255,255,0.5)' },
 });

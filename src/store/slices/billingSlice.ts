@@ -1,11 +1,12 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import { billingApi } from '../../api/account';
-import type { SubscriptionStatus, PaymentSheetParams } from '../../types/api';
+import type { SubscriptionStatus, PaymentSheetParams, CouponInfo } from '../../types/api';
 
 interface BillingState {
   status: SubscriptionStatus | null;
   isLoading: boolean;       // status fetch in flight
   checkoutLoading: boolean; // subscribe / portal launch in flight
+  couponLoading: boolean;   // coupon validation in flight
   error: string | null;
 }
 
@@ -13,6 +14,7 @@ const initialState: BillingState = {
   status: null,
   isLoading: false,
   checkoutLoading: false,
+  couponLoading: false,
   error: null,
 };
 
@@ -55,16 +57,32 @@ export const confirmSubscriptionActive = createAsyncThunk<boolean, { attempts?: 
 // Create a Stripe checkout session for a new subscription; returns the hosted
 // URL for the caller to open (via openBillingUrl). Entitlement is granted by the
 // Stripe webhook, so callers re-check status after the browser returns.
-export const startCheckout = createAsyncThunk<string, { plan: 'elite' | 'elite_plus' }>(
+// Pass `coupon` (a code already confirmed via validateCoupon) to apply it.
+export const startCheckout = createAsyncThunk<string, { plan: 'elite' | 'elite_plus'; coupon?: string }>(
   'billing/checkout',
-  async ({ plan }, { rejectWithValue }) => {
+  async ({ plan, coupon }, { rejectWithValue }) => {
     try {
-      const { data } = await billingApi.subscribe(plan);
+      const { data } = await billingApi.subscribe(plan, coupon);
       const url = data.data?.checkout_url;
       if (!url) return rejectWithValue('No checkout URL returned');
       return url;
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Could not start checkout');
+    }
+  },
+);
+
+// Looks up a coupon code before checkout so the UI can confirm it's real (and
+// show its discount) instead of only finding out after redirecting to Stripe.
+export const validateCoupon = createAsyncThunk<CouponInfo, string>(
+  'billing/validateCoupon',
+  async (code, { rejectWithValue }) => {
+    try {
+      const { data } = await billingApi.validateCoupon(code);
+      if (!data.data) return rejectWithValue(data.message || 'Invalid coupon code');
+      return data.data;
+    } catch (e: any) {
+      return rejectWithValue(e.response?.data?.message ?? 'Invalid coupon code');
     }
   },
 );
@@ -130,6 +148,10 @@ const billingSlice = createSlice({
      .addCase(startPaymentSheet.pending,   (s) => { s.checkoutLoading = true;  s.error = null; })
      .addCase(startPaymentSheet.fulfilled, (s) => { s.checkoutLoading = false; })
      .addCase(startPaymentSheet.rejected,  (s, a) => { s.checkoutLoading = false; s.error = a.payload as string; })
+
+     .addCase(validateCoupon.pending,   (s) => { s.couponLoading = true;  s.error = null; })
+     .addCase(validateCoupon.fulfilled, (s) => { s.couponLoading = false; })
+     .addCase(validateCoupon.rejected,  (s, a) => { s.couponLoading = false; s.error = a.payload as string; })
 
      .addCase(openBillingPortal.pending,   (s) => { s.checkoutLoading = true;  s.error = null; })
      .addCase(openBillingPortal.fulfilled, (s) => { s.checkoutLoading = false; })

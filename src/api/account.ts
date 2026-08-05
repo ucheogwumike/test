@@ -11,6 +11,7 @@ import type {
   SubscriptionStatus,
   CheckoutSession,
   PaymentSheetParams,
+  CouponInfo,
 } from '../types/api';
 
 export interface SetupPayload {
@@ -224,8 +225,17 @@ export const screenTimeApi = {
 export const billingApi = {
   // Creates a Stripe Checkout session for a NEW subscription. Returns a hosted
   // checkout_url to open. 409 if the user already has an active subscription.
-  subscribe: (plan: 'elite' | 'elite_plus') =>
-    apiClient.post<ApiEnvelope<CheckoutSession>>('/api/account/v1/billing/subscribe', { plan }),
+  // Pass `coupon` to apply a validated coupon code to the new subscription.
+  subscribe: (plan: 'elite' | 'elite_plus', coupon?: string) =>
+    apiClient.post<ApiEnvelope<CheckoutSession>>(
+      '/api/account/v1/billing/subscribe',
+      coupon ? { plan, coupon } : { plan },
+    ),
+
+  // Looks up a coupon code against Stripe without redeeming it, so the UI can
+  // show its discount before the user commits to checkout.
+  validateCoupon: (code: string) =>
+    apiClient.post<ApiEnvelope<CouponInfo>>('/api/account/v1/billing/coupon/validate', { code }),
 
   // Creates the subscription + PaymentIntent/SetupIntent for the native PaymentSheet
   // (card, Apple Pay, Google Pay) instead of a hosted Checkout redirect.

@@ -71,6 +71,19 @@ export interface PaymentSheetParams {
   subscription_id: string;
 }
 
+export interface CouponInfo {
+  code: string;
+  couponId: string | null;
+  name: string | null;
+  amountOff: number | null;
+  amountOffDisplay: string | null;
+  percentOff: number | null;
+  currency: string | null;
+  duration: string | null;
+  durationInMonths: number | null;
+  valid?: boolean;
+}
+
 // ─── Auth ─────────────────────────────────────────────────────────────────────
 
 export interface LoginData {

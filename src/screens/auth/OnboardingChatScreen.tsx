@@ -42,15 +42,15 @@ const STEP_ORDER: Step[] = [
 const TOTAL_STEPS = STEP_ORDER.length;
 
 const QUOTES: Record<Step, string> = {
-  name: "I'll speak to you like a person, by name — not like an app. Let's start there.",
-  profession: "I learn how your work runs, so my check-ins land at the right times — and stay quiet at the wrong ones. It's the only thing I use this for.",
-  state: "You don't have to bring me something to solve. Just arrive, tell me what's real, and we'll find your footing together.",
-  energy: "Knowing where you're starting helps me notice when you're running low — before you have to say so.",
-  sleep: "Little by little, I start to see your patterns — the hours that take the most from you, and the ones where you come back to yourself. Sleep is where I begin.",
-  heaviest: "When I know what's sitting heaviest on you, I can meet you where it actually hurts — not somewhere general.",
-  hardestHours: "Once I learn your timing, I can reach for you before the hard part — not just after it's already here.",
-  supportCircle: "Here's something I want you to know from the start: I'm not trying to keep you here. When I'm not enough — and sometimes I won't be — I'll help you reach a real person who loves you. I've done my job when you need me less.",
-  reachOutContact: "Let's make that easy now, while things are calm. Pick one person, and when the hard moment comes I'll already know who to help you reach — no scrolling, no deciding.",
+  name: "I'll speak to you like a person, by name, not like an app. Let's start there.",
+  profession: "I learn how your work runs, so my check-ins land at the right times, and stay quiet at the wrong ones. It's the only thing I use this for.",
+  state: "You don't have to bring me something to solve. Just arrive, tell me what's real, and I'll help you find your footing.",
+  energy: "Knowing where you're starting helps me notice when you're running low before you have to say so.",
+  sleep: "Little by little, I start to see your patterns. The hours that take the most from you, and the ones where you come back to yourself. Sleep is where I begin.",
+  heaviest: "When I know what's sitting heaviest on you, I can meet you where it actually hurts, not somewhere general.",
+  hardestHours: "Once I learn your timing, I can reach for you before the hard part, not just after it's already here.",
+  supportCircle: "Here's something I want you to know from the start: I'm not trying to keep you here. When I'm not enough and sometimes I won't be I'll help you reach a real person who loves you. I've done my job when you need me less.",
+  reachOutContact: "Let's make that easy now, while things are calm. Pick one person, and when the hard moment comes I'll already know who to help you reach  no scrolling, no deciding.",
 };
 
 const HEADLINES: Record<Step, string> = {
@@ -618,7 +618,13 @@ export default function OnboardingChatScreen({ navigation }: OnboardingChatScree
         >
           <Animated.View style={{ opacity: contentOpacity, transform: [{ translateY: contentTranslateY }] }}>
             <QuoteBubble text={QUOTES[step]} />
-            <Text style={styles.headline}>{HEADLINES[step]}</Text>
+            <View style={styles.headlineCard}>
+              <View style={styles.speakerRow}>
+                <View style={styles.speakerDot} />
+                <Text style={styles.speakerLabel}>Reviel</Text>
+              </View>
+              <Text style={styles.headline}>{HEADLINES[step]}</Text>
+            </View>
             {renderBody()}
           </Animated.View>
         </ScrollView>
@@ -709,13 +715,36 @@ const styles = StyleSheet.create({
     color: 'rgba(255,255,255,0.85)',
   },
 
+  headlineCard: {
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.18)',
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 22,
+  },
+  speakerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    marginBottom: 10,
+  },
+  speakerDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: 'rgba(255,255,255,0.55)',
+  },
+  speakerLabel: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: 'rgba(255,255,255,0.55)',
+  },
   headline: {
     fontSize: 25,
     fontWeight: '700',
     color: '#ffffff',
     lineHeight: 32,
     letterSpacing: -0.3,
-    marginBottom: 22,
   },
 
   fieldBlock: { gap: 4 },
