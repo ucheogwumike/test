@@ -1,17 +1,19 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity,
-  Switch, StyleSheet, Image,
+  Switch, StyleSheet, Image, AppState, Linking,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
-import { logout, deleteAccount } from '../../../store/slices/authSlice';
+import { logout, deleteAccount, syncNotificationPrefsMeta } from '../../../store/slices/authSlice';
 import {
   fetchGoogleHealthStatus,
   fetchCalendarStatus,
   fetchSpotifyStatus,
 } from '../../../store/slices/integrationsSlice';
+import { getPushPermissionStatus, registerForPushNotifications } from '../../../services/notifications';
+import { notificationsApi } from '../../../api/account';
 import AppModal, { ModalButton } from '../../../components/AppModal';
 import type { SettingsNavProps } from './types';
 
@@ -72,9 +74,75 @@ export default function SettingsScreen({ navigate, goBack }: Props) {
     dispatch(fetchSpotifyStatus());
   }, [dispatch]);
 
-  const [pushEnabled,         setPushEnabled]         = useState(true);
-  const [weeklyReport,        setWeeklyReport]        = useState(false);
-  const [breathingReminders,  setBreathingReminders]  = useState(false);
+  // Reflects the phone's actual OS notification permission — not a fake local
+  // flag. Apps can only ever request/read this, never revoke it in-app, so
+  // both directions of the toggle route through the system Settings screen
+  // when the OS itself needs to change (see handlePushToggle below).
+  const [pushEnabled, setPushEnabled] = useState(false);
+  const awaitingSettings = useRef(false);
+
+  const syncPushStatus = useCallback(async () => {
+    const status = await getPushPermissionStatus();
+    setPushEnabled(status === 'granted');
+  }, []);
+
+  useEffect(() => { syncPushStatus(); }, [syncPushStatus]);
+
+  // Re-check after the user returns from the system Settings screen.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && awaitingSettings.current) {
+        awaitingSettings.current = false;
+        syncPushStatus();
+      }
+    });
+    return () => sub.remove();
+  }, [syncPushStatus]);
+
+  const openOSSettings = () => {
+    awaitingSettings.current = true;
+    Linking.openSettings();
+  };
+
+  const handlePushToggle = async (value: boolean) => {
+    if (value) {
+      const token = await registerForPushNotifications(); // prompts if not yet decided
+      if (token) {
+        setPushEnabled(true);
+        notificationsApi.registerPushToken(token).catch(() => {});
+        return;
+      }
+      // Denied (or previously denied, so the OS won't prompt again) — only
+      // the system Settings screen can grant it now.
+      setModal({
+        visible: true,
+        title: 'Notifications Off',
+        message: "Reviel needs permission from your phone to send notifications. You can turn it on in Settings.",
+        buttons: [
+          { label: 'Not Now', cancel: true },
+          { label: 'Open Settings', onPress: openOSSettings },
+        ],
+      });
+      return;
+    }
+    // Turning off: apps can't revoke OS notification permission programmatically.
+    setModal({
+      visible: true,
+      title: 'Turn Off Notifications',
+      message: "This has to be turned off from your phone's Settings app, not here.",
+      buttons: [
+        { label: 'Cancel', cancel: true },
+        { label: 'Open Settings', onPress: openOSSettings },
+      ],
+    });
+  };
+
+  const notificationPrefs = user?.meta_data?.notification_prefs;
+  const weeklyReport = notificationPrefs?.weekly_report ?? false;
+  const breathingReminders = notificationPrefs?.breathing_reminders ?? false;
+  const setWeeklyReport = (value: boolean) => dispatch(syncNotificationPrefsMeta({ weekly_report: value }));
+  const setBreathingReminders = (value: boolean) => dispatch(syncNotificationPrefsMeta({ breathing_reminders: value }));
+
   const [screenTimeAlerts,    setScreenTimeAlerts]    = useState(false);
 
   const [modal, setModal] = useState<{
@@ -191,13 +259,20 @@ export default function SettingsScreen({ navigate, goBack }: Props) {
         {/* Notifications */}
         <SectionLabel label="NOTIFICATIONS" />
         <View style={styles.card}>
-          <ToggleRow title="Push notifications"   subtitle="Enable all notifications"   value={pushEnabled}        onChange={setPushEnabled} />
+          <ToggleRow title="Push notifications"   subtitle="Enable all notifications"   value={pushEnabled}        onChange={handlePushToggle} />
           <View style={styles.divider} />
           <ToggleRow title="Weekly Report"         subtitle="Delivered every Monday"     value={weeklyReport}       onChange={setWeeklyReport} />
           <View style={styles.divider} />
           <ToggleRow title="Breathing Reminders"   subtitle="Gentle daily nudges"        value={breathingReminders} onChange={setBreathingReminders} />
           <View style={styles.divider} />
           <ToggleRow title="Screen time alerts"    subtitle="Late-night usage nudges"    value={screenTimeAlerts}   onChange={setScreenTimeAlerts} />
+          <View style={styles.divider} />
+          <NavRow
+            icon="alarm-outline"
+            title="Check-In"
+            subtitle="Times Reviel checks in with you"
+            onPress={() => navigate('check-in')}
+          />
           <View style={styles.divider} />
           <NavRow
             icon="moon-outline"

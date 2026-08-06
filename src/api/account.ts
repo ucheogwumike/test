@@ -12,6 +12,11 @@ import type {
   CheckoutSession,
   PaymentSheetParams,
   CouponInfo,
+  BillingPlansCatalogue,
+  CheckinTimer,
+  CheckinRoutine,
+  CheckinPriority,
+  CheckinStatus,
 } from '../types/api';
 
 export interface SetupPayload {
@@ -220,13 +225,44 @@ export const screenTimeApi = {
     apiClient.get<ApiEnvelope>('/api/account/v1/screen-time', days !== undefined ? { params: { days } } : undefined),
 };
 
+// ─── Check-in timers ──────────────────────────────────────────────────────────
+
+export interface CheckinTimerPayload {
+  time: string;
+  routine: CheckinRoutine;
+  priority: CheckinPriority;
+  status?: CheckinStatus | null;
+}
+
+export const checkinApi = {
+  add: (payload: CheckinTimerPayload) =>
+    apiClient.post<ApiEnvelope<CheckinTimer>>('/api/account/v1/checkin/timer', payload),
+
+  update: (payload: { timer_id: string } & Partial<CheckinTimerPayload>) =>
+    apiClient.put<ApiEnvelope<CheckinTimer>>('/api/account/v1/checkin/update/timer', payload),
+
+  list: (includeDeleted = false) =>
+    apiClient.get<ApiEnvelope<{ checkin_timer: CheckinTimer[] }>>(
+      '/api/account/v1/checkin/get/timer',
+      includeDeleted ? { params: { include_deleted: 'true' } } : undefined,
+    ),
+
+  remove: (timerId: string) =>
+    apiClient.delete<ApiEnvelope>('/api/account/v1/checkin/delete/timer', { data: { timer_id: timerId } }),
+};
+
 // ─── Billing ────────────────────────────────────────────────────────────────
 
 export const billingApi = {
+  // Live, env-driven plan catalogue (includes "free" + every configured paid
+  // plan) — source of truth for plan keys/prices instead of hardcoding them.
+  getPlans: () =>
+    apiClient.get<ApiEnvelope<BillingPlansCatalogue>>('/api/account/v1/billing/plans'),
+
   // Creates a Stripe Checkout session for a NEW subscription. Returns a hosted
   // checkout_url to open. 409 if the user already has an active subscription.
   // Pass `coupon` to apply a validated coupon code to the new subscription.
-  subscribe: (plan: 'elite' | 'elite_plus', coupon?: string) =>
+  subscribe: (plan: string, coupon?: string) =>
     apiClient.post<ApiEnvelope<CheckoutSession>>(
       '/api/account/v1/billing/subscribe',
       coupon ? { plan, coupon } : { plan },
@@ -239,7 +275,7 @@ export const billingApi = {
 
   // Creates the subscription + PaymentIntent/SetupIntent for the native PaymentSheet
   // (card, Apple Pay, Google Pay) instead of a hosted Checkout redirect.
-  paymentSheet: (plan: 'elite' | 'elite_plus') =>
+  paymentSheet: (plan: string) =>
     apiClient.post<ApiEnvelope<PaymentSheetParams>>('/api/account/v1/billing/payment-sheet', { plan }),
 
   // refresh=true re-syncs from Stripe (use right after returning from checkout/portal).

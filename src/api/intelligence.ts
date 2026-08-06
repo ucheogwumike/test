@@ -1,5 +1,5 @@
 import apiClient from './client';
-import type { ApiEnvelope, IntelligenceResponse } from '../types/api';
+import type { ApiEnvelope, IntelligenceResponse, WeeklyReflection } from '../types/api';
 
 export const intelligenceApi = {
   sendMessage: (message: string, user_id: string, chat_session_id?: string | null) =>
@@ -26,4 +26,12 @@ export const intelligenceApi = {
 
   runCadenceAnalysis: (user_id: string, user_profession: string) =>
     apiClient.post<ApiEnvelope>('/api/companion/v1/reviel/cadence/analysis', { user_id, user_profession }),
+
+  // Last weekly_reflection persisted onto Profiles.meta_data by the weekly job —
+  // does not re-run the analysis, just reads what's already stored.
+  getWeeklyReflection: (user_id: string) =>
+    apiClient.get<ApiEnvelope<{ data: WeeklyReflection; updated_at: string }>>(
+      '/api/companion/v1/reviel/weekly_reflection',
+      { params: { user_id } },
+    ),
 };

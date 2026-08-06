@@ -155,7 +155,7 @@ export default function HomeScreen() {
 
   const renderTab = () => {
     switch (activeTab) {
-      case 'Presence':  return <PresenceTab onGoToBreathing={goToBreathing} onGoToGrounding={goToGrounding} onGoToCoping={goToCoping} />;
+      case 'Presence':  return <PresenceTab onGoToBreathing={goToBreathing} onGoToGrounding={goToGrounding} onGoToCoping={goToCoping} onGoToReachOut={goToReachOut} />;
       case 'Patterns':  return (
         <PatternsTab
           onOpenSettings={(screen) => { setSettingsInitialScreen(screen); setSettingsOpen(true); }}

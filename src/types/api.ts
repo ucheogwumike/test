@@ -17,6 +17,7 @@ export interface User {
     /** The person the user chose during onboarding as their go-to for Reach Out. */
     reach_out_contact?: ReachOutContact;
     connected_integrations?: ConnectedIntegrationsMeta;
+    notification_prefs?: NotificationPrefsMeta;
     [key: string]: unknown;
   };
 }
@@ -34,6 +35,14 @@ export interface ConnectedIntegrationsMeta {
   spotify?: { connected: boolean };
   itunes?: { connected: boolean };
   screen_time?: { connected: boolean };
+}
+
+/** Toggle state for feature-level notification switches, kept in meta_data (there is
+ * no dedicated backend endpoint for these — see NotificationPreferences below, which
+ * is keyed by a different, category-based enum). */
+export interface NotificationPrefsMeta {
+  weekly_report?: boolean;
+  breathing_reminders?: boolean;
 }
 
 // ─── Common API envelope ──────────────────────────────────────────────────────
@@ -82,6 +91,28 @@ export interface CouponInfo {
   duration: string | null;
   durationInMonths: number | null;
   valid?: boolean;
+}
+
+/** One entry from GET /billing/plans — the live, env-driven plan catalogue (includes "free"). */
+export interface BillingPlan {
+  key: string;
+  name: string;
+  tier: number;
+  price_id: string | null;
+  price: {
+    cents: number;
+    amount: number;
+    currency: string;
+    interval: string | null;
+    interval_count?: number;
+  };
+  trial_days: number;
+}
+
+export interface BillingPlansCatalogue {
+  currency: string;
+  trial_days: number;
+  plans: BillingPlan[];
 }
 
 // ─── Auth ─────────────────────────────────────────────────────────────────────
@@ -278,6 +309,70 @@ export interface NotificationHistoryItem {
   is_crisis: boolean;
   fired_at: string | null;
   expires_at: string | null;
+}
+
+// ─── Check-in timers ──────────────────────────────────────────────────────────
+
+export type CheckinRoutine = 'daily' | 'weekly' | 'monthly';
+export type CheckinPriority = 'Urgent' | 'Important' | 'Mild';
+/** "snooze" is set by the backend's hourly evaluator, never by the client. */
+export type CheckinStatus = 'active' | 'snooze' | 'cancelled' | 'deleted';
+
+/** One configured check-in time (max 6 active per user). Time is a 12-hour
+ * clock label like "9 AM" or "11 PM" — no minutes, validated server-side. */
+export interface CheckinTimer {
+  timer_id: string;
+  time: string;
+  routine: CheckinRoutine;
+  priority: CheckinPriority;
+  status: CheckinStatus;
+  created_at: string;
+  last_fired_at: string | null;
+}
+
+// ─── Weekly reflection ────────────────────────────────────────────────────────
+
+export type WeeklyReflectionDayName =
+  'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday' | 'Sunday';
+
+export type WeeklyReflectionEnergyLevel =
+  'Drained' | 'Low' | 'Getting by' | 'Neutral' | 'Fully Charged';
+
+export type WeeklyReflectionOutcome = 'helped' | 'did_not_help' | 'unclear';
+
+export interface WeeklyReflectionDay {
+  day: WeeklyReflectionDayName;
+  date: string;
+  available: boolean;
+  emotional_report: string;
+  energy_level: WeeklyReflectionEnergyLevel | null;
+  coping_techniques: { technique: string; outcome: WeeklyReflectionOutcome }[];
+  reach_outs: { name: string; relationship: string; outcome: WeeklyReflectionOutcome }[];
+}
+
+/** One of the week's top (up to 3) regulation techniques, aggregated server-side. */
+export interface WeeklyReflectionRegulator {
+  technique: string;
+  label: string;
+  sessions: number;
+  helped_percentage: number | null;
+}
+
+/** A person the user reached out to during the week, deduplicated server-side. */
+export interface WeeklyReflectionReachOut {
+  name: string;
+  relationship: string;
+  times: number;
+  days: string[];
+}
+
+export interface WeeklyReflection {
+  user_id: string | null;
+  week_start: string;
+  week_end: string;
+  days: WeeklyReflectionDay[];
+  top_regulators: WeeklyReflectionRegulator[];
+  reach_outs: WeeklyReflectionReachOut[];
 }
 
 export type NotificationPreferences = Record<NotificationCategory, boolean>;

@@ -7,6 +7,7 @@ import intelligenceReducer from './slices/intelligenceSlice';
 import chatHistoryReducer  from './slices/chatHistorySlice';
 import notificationsReducer from './slices/notificationsSlice';
 import billingReducer      from './slices/billingSlice';
+import checkinReducer      from './slices/checkinSlice';
 import { setUnauthorizedHandler } from '../api/client';
 
 const combinedReducer = combineReducers({
@@ -17,6 +18,7 @@ const combinedReducer = combineReducers({
   chatHistory:   chatHistoryReducer,
   notifications: notificationsReducer,
   billing:       billingReducer,
+  checkin:       checkinReducer,
 });
 
 // On logout, pass undefined so every slice resets to its own initialState

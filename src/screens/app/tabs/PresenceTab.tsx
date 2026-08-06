@@ -247,6 +247,7 @@ interface PresenceTabProps {
   onGoToBreathing: (duration: number) => void;
   onGoToGrounding: () => void;
   onGoToCoping: () => void;
+  onGoToReachOut: () => void;
 }
 
 function parseBreathingDuration(raw: string | number | undefined): number {
@@ -257,7 +258,7 @@ function parseBreathingDuration(raw: string | number | undefined): number {
 
 // ─── PresenceTab ──────────────────────────────────────────────────────────────
 
-export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCoping }: PresenceTabProps) {
+export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCoping, onGoToReachOut }: PresenceTabProps) {
   const dispatch  = useAppDispatch();
   const messages  = useAppSelector((s) => s.intelligence.messages);
   const isLoading = useAppSelector((s) => s.intelligence.isLoading);
@@ -579,9 +580,11 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
         ? { icon: "flower-outline", label: `Start ${parseBreathingDuration(lastResponse.payload?.duration)}s breathing exercise`, onPress: () => onGoToBreathing(parseBreathingDuration(lastResponse.payload?.duration)) }
         : lastResponse.function === "groundingExercise"
           ? { icon: "leaf-outline", label: "Start grounding exercise", onPress: onGoToGrounding }
-          : COPING_FUNCTIONS.has(lastResponse.function)
-            ? { icon: "body-outline", label: "Start coping exercise", onPress: onGoToCoping }
-            : null
+          : lastResponse.function === "reachOutContact"
+            ? { icon: "people-outline", label: "Reach out to someone", onPress: onGoToReachOut }
+            : COPING_FUNCTIONS.has(lastResponse.function)
+              ? { icon: "body-outline", label: "Start coping exercise", onPress: onGoToCoping }
+              : null
       : null;
 
   const chatItems = [

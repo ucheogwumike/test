@@ -12,6 +12,14 @@ Notifications.setNotificationHandler({
   }),
 });
 
+// Passive check — never prompts. Used to reflect the OS's actual permission
+// state in the Settings toggle (registerForPushNotifications() below is the
+// one that requests/prompts, on an explicit user action).
+export async function getPushPermissionStatus(): Promise<Notifications.PermissionStatus> {
+  const { status } = await Notifications.getPermissionsAsync();
+  return status;
+}
+
 export async function registerForPushNotifications(): Promise<string | null> {
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync('default', {

@@ -1,10 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
+import { useAppSelector } from '../../hooks/useAppSelector';
 import { confirmAuth, markSetupComplete } from '../../store/slices/authSlice';
-import { startCheckout, startPaymentSheet, confirmSubscriptionActive, fetchSubscriptionStatus } from '../../store/slices/billingSlice';
+import {
+  startCheckout, startPaymentSheet, confirmSubscriptionActive, fetchSubscriptionStatus, fetchPlans,
+} from '../../store/slices/billingSlice';
 import { openBillingUrl } from '../../lib/billingCheckout';
 import { payWithWallet } from '../../lib/nativePayment';
 import AppModal, { ModalButton } from '../../components/AppModal';
@@ -13,20 +16,14 @@ import type { PremiumPlansScreenProps } from '../../types/navigation';
 
 const WALLET_LABEL = Platform.OS === 'ios' ? 'Apple Pay' : 'Google Pay';
 
-type Plan = 'elite' | 'elite_plus';
-
 interface PlanOption {
-  key: Plan;
+  key: string;
   name: string;
   price: string;
+  unit: string;
   sub: string;
   badge?: string;
 }
-
-const PLAN_OPTIONS: PlanOption[] = [
-  { key: 'elite',      name: 'Elite',      price: '$19.99', sub: '14-day free trial' },
-  { key: 'elite_plus', name: 'Elite Plus', price: '$29.99', sub: '14-day free trial', badge: 'Most Popular' },
-];
 
 const FEATURES = [
   'See the patterns that shape your days',
@@ -43,8 +40,32 @@ const GOLD = '#d9b56a';
 export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenProps) {
   const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
-  const [plan, setPlan] = useState<Plan>('elite');
+  const [plan, setPlan] = useState<string>('');
   const [busy, setBusy] = useState(false);
+
+  const billingPlans = useAppSelector(s => s.billing.plans);
+  const plansLoading = useAppSelector(s => s.billing.plansLoading);
+  useEffect(() => {
+    dispatch(fetchPlans());
+  }, [dispatch]);
+
+  // Live catalogue, paid plans only, cheapest first — replaces the old
+  // hardcoded elite/elite_plus price list.
+  const planOptions = useMemo<PlanOption[]>(() => {
+    const paid = billingPlans.filter(p => p.key !== 'free').sort((a, b) => a.tier - b.tier);
+    return paid.map((p, i) => ({
+      key: p.key,
+      name: p.name,
+      price: `$${p.price.amount.toFixed(2)}`,
+      unit: p.price.interval ? ` / ${p.price.interval}` : '',
+      sub: p.trial_days > 0 ? `${p.trial_days}-day free trial` : 'No trial',
+      badge: i === paid.length - 1 && paid.length > 1 ? 'Most Popular' : undefined,
+    }));
+  }, [billingPlans]);
+
+  useEffect(() => {
+    if (!plan && planOptions.length > 0) setPlan(planOptions[0].key);
+  }, [planOptions, plan]);
 
   const [modal, setModal] = useState<{
     visible: boolean; title: string; message: string; buttons: ModalButton[];
@@ -66,6 +87,7 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
   };
 
   const handleSubscribe = async () => {
+    if (!plan) { showAlert('Checkout', 'Plans are still loading — try again in a moment.'); return; }
     setBusy(true);
     const res = await dispatch(startCheckout({ plan }));
     if ((res as any).meta?.requestStatus === 'rejected') {
@@ -96,6 +118,7 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
   };
 
   const payWithNativeWallet = async () => {
+    if (!plan) { showAlert('Payment', 'Plans are still loading — try again in a moment.'); return; }
     setBusy(true);
     const res = await dispatch(startPaymentSheet({ plan }));
     if ((res as any).meta?.requestStatus === 'rejected') {
@@ -151,35 +174,41 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
           you can keep finding your way back to yourself.
         </Text>
 
-        {PLAN_OPTIONS.map(opt => {
-          const active = plan === opt.key;
-          return (
-            <TouchableOpacity
-              key={opt.key}
-              style={[styles.planCard, active && styles.planCardActive]}
-              activeOpacity={0.85}
-              onPress={() => setPlan(opt.key)}
-            >
-              {opt.badge && (
-                <View style={styles.mostPopular}>
-                  <Text style={styles.mostPopularText}>{opt.badge}</Text>
+        {planOptions.length === 0 ? (
+          plansLoading
+            ? <ActivityIndicator size="small" color="#ffffff" style={{ marginBottom: 14 }} />
+            : <Text style={styles.footerNote}>Couldn't load plans right now.</Text>
+        ) : (
+          planOptions.map(opt => {
+            const active = plan === opt.key;
+            return (
+              <TouchableOpacity
+                key={opt.key}
+                style={[styles.planCard, active && styles.planCardActive]}
+                activeOpacity={0.85}
+                onPress={() => setPlan(opt.key)}
+              >
+                {opt.badge && (
+                  <View style={styles.mostPopular}>
+                    <Text style={styles.mostPopularText}>{opt.badge}</Text>
+                  </View>
+                )}
+                <View style={styles.planTopRow}>
+                  <View style={[styles.radio, active && styles.radioActive]}>
+                    {active && <View style={styles.radioDot} />}
+                  </View>
+                  <Text style={styles.planLabel}>{opt.name}</Text>
                 </View>
-              )}
-              <View style={styles.planTopRow}>
-                <View style={[styles.radio, active && styles.radioActive]}>
-                  {active && <View style={styles.radioDot} />}
+                <View style={styles.planBottomRow}>
+                  <Text style={styles.planPrice}>
+                    {opt.price}<Text style={styles.planPriceUnit}>{opt.unit}</Text>
+                  </Text>
+                  <Text style={styles.planBilling}>{opt.sub}</Text>
                 </View>
-                <Text style={styles.planLabel}>{opt.name}</Text>
-              </View>
-              <View style={styles.planBottomRow}>
-                <Text style={styles.planPrice}>
-                  {opt.price}<Text style={styles.planPriceUnit}> / month</Text>
-                </Text>
-                <Text style={styles.planBilling}>{opt.sub}</Text>
-              </View>
-            </TouchableOpacity>
-          );
-        })}
+              </TouchableOpacity>
+            );
+          })
+        )}
 
         <View style={styles.featureList}>
           {FEATURES.map(f => (
@@ -195,20 +224,20 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + 16 }]}>
         <TouchableOpacity
-          style={[styles.primaryBtn, busy && { opacity: 0.6 }]}
+          style={[styles.primaryBtn, (busy || !plan) && { opacity: 0.6 }]}
           onPress={handleSubscribe}
           activeOpacity={0.85}
-          disabled={busy}
+          disabled={busy || !plan}
         >
           {busy
             ? <ActivityIndicator size="small" color="#1b3f6a" />
             : <Text style={styles.primaryBtnText}>Start 14-day free trial</Text>}
         </TouchableOpacity>
         <TouchableOpacity
-          style={[styles.walletBtn, busy && { opacity: 0.6 }]}
+          style={[styles.walletBtn, (busy || !plan) && { opacity: 0.6 }]}
           onPress={payWithNativeWallet}
           activeOpacity={0.85}
-          disabled={busy}
+          disabled={busy || !plan}
         >
           <Text style={styles.walletBtnText}>Pay with {WALLET_LABEL}</Text>
         </TouchableOpacity>

@@ -1,7 +1,7 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { authApi, LoginPayload, RegisterPayload } from '../../api/auth';
 import { accountApi, UpdateProfilePayload } from '../../api/account';
-import type { User, LoginData, ReachOutContact, ConnectedIntegrationsMeta } from '../../types/api';
+import type { User, LoginData, ReachOutContact, ConnectedIntegrationsMeta, NotificationPrefsMeta } from '../../types/api';
 import { secureStore } from '../../utils/secureStore';
 import apiClient from '../../api/client';
 
@@ -235,6 +235,26 @@ export const syncIntegrationMeta = createAsyncThunk<ConnectedIntegrationsMeta, C
   },
 );
 
+// Merges a partial notification-prefs patch (Weekly Report / Breathing
+// Reminders toggles) into meta_data, same merge pattern as syncIntegrationMeta.
+// These have no dedicated backend endpoint of their own — meta_data is the
+// only place they're persisted.
+export const syncNotificationPrefsMeta = createAsyncThunk<NotificationPrefsMeta, NotificationPrefsMeta>(
+  'auth/syncNotificationPrefsMeta',
+  async (patch, { getState, rejectWithValue }) => {
+    try {
+      const user = (getState() as { auth: AuthState }).auth.user;
+      const existing = (user?.meta_data?.notification_prefs ?? {}) as NotificationPrefsMeta;
+      const notification_prefs = { ...existing, ...patch };
+      const meta = { ...(user?.meta_data ?? {}), notification_prefs };
+      await accountApi.setup({ meta_data: meta });
+      return patch;
+    } catch (e: any) {
+      return rejectWithValue(e.response?.data?.message ?? 'Failed to save notification setting');
+    }
+  },
+);
+
 export const loginWithGoogle = createAsyncThunk<
   LoginData & { setupComplete: boolean },
   { token: string; sessionId?: string }
@@ -439,6 +459,14 @@ const authSlice = createSlice({
         const existing = (state.user.meta_data?.connected_integrations ?? {}) as ConnectedIntegrationsMeta;
         const connected_integrations = { ...existing, ...action.payload };
         state.user = { ...state.user, meta_data: { ...(state.user.meta_data ?? {}), connected_integrations } };
+      })
+
+      // ── Notification prefs sync ─────────────────────────────────────────────
+      .addCase(syncNotificationPrefsMeta.fulfilled, (state, action) => {
+        if (!state.user) return;
+        const existing = (state.user.meta_data?.notification_prefs ?? {}) as NotificationPrefsMeta;
+        const notification_prefs = { ...existing, ...action.payload };
+        state.user = { ...state.user, meta_data: { ...(state.user.meta_data ?? {}), notification_prefs } };
       })
 
       // ── Logout ──────────────────────────────────────────────────────────────

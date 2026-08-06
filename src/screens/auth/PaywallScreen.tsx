@@ -1,10 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, Platform, Modal, TextInput, Pressable } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
+import { useAppSelector } from '../../hooks/useAppSelector';
 import { confirmAuth, markSetupComplete, logout } from '../../store/slices/authSlice';
-import { startCheckout, startPaymentSheet, validateCoupon, confirmSubscriptionActive, fetchSubscriptionStatus } from '../../store/slices/billingSlice';
+import {
+  startCheckout, startPaymentSheet, validateCoupon, confirmSubscriptionActive,
+  fetchSubscriptionStatus, fetchPlans, debugForceActiveSubscription,
+} from '../../store/slices/billingSlice';
 import { openBillingUrl } from '../../lib/billingCheckout';
 import { payWithWallet } from '../../lib/nativePayment';
 import AppModal, { ModalButton } from '../../components/AppModal';
@@ -43,6 +47,18 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
   const showAlert = (title: string, message: string) =>
     setModal({ visible: true, title, message, buttons: [{ label: 'OK' }] });
 
+  const plans = useAppSelector(s => s.billing.plans);
+  useEffect(() => {
+    dispatch(fetchPlans());
+  }, [dispatch]);
+
+  // Entry-level paid plan (lowest tier above "free") — this screen's quick-start
+  // CTA always offers that one; "Choose a plan" is where the user picks another.
+  const defaultPlan = useMemo(
+    () => plans.filter(p => p.key !== 'free').sort((a, b) => a.tier - b.tier)[0],
+    [plans],
+  );
+
   const goToPatterns = () => {
     // Redux billing state disagreed with the server (it said "already active") —
     // re-sync so the root navigator doesn't route back here as "not subscribed".
@@ -68,8 +84,9 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
   };
 
   const startTrial = async (coupon?: string) => {
+    if (!defaultPlan) { showAlert('Checkout', 'Plans are still loading — try again in a moment.'); return; }
     setBusy(true);
-    const res = await dispatch(startCheckout({ plan: 'elite', coupon }));
+    const res = await dispatch(startCheckout({ plan: defaultPlan.key, coupon }));
     if ((res as any).meta?.requestStatus === 'rejected') {
       setBusy(false);
       const msg = (res.payload as string) ?? 'Could not start checkout';
@@ -119,8 +136,9 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
   };
 
   const payWithNativeWallet = async () => {
+    if (!defaultPlan) { showAlert('Payment', 'Plans are still loading — try again in a moment.'); return; }
     setBusy(true);
-    const res = await dispatch(startPaymentSheet({ plan: 'elite' }));
+    const res = await dispatch(startPaymentSheet({ plan: defaultPlan.key }));
     if ((res as any).meta?.requestStatus === 'rejected') {
       setBusy(false);
       const msg = (res.payload as string) ?? 'Could not start payment';
@@ -215,20 +233,20 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
 
         <View style={styles.footer}>
           <TouchableOpacity
-            style={[styles.primaryBtn, busy && { opacity: 0.6 }]}
+            style={[styles.primaryBtn, (busy || !defaultPlan) && { opacity: 0.6 }]}
             onPress={() => startTrial()}
             activeOpacity={0.85}
-            disabled={busy}
+            disabled={busy || !defaultPlan}
           >
             {busy
               ? <ActivityIndicator size="small" color="#1b3f6a" />
               : <Text style={styles.primaryBtnText}>Start my 14 days Trial - free</Text>}
           </TouchableOpacity>
           <TouchableOpacity
-            style={[styles.walletBtn, busy && { opacity: 0.6 }]}
+            style={[styles.walletBtn, (busy || !defaultPlan) && { opacity: 0.6 }]}
             onPress={payWithNativeWallet}
             activeOpacity={0.85}
-            disabled={busy}
+            disabled={busy || !defaultPlan}
           >
             <Text style={styles.walletBtnText}>{WALLET_LABEL}</Text>
           </TouchableOpacity>
@@ -256,6 +274,20 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
           >
             <Text style={styles.signOutBtnText}>Sign Out</Text>
           </TouchableOpacity>
+          {__DEV__ && (
+            <TouchableOpacity
+              style={styles.signOutBtn}
+              onPress={() => {
+                if (!defaultPlan) return; // plans still loading — button is disabled below
+                dispatch(debugForceActiveSubscription(defaultPlan));
+                enterApp();
+              }}
+              activeOpacity={0.7}
+              disabled={busy || !defaultPlan}
+            >
+              <Text style={styles.signOutBtnText}>Skip for now (dev only)</Text>
+            </TouchableOpacity>
+          )}
         </View>
       </ScrollView>
 

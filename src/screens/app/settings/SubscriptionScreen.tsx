@@ -77,7 +77,7 @@ function Row({
 
 export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
   const dispatch = useAppDispatch();
-  const { status, isLoading } = useAppSelector(s => s.billing);
+  const { status, isLoading, isDebugStatus } = useAppSelector(s => s.billing);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -88,7 +88,10 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
 
   const refresh = () => dispatch(fetchSubscriptionStatus(true));
 
-  useEffect(() => { refresh(); }, []);
+  // Skip a real refetch on mount while showing the dev "Skip" fake status —
+  // otherwise it's immediately overwritten by the server's real (unsubscribed)
+  // answer. Pull-to-refresh still always fetches the real one (see below).
+  useEffect(() => { if (!isDebugStatus) refresh(); }, []);
 
   const onPullToRefresh = async () => {
     setRefreshing(true);
@@ -210,7 +213,14 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
           <>
             <View style={styles.planHeader}>
               <View>
-                <Text style={styles.planName}>{meta.name}</Text>
+                <View style={styles.planNameRow}>
+                  <Text style={styles.planName}>{meta.name}</Text>
+                  {isDebugStatus && (
+                    <View style={styles.devBadge}>
+                      <Text style={styles.devBadgeText}>DEV · SIMULATED</Text>
+                    </View>
+                  )}
+                </View>
                 <Text style={styles.planStatus}>
                   {STATUS_LABEL[status!.status] ?? status!.status}
                   {status!.cancel_at_period_end ? ' · cancels at period end' : ''}
@@ -319,8 +329,15 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: 16,
   },
+  planNameRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   planName: { fontSize: 26, fontWeight: '800', color: '#ffffff' },
   planStatus: { fontSize: 13, color: '#4ade80', marginTop: 4, fontWeight: '500' },
+  devBadge: {
+    backgroundColor: 'rgba(255,184,0,0.16)',
+    borderWidth: 1, borderColor: 'rgba(255,184,0,0.4)',
+    borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3,
+  },
+  devBadgeText: { fontSize: 10, fontWeight: '700', color: '#ffb800', letterSpacing: 0.4 },
 
   freeHeading: { fontSize: 22, fontWeight: '700', color: '#fff', marginTop: 8, marginBottom: 6 },
   freeSub: { fontSize: 14, color: 'rgba(255,255,255,0.55)', lineHeight: 21, marginBottom: 20 },
