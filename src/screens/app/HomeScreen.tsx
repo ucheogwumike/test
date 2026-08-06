@@ -128,7 +128,9 @@ export default function HomeScreen() {
   const handleResourceReturn = useCallback((resource: string) => {
     setActiveTab('Presence');
     const msg = RESOURCE_FOLLOWUP[resource] ?? 'I just completed a resource.';
-    dispatch(sendMessage({ message: msg, user_id: user?.user_id ?? 'anonymous', silent: true }));
+    // "[System] " keeps this silent, auto-sent turn out of the user-facing chat
+    // history — see HistoryTab's isSystemQuery()/SYSTEM_QUERY_PATTERN.
+    dispatch(sendMessage({ message: `[System] ${msg}`, user_id: user?.user_id ?? 'anonymous', silent: true }));
   }, [dispatch, user]);
 
   const orbOpacity     = useRef(new Animated.Value(0)).current;

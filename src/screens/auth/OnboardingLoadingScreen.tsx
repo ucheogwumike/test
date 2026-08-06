@@ -51,8 +51,10 @@ export default function OnboardingLoadingScreen({ navigation, route }: Onboardin
   // reaches the home screen, which is now several screens away (paywall flow).
 
   useEffect(() => {
+    // "[System] " tag keeps this internal priming turn out of the user-facing
+    // chat history — see HistoryTab's isSystemQuery()/SYSTEM_QUERY_PATTERN.
     const prompt =
-      `The user has just finished setting up their Reviel profile. ` +
+      `[System] The user has just finished setting up their Reviel profile. ` +
       `Their preferred name is "${preferredName}", they are currently feeling "${currentState}", ` +
       `their energy level is ${energyLevel} out of 100, and they slept "${sleepState}". ` +
       `Write a warm, brief personalised first message from Reviel greeting them by their preferred name, ` +

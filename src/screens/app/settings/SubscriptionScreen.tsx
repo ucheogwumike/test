@@ -10,23 +10,17 @@ import {
   confirmSubscriptionActive,
   openBillingPortal,
   cancelSubscription,
-  startCheckout,
   startPaymentSheet,
+  fetchPlans,
 } from '../../../store/slices/billingSlice';
 import { openBillingUrl } from '../../../lib/billingCheckout';
 import { payWithWallet } from '../../../lib/nativePayment';
 import AppModal, { ModalButton } from '../../../components/AppModal';
 import SettingsHeader from './SettingsHeader';
 import type { SettingsNavProps } from './types';
-import type { SubscriptionPlan, PaymentSheetParams } from '../../../types/api';
+import type { PaymentSheetParams } from '../../../types/api';
 
 const WALLET_ICON = Platform.OS === 'ios' ? 'logo-apple' : 'logo-google';
-
-const PLAN_META: Record<SubscriptionPlan, { name: string; price: string }> = {
-  free:       { name: 'Free',       price: '$0' },
-  elite:      { name: 'Elite',      price: '$19.99 / month' },
-  elite_plus: { name: 'Elite Plus', price: '$29.99 / month' },
-};
 
 const STATUS_LABEL: Record<string, string> = {
   trialing: 'Free trial',
@@ -77,7 +71,7 @@ function Row({
 
 export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
   const dispatch = useAppDispatch();
-  const { status, isLoading, isDebugStatus } = useAppSelector(s => s.billing);
+  const { status, isLoading, isDebugStatus, plans } = useAppSelector(s => s.billing);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -92,6 +86,7 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
   // otherwise it's immediately overwritten by the server's real (unsubscribed)
   // answer. Pull-to-refresh still always fetches the real one (see below).
   useEffect(() => { if (!isDebugStatus) refresh(); }, []);
+  useEffect(() => { dispatch(fetchPlans()); }, [dispatch]);
 
   const onPullToRefresh = async () => {
     setRefreshing(true);
@@ -113,28 +108,6 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
     await openBillingUrl(res.payload as string);  // in-app browser (same bridge as sign-in)
     await refresh();                              // re-sync plan changes / cancellation
     setBusy(false);
-  };
-
-  const subscribe = async (plan: 'elite' | 'elite_plus') => {
-    setBusy(true);
-    const res = await dispatch(startCheckout({ plan }));
-    if ((res as any).meta?.requestStatus === 'rejected') {
-      setBusy(false);
-      showError('Subscribe', (res.payload as string) ?? 'Could not start checkout.');
-      return;
-    }
-    const outcome = await openBillingUrl(res.payload as string);
-
-    // Never conclude "no payment" from the redirect alone — a completed checkout
-    // can still come back as 'cancelled'/'dismissed' when the bridge callback
-    // isn't captured. Always confirm against the server.
-    const confirmed = await dispatch(
-      confirmSubscriptionActive({ attempts: outcome === 'cancelled' ? 1 : 8 }),
-    );
-    setBusy(false);
-    if (confirmed.payload !== true && outcome !== 'cancelled') {
-      showError('Payment not confirmed', "We couldn't confirm your subscription yet. If you completed checkout, give it a moment and reopen this screen.");
-    }
   };
 
   const subscribeWithWallet = async (plan: 'elite' | 'elite_plus') => {
@@ -189,8 +162,14 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
   };
 
   const isActive = status?.is_active === true;
-  const plan = (status?.plan ?? 'free') as SubscriptionPlan;
-  const meta = PLAN_META[plan] ?? PLAN_META.free;
+  const plan = status?.plan ?? 'free';
+  const planInfo = plans.find(p => p.key === plan);
+  const meta = {
+    name: planInfo?.name ?? plan,
+    price: planInfo
+      ? (planInfo.price.amount === 0 ? '$0' : `$${planInfo.price.amount.toFixed(2)}${planInfo.price.interval ? ` / ${planInfo.price.interval}` : ''}`)
+      : '—',
+  };
 
   return (
     <View style={styles.container}>
@@ -252,21 +231,8 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
           </>
         ) : (
           <>
-            <Text style={styles.freeHeading}>You're on the Free plan</Text>
-            <Text style={styles.freeSub}>Upgrade to unlock deeper patterns and a presence that reaches for you.</Text>
-            <View style={styles.card}>
-              <PlanUpsellRow
-                name="Elite" price="$19.99 / month" loading={busy}
-                onPress={() => subscribe('elite')}
-                onWalletPress={() => subscribeWithWallet('elite')}
-              />
-              <View style={styles.divider} />
-              <PlanUpsellRow
-                name="Elite Plus" price="$29.99 / month" loading={busy}
-                onPress={() => subscribe('elite_plus')}
-                onWalletPress={() => subscribeWithWallet('elite_plus')}
-              />
-            </View>
+            <Text style={styles.freeHeading}>No subscription found</Text>
+            <Text style={styles.freeSub}>You don't have an active subscription right now.</Text>
           </>
         )}
       </ScrollView>
@@ -289,30 +255,6 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
         buttons={modal.buttons}
         onDismiss={closeModal}
       />
-    </View>
-  );
-}
-
-function PlanUpsellRow({
-  name, price, onPress, onWalletPress, loading,
-}: { name: string; price: string; onPress: () => void; onWalletPress: () => void; loading?: boolean }) {
-  return (
-    <View style={styles.billingRow}>
-      <View style={styles.billingIcon}>
-        <Ionicons name="sparkles-outline" size={18} color="rgba(255,255,255,0.6)" />
-      </View>
-      <View style={styles.billingBody}>
-        <Text style={styles.billingValue}>{name}</Text>
-        <Text style={styles.billingLabel}>{price}</Text>
-      </View>
-      <TouchableOpacity style={styles.walletIconBtn} onPress={onWalletPress} activeOpacity={0.8} disabled={loading}>
-        <Ionicons name={WALLET_ICON as any} size={18} color="#ffffff" />
-      </TouchableOpacity>
-      <TouchableOpacity style={styles.subscribeBtn} onPress={onPress} activeOpacity={0.8} disabled={loading}>
-        {loading
-          ? <ActivityIndicator size="small" color="#08162A" />
-          : <Text style={styles.subscribeBtnText}>Subscribe</Text>}
-      </TouchableOpacity>
     </View>
   );
 }
@@ -371,12 +313,6 @@ const styles = StyleSheet.create({
     minWidth: 74, alignItems: 'center',
   },
   updateBtnText: { fontSize: 13, fontWeight: '600', color: '#ffffff' },
-  subscribeBtn: {
-    paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.92)',
-    minWidth: 92, alignItems: 'center',
-  },
-  subscribeBtnText: { fontSize: 13, fontWeight: '700', color: '#08162A' },
   walletIconBtn: {
     width: 36, height: 36, borderRadius: 18,
     backgroundColor: 'rgba(255,255,255,0.12)',
