@@ -10,6 +10,7 @@ export type SettingsScreenName =
   | 'choose-music'
   | 'subscription'
   | 'change-password'
+  | 'delete-account-confirm'
   | 'data-privacy'
   | 'help-support';
 

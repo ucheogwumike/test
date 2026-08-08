@@ -161,11 +161,19 @@ export default function RootNavigator() {
       }
     };
 
-    const handleDeepLink = (url: string) => {
+    // `allowAuthCallback` gates only the OAuth token branch: WebBrowser.openAuthSessionAsync
+    // already captures and dispatches this same redirect from inside SignInScreen while the
+    // app is foregrounded, so handling it again here too would double-dispatch loginWithGoogle
+    // and race-clear the axios auth header (see call sites below for when each is true/false).
+    // The Stripe billing branch under the same URL prefix is NOT gated — that redirect only
+    // ever arrives here (no openAuthSessionAsync involved), in the foreground.
+    const handleDeepLink = (url: string, allowAuthCallback: boolean) => {
       if (url.startsWith('https://server.reviel.app/auth/bridge')) {
         const parsed = parseOAuthCallback(url);
         if (parsed?.token) {
-          dispatch(loginWithGoogle({ token: parsed.token, sessionId: parsed.sessionId }));
+          if (allowAuthCallback) {
+            dispatch(loginWithGoogle({ token: parsed.token, sessionId: parsed.sessionId }));
+          }
         } else {
           // Stripe billing redirect (?to=payment/success|cancelled) — re-sync the
           // subscription so entitlement (webhook-written) is reflected app-wide.
@@ -183,14 +191,13 @@ export default function RootNavigator() {
       }
     };
 
-    // Cold-start only — handles auth + integrations when app is opened from a dead state
-    Linking.getInitialURL().then(url => { if (url) handleDeepLink(url); });
+    // Cold-start only — the app was fully closed, so openAuthSessionAsync's promise never
+    // resolves in SignInScreen; this is the only place that redirect can be caught.
+    Linking.getInitialURL().then(url => { if (url) handleDeepLink(url, true); });
 
-    // Foreground only — integrations use Linking.openURL so they need addEventListener.
-    // Auth callbacks are NOT handled here because WebBrowser.openAuthSessionAsync already
-    // captures the redirect in SignInScreen — listening here too causes a double-dispatch
-    // that clears the axios auth header and silently signs the user out.
-    const sub = Linking.addEventListener('url', ({ url }) => handleDeepLink(url));
+    // Foreground — integrations/billing use Linking.openURL so they need addEventListener,
+    // but auth callbacks are excluded here (see comment on handleDeepLink above).
+    const sub = Linking.addEventListener('url', ({ url }) => handleDeepLink(url, false));
 
     return () => sub.remove();
   }, []);

@@ -2,7 +2,7 @@ import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { authApi, LoginPayload, RegisterPayload } from '../../api/auth';
 import { accountApi, UpdateProfilePayload } from '../../api/account';
 import type { User, LoginData, ReachOutContact, ConnectedIntegrationsMeta, NotificationPrefsMeta } from '../../types/api';
-import { secureStore } from '../../utils/secureStore';
+import { secureStore, AuthProvider } from '../../utils/secureStore';
 import apiClient from '../../api/client';
 
 interface AuthState {
@@ -14,6 +14,7 @@ interface AuthState {
   pendingEmail: string | null;
   pendingAuth: LoginData | null;
   setupComplete: boolean | null;
+  authProvider: AuthProvider | null;
   isHydrating: boolean;
   isLoading: boolean;
   error: string | null;
@@ -28,6 +29,7 @@ const initialState: AuthState = {
   pendingEmail: null,
   pendingAuth: null,
   setupComplete: null,
+  authProvider: null,
   isHydrating: true,
   isLoading: false,
   error: null,
@@ -46,19 +48,31 @@ const clearAuthHeader = () => {
 const hasRegistrationStat = (profileUser: any): boolean =>
   !!profileUser?.meta_data?.user_registration_stat;
 
+// Old "delete" flow only ever flagged meta_data.deleted without actually
+// erasing data server-side (see deleteAccount below). Any account still
+// carrying that stale flag gets finished off for real the moment it
+// re-authenticates. Best-effort — never blocks the "account deleted"
+// rejection that follows it at each call site. skipAuthHandler=true because
+// this call's token is already dead by definition, so its 401 must not
+// trigger the global sign-out and stomp the rejection message just shown.
+const finishPendingDeletion = (payload: { password: string } | { confirm: true }) => {
+  accountApi.deleteSelf(payload, true).catch(() => {});
+};
+
 // ─── Thunks ───────────────────────────────────────────────────────────────────
 
 // Fast — only reads SecureStore, no network call
 export const hydrateAuth = createAsyncThunk(
   'auth/hydrateAuth',
-  async (): Promise<{ token: string; user: User } | null> => {
-    const [token, user] = await Promise.all([
+  async (): Promise<{ token: string; user: User; authProvider: AuthProvider | null } | null> => {
+    const [token, user, authProvider] = await Promise.all([
       secureStore.getToken(),
       secureStore.getUser(),
+      secureStore.getAuthProvider(),
     ]);
     if (token && user) {
       setAuthHeader(token);
-      return { token, user };
+      return { token, user, authProvider };
     }
     return null;
   },
@@ -84,9 +98,13 @@ export const login = createAsyncThunk<LoginData & { setupComplete: boolean }, Lo
       const { data } = await authApi.login(payload);
       const result = data.data!;
       console.log(data);
-      // Account was soft-deleted (see deleteAccount below) — refuse the
-      // session locally rather than persisting a token for it.
+      // Account was flagged for deletion (see deleteAccount below) — finish the
+      // hard delete now that we have a valid token + the password to confirm
+      // it with, then refuse the session locally rather than persisting it.
       if (result.user?.meta_data?.deleted) {
+        setAuthHeader(result.token);
+        finishPendingDeletion({ password: payload.password });
+        clearAuthHeader();
         return rejectWithValue('This account has been deleted. Contact presence@reviel.app if this is a mistake.');
       }
       setAuthHeader(result.token);
@@ -94,6 +112,7 @@ export const login = createAsyncThunk<LoginData & { setupComplete: boolean }, Lo
         secureStore.saveToken(result.token),
         secureStore.saveUser(result.user),
         secureStore.saveSession(result.session_id),
+        secureStore.saveAuthProvider('password'),
       ]);
       let setupComplete = true;
       try {
@@ -145,16 +164,23 @@ export const verifyCode = createAsyncThunk<
       const { data } = await authApi.verifyCode(code, verificationToken);
       console.log('[verifyCode] raw response:', JSON.stringify(data, null, 2));
       const { user, token } = data.data!;
+      const authToken = token ?? verificationToken;
       if (user?.meta_data?.deleted) {
+        // No password available in this flow (code-based verification) — best
+        // effort only, may not satisfy a password-backed account's re-confirm
+        // requirement, but it's harmless to try.
+        setAuthHeader(authToken);
+        finishPendingDeletion({ confirm: true });
+        clearAuthHeader();
         return rejectWithValue('This account has been deleted. Contact presence@reviel.app if this is a mistake.');
       }
-      const authToken = token ?? verificationToken;
       console.log('[verifyCode] user_id:', user?.user_id, '| token from server:', !!token, '| using fallback login token:', !token);
       const loginData: LoginData = { token: authToken, session_id: '', expires_in: 0, user };
       setAuthHeader(authToken);
       await Promise.all([
         secureStore.saveToken(authToken),
         secureStore.saveUser(user),
+        secureStore.saveAuthProvider('password'),
       ]);
       return { user, loginData };
     } catch (error: any) {
@@ -267,6 +293,10 @@ export const loginWithGoogle = createAsyncThunk<
       const { data } = await accountApi.getProfile();
       const user = data.data!.user;
       if (user?.meta_data?.deleted) {
+        // Token header is already set to this account's token above — use it
+        // to finish the hard delete (OAuth-only, so {confirm: true}) before
+        // restoring/clearing the header and refusing the session.
+        finishPendingDeletion({ confirm: true });
         if (existingToken) setAuthHeader(existingToken);
         else clearAuthHeader();
         return rejectWithValue('This account has been deleted. Contact presence@reviel.app if this is a mistake.');
@@ -276,6 +306,7 @@ export const loginWithGoogle = createAsyncThunk<
       await Promise.all([
         secureStore.saveToken(token),
         secureStore.saveUser(user),
+        secureStore.saveAuthProvider('google'),
         ...(sessionId ? [secureStore.saveSession(sessionId)] : []),
       ]);
       return { token, session_id: sessionId ?? '', expires_in: 0, user, setupComplete };
@@ -303,22 +334,26 @@ export const logout = createAsyncThunk(
   },
 );
 
-// Soft-delete: flags the account via meta_data (same merge pattern as
-// completeResource/saveReachOutContact above) rather than a hard delete
-// endpoint, then signs the device out locally. login/verifyCode/loginWithGoogle
-// all check this flag and refuse the session for a deleted account — but that
-// check is client-side only; nothing here revokes the token server-side.
-export const deleteAccount = createAsyncThunk(
+// Hard delete: permanently erases the authenticated user's account + all
+// their data via DELETE /api/account/v1/account/delete. Password-backed
+// accounts must re-confirm with their password; OAuth-only accounts send
+// {confirm: true} instead (see SettingsScreen for which one is chosen).
+// Resolves with the server's confirmation message so the caller can show it —
+// note this deliberately does NOT clear auth.user/auth.token itself: doing so
+// here would flip RootNavigator back to the Welcome screen (see navigation/index.tsx)
+// and unmount the screen before the confirmation message could be shown.
+// Callers must dispatch accountDeleted() once the user has seen the message.
+export const deleteAccount = createAsyncThunk<string, { password: string } | { confirm: true }>(
   'auth/deleteAccount',
-  async (_, { getState, rejectWithValue }) => {
+  async (payload, { rejectWithValue }) => {
     try {
-      const { user, token } = (getState() as { auth: AuthState }).auth;
-      const meta = { ...(user?.meta_data ?? {}), deleted: true };
-      await accountApi.setup({ meta_data: meta });
+      const { data } = await accountApi.deleteSelf(payload);
+      console.log('[Auth] deleteAccount response:', JSON.stringify(data, null, 2));
       clearAuthHeader();
       await secureStore.clearAuth().catch(() => {});
-      if (token) authApi.logout(token).catch(() => {});
+      return data.message ?? 'Your account and all associated data have been permanently deleted.';
     } catch (e: any) {
+      console.log('[Auth] deleteAccount error response:', JSON.stringify(e.response?.data, null, 2));
       return rejectWithValue(e.response?.data?.message ?? 'Failed to delete account');
     }
   },
@@ -351,6 +386,21 @@ const authSlice = createSlice({
     markSetupComplete: (state) => {
       state.setupComplete = true;
     },
+
+    // Dispatched once the caller has shown the deleteAccount success message
+    // to the user — clears the session, which flips RootNavigator to the
+    // Welcome screen (see navigation/index.tsx).
+    accountDeleted: (state) => {
+      state.user              = null;
+      state.token             = null;
+      state.sessionId         = null;
+      state.pendingEmail      = null;
+      state.pendingAuth       = null;
+      state.verificationToken = null;
+      state.devCode           = null;
+      state.setupComplete     = null;
+      state.authProvider      = null;
+    },
   },
   extraReducers: (builder) => {
     builder
@@ -358,8 +408,9 @@ const authSlice = createSlice({
       .addCase(hydrateAuth.fulfilled, (state, action) => {
         state.isHydrating = false;
         if (action.payload) {
-          state.token = action.payload.token;
-          state.user  = action.payload.user;
+          state.token        = action.payload.token;
+          state.user         = action.payload.user;
+          state.authProvider = action.payload.authProvider;
           // setupComplete stays null until checkSetup resolves
         }
       })
@@ -378,6 +429,7 @@ const authSlice = createSlice({
         state.sessionId    = action.payload.session_id;
         state.user         = action.payload.user;
         state.setupComplete = action.payload.setupComplete;
+        state.authProvider = 'password';
       })
       .addCase(login.rejected,  (state, action) => {
         state.isLoading = false;
@@ -406,6 +458,7 @@ const authSlice = createSlice({
         if (action.payload.loginData) {
           state.pendingAuth   = action.payload.loginData;
           state.setupComplete = false; // new signup — always needs onboarding
+          state.authProvider  = 'password';
         }
       })
       .addCase(verifyCode.rejected,  (state, action) => {
@@ -421,6 +474,7 @@ const authSlice = createSlice({
         state.sessionId    = action.payload.session_id;
         state.user         = action.payload.user;
         state.setupComplete = action.payload.setupComplete;
+        state.authProvider = 'google';
       })
       .addCase(loginWithGoogle.rejected,  (state, action) => {
         state.isLoading = false;
@@ -479,22 +533,16 @@ const authSlice = createSlice({
         state.verificationToken = null;
         state.devCode           = null;
         state.setupComplete     = null;
+        state.authProvider      = null;
         state.isHydrating       = false;
       })
 
       // ── Delete account ──────────────────────────────────────────────────────
+      // Session is intentionally left intact here — see accountDeleted above
+      // for the reducer that actually clears it, once the caller has shown
+      // the success message returned as this thunk's payload.
       .addCase(deleteAccount.pending,   (state) => { state.isLoading = true;  state.error = null; })
-      .addCase(deleteAccount.fulfilled, (state) => {
-        state.isLoading          = false;
-        state.user               = null;
-        state.token              = null;
-        state.sessionId          = null;
-        state.pendingEmail       = null;
-        state.pendingAuth        = null;
-        state.verificationToken  = null;
-        state.devCode            = null;
-        state.setupComplete      = null;
-      })
+      .addCase(deleteAccount.fulfilled, (state) => { state.isLoading = false; })
       .addCase(deleteAccount.rejected,  (state, action) => {
         state.isLoading = false;
         state.error = action.payload as string;
@@ -502,5 +550,5 @@ const authSlice = createSlice({
   },
 });
 
-export const { clearError, confirmAuth, markSetupComplete, setVerificationToken } = authSlice.actions;
+export const { clearError, confirmAuth, markSetupComplete, setVerificationToken, accountDeleted } = authSlice.actions;
 export default authSlice.reducer;

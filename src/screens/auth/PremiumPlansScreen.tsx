@@ -11,6 +11,8 @@ import {
 import { openBillingUrl } from '../../lib/billingCheckout';
 import { payWithWallet } from '../../lib/nativePayment';
 import AppModal, { ModalButton } from '../../components/AppModal';
+import GooglePayMark from '../../components/GooglePayMark';
+import PaymentSuccessScreen from './PaymentSuccessScreen';
 import type { PaymentSheetParams } from '../../types/api';
 import type { PremiumPlansScreenProps } from '../../types/navigation';
 
@@ -42,6 +44,7 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
   const dispatch = useAppDispatch();
   const [plan, setPlan] = useState<string>('');
   const [busy, setBusy] = useState(false);
+  const [paymentSuccess, setPaymentSuccess] = useState(false);
 
   const billingPlans = useAppSelector(s => s.billing.plans);
   const plansLoading = useAppSelector(s => s.billing.plansLoading);
@@ -109,7 +112,7 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
       confirmSubscriptionActive({ attempts: outcome === 'cancelled' ? 1 : 8 }),
     );
     setBusy(false);
-    if (confirmed.payload === true) { enterApp(); return; }
+    if (confirmed.payload === true) { setPaymentSuccess(true); return; }
     if (outcome === 'cancelled') return; // genuine cancellation — no error to show
     showAlert(
       'Payment not confirmed',
@@ -139,12 +142,16 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
 
     const confirmed = await dispatch(confirmSubscriptionActive({ attempts: 8 }));
     setBusy(false);
-    if (confirmed.payload === true) { enterApp(); return; }
+    if (confirmed.payload === true) { setPaymentSuccess(true); return; }
     showAlert(
       'Payment not confirmed',
       "We couldn't confirm your subscription yet. If you completed payment, give it a moment and try again.",
     );
   };
+
+  if (paymentSuccess) {
+    return <PaymentSuccessScreen onContinue={enterApp} />;
+  }
 
   return (
     <View style={styles.container}>
@@ -239,7 +246,12 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
           activeOpacity={0.85}
           disabled={busy || !plan}
         >
-          <Text style={styles.walletBtnText}>Pay with {WALLET_LABEL}</Text>
+          <View style={styles.walletBtnRow}>
+            <Text style={styles.walletBtnText}>Pay with</Text>
+            {Platform.OS === 'ios'
+              ? <Ionicons name="logo-apple" size={18} color="#ffffff" />
+              : <GooglePayMark height={48} />}
+          </View>
         </TouchableOpacity>
         <Text style={styles.footerNote}>No pressure, ever. What you've shared stays yours.</Text>
       </View>
@@ -367,13 +379,14 @@ const styles = StyleSheet.create({
   },
   primaryBtnText: { fontSize: 16, fontWeight: '700', color: '#1b3f6a' },
   walletBtn: {
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    // backgroundColor: '#000000',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.3)',
     borderRadius: 100,
-    paddingVertical: 16,
+    paddingVertical: 8,
     alignItems: 'center',
   },
+  walletBtnRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   walletBtnText: { fontSize: 15, fontWeight: '700', color: '#ffffff' },
   footerNote: { fontSize: 12, color: 'rgba(255,255,255,0.5)', textAlign: 'center' },
 });

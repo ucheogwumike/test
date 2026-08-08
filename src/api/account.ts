@@ -65,6 +65,14 @@ export const accountApi = {
 
   changePassword: (payload: ChangePasswordPayload) =>
     apiClient.post<ApiEnvelope>('/api/account/v1/account/change-password', payload),
+
+  // Permanently deletes the authenticated user's own account (hard delete + cascade).
+  // Password-backed accounts re-confirm with their password; OAuth-only accounts
+  // send {confirm: true} instead. DELETE with a JSON body needs `data`, not `params`.
+  // Pass skipAuthHandler for best-effort/background calls (see authSlice.ts's
+  // finishPendingDeletion) where a 401 shouldn't trigger the global sign-out.
+  deleteSelf: (payload: { password: string } | { confirm: true }, skipAuthHandler = false) =>
+    apiClient.delete<ApiEnvelope>('/api/account/v1/account/delete', { data: payload, skipAuthHandler }),
 };
 
 // ─── Google Health ─────────────────────────────────────────────────────────────

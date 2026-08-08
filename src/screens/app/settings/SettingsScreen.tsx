@@ -6,7 +6,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
-import { logout, deleteAccount, syncNotificationPrefsMeta } from '../../../store/slices/authSlice';
+import { logout, deleteAccount, accountDeleted, syncNotificationPrefsMeta } from '../../../store/slices/authSlice';
 import {
   fetchGoogleHealthStatus,
   fetchCalendarStatus,
@@ -64,6 +64,7 @@ function ToggleRow({
 export default function SettingsScreen({ navigate, goBack }: Props) {
   const dispatch = useAppDispatch();
   const user = useAppSelector(s => s.auth.user);
+  const authProvider = useAppSelector(s => s.auth.authProvider);
   const { googleHealth, calendar, spotify } = useAppSelector(s => s.integrations);
 
   // Refresh integration statuses on mount so the "Connected Services" subtitle is
@@ -172,6 +173,13 @@ export default function SettingsScreen({ navigate, goBack }: Props) {
   };
 
   const handleDeleteAccount = () => {
+    // Password-backed accounts must re-confirm with their password — collect
+    // it on a dedicated screen rather than in this alert. Google-only accounts
+    // have no password to re-enter, so a plain confirm dialog is enough.
+    if (authProvider !== 'google') {
+      navigate('delete-account-confirm');
+      return;
+    }
     setModal({
       visible: true,
       title: 'Delete Account',
@@ -183,9 +191,16 @@ export default function SettingsScreen({ navigate, goBack }: Props) {
           destructive: true,
           onPress: async () => {
             try {
-              await dispatch(deleteAccount()).unwrap();
-              // Deletion clears auth state — RootNavigator drops back to the
-              // Welcome screen on its own, nothing further to do here.
+              const message = await dispatch(deleteAccount({ confirm: true })).unwrap();
+              // Auth state stays intact until the user dismisses this — clearing
+              // it immediately would flip RootNavigator back to Welcome and
+              // unmount this screen before the confirmation could be shown.
+              setModal({
+                visible: true,
+                title: 'Account Deleted',
+                message,
+                buttons: [{ label: 'OK', onPress: () => dispatch(accountDeleted()) }],
+              });
             } catch (message) {
               setModal({
                 visible: true,

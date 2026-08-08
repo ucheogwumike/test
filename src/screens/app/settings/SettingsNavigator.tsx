@@ -14,6 +14,7 @@ import IntegrationSuccessScreen from './IntegrationSuccessScreen';
 import ChooseMusicAppScreen from './ChooseMusicAppScreen';
 import SubscriptionScreen from './SubscriptionScreen';
 import ChangePasswordScreen from './ChangePasswordScreen';
+import DeleteAccountConfirmScreen from './DeleteAccountConfirmScreen';
 import DataPrivacyScreen from './DataPrivacyScreen';
 import HelpSupportScreen from './HelpSupportScreen';
 
@@ -76,6 +77,7 @@ export default function SettingsNavigator({ visible, onClose, initialScreen }: P
       case 'choose-music':        return <ChooseMusicAppScreen {...navProps} />;
       case 'subscription':        return <SubscriptionScreen {...navProps} />;
       case 'change-password':     return <ChangePasswordScreen {...navProps} />;
+      case 'delete-account-confirm': return <DeleteAccountConfirmScreen {...navProps} />;
       case 'data-privacy':        return <DataPrivacyScreen {...navProps} />;
       case 'help-support':        return <HelpSupportScreen {...navProps} />;
       default:                    return null;

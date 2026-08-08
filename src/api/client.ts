@@ -1,6 +1,16 @@
 import axios from 'axios';
 import { API_BASE_URL, API_KEY } from '../constants';
 
+declare module 'axios' {
+  export interface AxiosRequestConfig {
+    /** Set on requests whose 401 must NOT trigger the global sign-out handler —
+     * e.g. best-effort cleanup calls made outside (or at the tail end of) a
+     * real user session, where signing out would just be a side effect that
+     * stomps unrelated UI state (see authSlice.ts's finishPendingDeletion). */
+    skipAuthHandler?: boolean;
+  }
+}
+
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
   timeout: 65000,
@@ -28,7 +38,7 @@ apiClient.interceptors.response.use(
   (error) => {
     // Expired/invalid token — sign the user out instead of letting every screen
     // surface its own generic "could not do X" error for the same root cause.
-    if (error.response?.status === 401) onUnauthorized?.();
+    if (error.response?.status === 401 && !error.config?.skipAuthHandler) onUnauthorized?.();
     return Promise.reject(error);
   },
 );
