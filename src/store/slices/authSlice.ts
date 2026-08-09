@@ -91,7 +91,10 @@ export const checkSetup = createAsyncThunk(
   },
 );
 
-export const login = createAsyncThunk<LoginData & { setupComplete: boolean }, LoginPayload>(
+export const login = createAsyncThunk<
+  LoginData & { setupComplete: boolean; needsVerification?: boolean },
+  LoginPayload
+>(
   'auth/login',
   async (payload, { rejectWithValue }) => {
     try {
@@ -105,7 +108,13 @@ export const login = createAsyncThunk<LoginData & { setupComplete: boolean }, Lo
         setAuthHeader(result.token);
         finishPendingDeletion({ password: payload.password });
         clearAuthHeader();
-        return rejectWithValue('This account has been deleted. Contact presence@reviel.app if this is a mistake.');
+        return rejectWithValue('This account has been deleted. Contact info@reviel.app if this is a mistake.');
+      }
+      // Account exists and the password is correct, but the email was never
+      // confirmed — don't establish a session, send them through the same
+      // code-verification flow signup uses instead (see verifyCode below).
+      if (result.user?.status === 'pending') {
+        return { ...result, setupComplete: false, needsVerification: true };
       }
       setAuthHeader(result.token);
       await Promise.all([
@@ -172,7 +181,7 @@ export const verifyCode = createAsyncThunk<
         setAuthHeader(authToken);
         finishPendingDeletion({ confirm: true });
         clearAuthHeader();
-        return rejectWithValue('This account has been deleted. Contact presence@reviel.app if this is a mistake.');
+        return rejectWithValue('This account has been deleted. Contact info@reviel.app if this is a mistake.');
       }
       console.log('[verifyCode] user_id:', user?.user_id, '| token from server:', !!token, '| using fallback login token:', !token);
       const loginData: LoginData = { token: authToken, session_id: '', expires_in: 0, user };
@@ -424,7 +433,15 @@ const authSlice = createSlice({
       // ── Login ───────────────────────────────────────────────────────────────
       .addCase(login.pending,   (state) => { state.isLoading = true;  state.error = null; })
       .addCase(login.fulfilled, (state, action) => {
-        state.isLoading    = false;
+        state.isLoading = false;
+        if (action.payload.needsVerification) {
+          // Same shape as the register flow's pending state — VerifyEmailScreen
+          // doesn't care whether it got here from signup or an unverified login.
+          state.pendingEmail      = action.meta.arg.email;
+          state.verificationToken = action.payload.token;
+          state.devCode           = null;
+          return;
+        }
         state.token        = action.payload.token;
         state.sessionId    = action.payload.session_id;
         state.user         = action.payload.user;

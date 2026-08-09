@@ -459,7 +459,7 @@ const styles = StyleSheet.create({
   },
   primaryBtnText: { fontSize: 16, fontWeight: '700', color: '#1b3f6a' },
   walletBtn: {
-    backgroundColor: '#000000',
+    // backgroundColor: '#000000',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.3)',
     borderRadius: 100,
@@ -475,7 +475,7 @@ const styles = StyleSheet.create({
 
   couponBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.65)',
+    // backgroundColor: 'rgba(0,0,0,0.65)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 32,
