@@ -5,7 +5,6 @@ import {
   TouchableOpacity,
   Pressable,
   StyleSheet,
-  Dimensions,
   Animated,
   Platform,
 } from 'react-native';
@@ -14,8 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import gsap from 'gsap';
 import type { WelcomeScreenProps } from '../../types/navigation';
 import { APP_VERSION } from '../../constants';
-
-const { width: screenWidth, height: screenHeight } = Dimensions.get('window');
+import { useResponsive } from '../../hooks/useResponsive';
 
 // Shared by the SvgText glyph and the zoom's focal point so they can't drift
 // apart — that mismatch is why the zoom used to land between 'v' and 'i'
@@ -40,15 +38,16 @@ function vGlyphOffsetX(fontSize: number, letterSpacing: number): number {
 
 export default function WelcomeScreen({ navigation }: WelcomeScreenProps) {
   const insets = useSafeAreaInsets();
+  const { width: screenWidth, height: screenHeight, isTablet, contentMaxWidth } = useResponsive();
   const [started, setStarted] = useState(false);
   const [animFinished, setAnimFinished] = useState(false);
 
-  // Dimensions.get('window') is captured once at module load and can drift
-  // from the screen's true edge-to-edge bounds (status bar / home indicator
-  // bands) on physical devices. onLayout gives the container's actual
-  // rendered size, which the mask below must match exactly or the white
-  // fill falls short of the real edges — leaving the AppBackground video
-  // visible in a sliver there instead of just through the letter cutout.
+  // useResponsive() gives the current window size, but that can still drift
+  // from the container's true edge-to-edge rendered bounds (status bar / home
+  // indicator bands) on physical devices. onLayout gives the container's
+  // actual rendered size, which the mask below must match exactly or the
+  // white fill falls short of the real edges — leaving the AppBackground
+  // video visible in a sliver there instead of just through the letter cutout.
   const [layoutSize, setLayoutSize] = useState({ width: screenWidth, height: screenHeight });
 
   // SVG viewBox string state - animated to zoom smoothly and natively without stretching pixels
@@ -171,13 +170,13 @@ export default function WelcomeScreen({ navigation }: WelcomeScreenProps) {
         <View style={[styles.header, { paddingTop: insets.top + 12 }]} />
 
         {/* Headline & Subtitle in dark colors */}
-        <View style={styles.textBlock}>
+        <View style={[styles.textBlock, isTablet && { maxWidth: contentMaxWidth, alignSelf: 'center', width: '100%' }]}>
           <Text style={styles.headline}>{`You're\nhere.`}</Text>
           <Text style={styles.subtitle}>Take a breath. We'll go slowly</Text>
         </View>
 
         {/* Bottom content with high contrast buttons */}
-        <View style={[styles.content, { paddingBottom: insets.bottom + 24 }]}>
+        <View style={[styles.content, { paddingBottom: insets.bottom + 24 }, isTablet && { maxWidth: contentMaxWidth, alignSelf: 'center', width: '100%' }]}>
           <View style={styles.buttons}>
             <TouchableOpacity
               style={styles.beginButton}

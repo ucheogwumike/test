@@ -504,6 +504,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingBottom: 48,
     alignItems: 'center',
+    width: '100%',
+    maxWidth: 560,
+    alignSelf: 'center',
   },
 
   heroIcon: {
@@ -681,6 +684,7 @@ const styles = StyleSheet.create({
   },
   pickerCard: {
     width: '100%',
+    maxWidth: 420,
     backgroundColor: '#111d35',
     borderRadius: 24,
     borderWidth: 1,

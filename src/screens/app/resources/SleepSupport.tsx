@@ -1,15 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, Image, TouchableOpacity, StyleSheet,
-  ScrollView, ActivityIndicator, Dimensions,
+  ScrollView, ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Audio } from 'expo-av';
 import { File, Paths } from 'expo-file-system';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useResponsive } from '../../../hooks/useResponsive';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const TILE_SIZE = (SCREEN_WIDTH - 48) / 2;
+const GRID_PADDING = 16;
+const GRID_GAP = 12;
 
 const SOUNDS = [
   {
@@ -82,6 +83,9 @@ interface Props {
 }
 
 export default function SleepSupport({ onBack }: Props) {
+  const { width, isTablet, isLandscape } = useResponsive();
+  const numColumns = isTablet ? (isLandscape ? 4 : 3) : 2;
+  const tileSize = (width - GRID_PADDING * 2 - GRID_GAP * (numColumns - 1)) / numColumns;
   const [selected, setSelected] = useState<SoundItem | null>(null);
   const [duration, setDuration] = useState(DURATIONS[1]);
   const [playState, setPlayState] = useState<PlayState>('idle');
@@ -209,7 +213,7 @@ export default function SleepSupport({ onBack }: Props) {
             return (
               <TouchableOpacity
                 key={sound.id}
-                style={[styles.tile, isSelected && styles.tileSelected]}
+                style={[styles.tile, { width: tileSize, height: tileSize * 0.75 }, isSelected && styles.tileSelected]}
                 onPress={() => handleSelectSound(sound)}
                 activeOpacity={0.82}
               >
@@ -340,11 +344,9 @@ const styles = StyleSheet.create({
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 12,
+    gap: GRID_GAP,
   },
   tile: {
-    width: TILE_SIZE,
-    height: 120,
     borderRadius: 16,
     overflow: 'hidden',
     borderWidth: 2,

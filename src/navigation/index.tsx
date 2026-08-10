@@ -28,7 +28,6 @@ import OnboardingChatScreen from '../screens/auth/OnboardingChatScreen';
 import OnboardingLoadingScreen from '../screens/auth/OnboardingLoadingScreen';
 import PaywallScreen from '../screens/auth/PaywallScreen';
 import PremiumPlansScreen from '../screens/auth/PremiumPlansScreen';
-import PatternAfterOnboardingScreen from '../screens/auth/PatternAfterOnboardingScreen';
 
 // Shown when a logged-in user is missing user_registration_stat
 const SetupStack = createNativeStackNavigator();
@@ -40,7 +39,6 @@ function SetupNavigator() {
       <SetupStack.Screen name="OnboardingLoading"        component={OnboardingLoadingScreen as any} />
       <SetupStack.Screen name="Paywall"                  component={PaywallScreen as any} />
       <SetupStack.Screen name="PremiumPlans"             component={PremiumPlansScreen as any} />
-      <SetupStack.Screen name="PatternAfterOnboarding"   component={PatternAfterOnboardingScreen as any} />
     </SetupStack.Navigator>
   );
 }
@@ -53,7 +51,6 @@ function SubscribeNavigator() {
     <SubscribeStack.Navigator initialRouteName="Paywall" screenOptions={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' }, gestureEnabled: false }}>
       <SubscribeStack.Screen name="Paywall"                  component={PaywallScreen as any} />
       <SubscribeStack.Screen name="PremiumPlans"             component={PremiumPlansScreen as any} />
-      <SubscribeStack.Screen name="PatternAfterOnboarding"   component={PatternAfterOnboardingScreen as any} />
     </SubscribeStack.Navigator>
   );
 }

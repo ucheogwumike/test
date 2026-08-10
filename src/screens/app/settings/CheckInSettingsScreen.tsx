@@ -330,7 +330,7 @@ const styles = StyleSheet.create({
   // form modal
   formBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.65)', alignItems: 'center', justifyContent: 'center', padding: 24 },
   formCard: {
-    width: '100%', backgroundColor: '#111d35', borderRadius: 20,
+    width: '100%', maxWidth: 420, backgroundColor: '#111d35', borderRadius: 20,
     borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)', padding: 20,
   },
   formTitle: { fontSize: 17, fontWeight: '700', color: '#fff', textAlign: 'center', marginBottom: 18 },

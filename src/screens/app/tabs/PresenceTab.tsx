@@ -44,6 +44,7 @@ import {
 import type { ChatMessage } from "../../../store/slices/intelligenceSlice";
 import BroadcastingOrb from "../../../components/BroadcastingOrb";
 import { speakText, stopSpeaking } from "../../../utils/speech";
+import { useResponsive } from "../../../hooks/useResponsive";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -259,6 +260,8 @@ function parseBreathingDuration(raw: string | number | undefined): number {
 // ─── PresenceTab ──────────────────────────────────────────────────────────────
 
 export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCoping, onGoToReachOut }: PresenceTabProps) {
+  const { isTablet } = useResponsive();
+  const orbGifSize = isTablet ? 200 : 120;
   const dispatch  = useAppDispatch();
   const messages  = useAppSelector((s) => s.intelligence.messages);
   const isLoading = useAppSelector((s) => s.intelligence.isLoading);
@@ -621,11 +624,11 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
             {isListening ? (
               <Image
                 source={{ uri: "https://revielappsassets.blob.core.windows.net/backgroundvideos/audio.gif" }}
-                style={styles.orbGif}
+                style={[styles.orbGif, { width: orbGifSize, height: orbGifSize }]}
                 resizeMode="contain"
               />
             ) : (
-              <BroadcastingOrb />
+              <BroadcastingOrb orbSize={isTablet ? 32 : 22} />
             )}
             <Animated.Text style={[styles.label, { opacity: labelOpacity }]}>PRESENCE</Animated.Text>
           </Animated.View>

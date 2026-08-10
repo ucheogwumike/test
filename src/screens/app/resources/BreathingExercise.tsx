@@ -3,9 +3,12 @@ import {
   View, Text, TouchableOpacity, StyleSheet, Animated,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useResponsive } from '../../../hooks/useResponsive';
 
 const INHALE_MS = 6000;
 const EXHALE_MS = 6000;
+const OUTER_SIZE = { phone: 220, tablet: 340 };
+const INNER_RATIO = 148 / 220;
 
 interface Props {
   onBack: () => void;
@@ -15,6 +18,9 @@ interface Props {
 type ExerciseScreen = 'intro' | 'active';
 
 export default function BreathingExercise({ onBack, initialDuration }: Props) {
+  const { isTablet } = useResponsive();
+  const outerSize = isTablet ? OUTER_SIZE.tablet : OUTER_SIZE.phone;
+  const innerSize = outerSize * INNER_RATIO;
   const [screen, setScreen] = useState<ExerciseScreen>('intro');
   const [phase, setPhase] = useState<'inhale' | 'exhale'>('inhale');
   const [paused, setPaused] = useState(false);
@@ -181,13 +187,14 @@ export default function BreathingExercise({ onBack, initialDuration }: Props) {
       </View>
 
       <View style={styles.activeBody}>
-        <View style={styles.circleWrap}>
+        <View style={[styles.circleWrap, { width: outerSize, height: outerSize }]}>
           {/* Static outer ring */}
-          <View style={styles.outerRing} />
+          <View style={[styles.outerRing, { width: outerSize, height: outerSize, borderRadius: outerSize / 2 }]} />
           {/* Animated inner fill */}
           <Animated.View
             style={[
               styles.innerCircle,
+              { width: innerSize, height: innerSize, borderRadius: innerSize / 2 },
               { transform: [{ scale: scaleAnim }], opacity: glowAnim },
             ]}
           />
@@ -338,23 +345,15 @@ const styles = StyleSheet.create({
     gap: 36,
   },
   circleWrap: {
-    width: 220,
-    height: 220,
     alignItems: 'center',
     justifyContent: 'center',
   },
   outerRing: {
     position: 'absolute',
-    width: 220,
-    height: 220,
-    borderRadius: 110,
     borderWidth: 1.5,
     borderColor: 'rgba(255,255,255,0.2)',
   },
   innerCircle: {
-    width: 148,
-    height: 148,
-    borderRadius: 74,
     backgroundColor: 'rgba(255,255,255,0.18)',
     borderWidth: 1.5,
     borderColor: 'rgba(255,255,255,0.35)',

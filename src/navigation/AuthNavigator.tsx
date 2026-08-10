@@ -11,7 +11,6 @@ import OnboardingLoadingScreen from '../screens/auth/OnboardingLoadingScreen';
 import PaywallScreen           from '../screens/auth/PaywallScreen';
 import PremiumPlansScreen      from '../screens/auth/PremiumPlansScreen';
 import ForgotPasswordScreen    from '../screens/auth/ForgotPasswordScreen';
-import PatternAfterOnboardingScreen from '../screens/auth/PatternAfterOnboardingScreen';
 
 const Stack = createNativeStackNavigator<AuthStackParamList>();
 
@@ -37,8 +36,6 @@ export default function AuthNavigator() {
         options={{ gestureEnabled: false }} />
       <Stack.Screen name="PremiumPlans" component={PremiumPlansScreen} />
       <Stack.Screen name="ForgotPassword"  component={ForgotPasswordScreen} />
-      <Stack.Screen name="PatternAfterOnboarding" component={PatternAfterOnboardingScreen}
-        options={{ gestureEnabled: false }} />
     </Stack.Navigator>
   );
 }

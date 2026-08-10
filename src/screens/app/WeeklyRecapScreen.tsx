@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   View, Text, Image, StyleSheet, Pressable, TouchableOpacity,
-  Dimensions, Share, ActivityIndicator, ScrollView,
+  Share, ActivityIndicator, ScrollView,
 } from 'react-native';
+import type { StyleProp, TextStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -18,8 +19,7 @@ import type {
 } from '../../types/api';
 import { intelligenceApi } from '../../api/intelligence';
 import { useAppSelector } from '../../hooks/useAppSelector';
-
-const { width: SCREEN_W } = Dimensions.get('window');
+import { useResponsive } from '../../hooks/useResponsive';
 
 // ── Static recap data (matches this week's mockup) ─────────────────────────────
 // Slide copy (quotes/narratives) is still hard-coded — the backend has no field
@@ -92,8 +92,14 @@ function slicePath(cx: number, cy: number, r: number, start: number, end: number
 
 // ── Shared bits ────────────────────────────────────────────────────────────────
 
-function Eyebrow({ children }: { children: React.ReactNode }) {
-  return <Text style={styles.eyebrow}>{children}</Text>;
+function Eyebrow({
+  children,
+  style,
+}: {
+  children: React.ReactNode;
+  style?: StyleProp<TextStyle>;
+}) {
+  return <Text style={[styles.eyebrow, style]}>{children}</Text>;
 }
 
 // ── Slide backgrounds (top → bottom gradient per theme) ────────────────────────
@@ -260,10 +266,10 @@ function SlideEnergy({ days }: { days: WeeklyReflectionDay[] }) {
 
 const PIE_COLORS = ['#7C8CF8', '#63D493', '#F5A623'];
 
-function SlideRegulated({ regulators }: { regulators: WeeklyReflectionRegulator[] }) {
+function SlideRegulated({ regulators, screenWidth }: { regulators: WeeklyReflectionRegulator[]; screenWidth: number }) {
   const pie = regulators.map((r, i) => ({ label: r.label, sessions: r.sessions, c: PIE_COLORS[i % PIE_COLORS.length] }));
   const total = pie.reduce((s, p) => s + p.sessions, 0);
-  const size = Math.min(SCREEN_W - 100, 260);
+  const size = Math.min(screenWidth - 100, 260);
   const r = size / 2;
   let cursor = 0;
 
@@ -345,8 +351,8 @@ const NODE_SLOTS = [
   { xPct: 0.22, yPct: 0.68, ring: '#7CA6E8' },
 ];
 
-function SlideReachedOut({ reachOuts }: { reachOuts: WeeklyReflectionReachOut[] }) {
-  const boxW = SCREEN_W - 40;
+function SlideReachedOut({ reachOuts, screenWidth }: { reachOuts: WeeklyReflectionReachOut[]; screenWidth: number }) {
+  const boxW = Math.min(screenWidth - 40, 420);
   const boxH = 360;
   const you = { x: boxW * 0.5, y: boxH * 0.52 };
   const people = reachOuts.slice(0, NODE_SLOTS.length);
@@ -451,6 +457,7 @@ const EMPTY_WEEK_DAYS: WeeklyReflectionDay[] = (
 
 export default function WeeklyRecapScreen() {
   const insets = useSafeAreaInsets();
+  const { width: screenWidth } = useResponsive();
   const navigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
   const [index, setIndex] = useState(0);
   const user = useAppSelector((s) => s.auth.user);
@@ -509,9 +516,9 @@ export default function WeeklyRecapScreen() {
     <SlideThisWeek key="thisweek" />,
     <SlideInBetween key="between" days={days} />,
     <SlideEnergy key="energy" days={days} />,
-    <SlideRegulated key="regulated" regulators={topRegulators} />,
+    <SlideRegulated key="regulated" regulators={topRegulators} screenWidth={screenWidth} />,
     <SlideTopRegulator key="top" top={topRegulators[0]} />,
-    <SlideReachedOut key="reached" reachOuts={reachOuts} />,
+    <SlideReachedOut key="reached" reachOuts={reachOuts} screenWidth={screenWidth} />,
     <SlideNotices key="notices" onShare={onShare} regulators={topRegulators} />,
   ] : [
     <View key="no-data" style={[styles.slideBody, styles.quoteBody]}>

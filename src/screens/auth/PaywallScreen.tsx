@@ -62,16 +62,17 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
     [plans],
   );
 
-  const goToPatterns = () => {
-    // Redux billing state disagreed with the server (it said "already active") —
-    // re-sync so the root navigator doesn't route back here as "not subscribed".
-    dispatch(fetchSubscriptionStatus(true));
-    navigation.navigate('PatternAfterOnboarding');
-  };
-
   const enterApp = () => {
     dispatch(confirmAuth());
     dispatch(markSetupComplete());
+  };
+
+  const goToPatterns = () => {
+    // Redux billing state disagreed with the server (it said "already active") —
+    // re-sync so the root navigator doesn't route back here as "not subscribed",
+    // then continue straight into the app (PatternAfterOnboarding is disconnected).
+    dispatch(fetchSubscriptionStatus(true));
+    enterApp();
   };
 
   const signOut = () => {
@@ -482,6 +483,7 @@ const styles = StyleSheet.create({
   },
   couponCard: {
     width: '100%',
+    maxWidth: 420,
     backgroundColor: '#111d35',
     borderRadius: 20,
     borderWidth: 1,
