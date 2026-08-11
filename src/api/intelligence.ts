@@ -18,6 +18,15 @@ export const intelligenceApi = {
       { user_id },
     ),
 
+  // Logs that a resource's function (breathing, grounding, coping, sleep,
+  // reach out) was actually used — a fire-and-forget analytics ping, distinct
+  // from accountApi.setup's meta_data.completed_resources flag.
+  logFunctionUsage: (
+    user_id: string,
+    data: { functions: string; time_fired: string; domain: string; payload: Record<string, unknown> },
+  ) =>
+    apiClient.post('/api/intelligence/v1/reviel/functions/store', { user_id, data }),
+
   runPreferenceAnalysis: () =>
     apiClient.post<ApiEnvelope>('/api/companion/v1/reviel/preference/analysis'),
 

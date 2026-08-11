@@ -4,6 +4,9 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useResponsive } from '../../../hooks/useResponsive';
+import { useAppDispatch } from '../../../hooks/useAppDispatch';
+import { useAppSelector } from '../../../hooks/useAppSelector';
+import { logFunctionUsage } from '../../../store/slices/intelligenceSlice';
 
 const INHALE_MS = 6000;
 const EXHALE_MS = 6000;
@@ -19,6 +22,8 @@ type ExerciseScreen = 'intro' | 'active';
 
 export default function BreathingExercise({ onBack, initialDuration }: Props) {
   const { isTablet } = useResponsive();
+  const dispatch = useAppDispatch();
+  const user = useAppSelector(s => s.auth.user);
   const outerSize = isTablet ? OUTER_SIZE.tablet : OUTER_SIZE.phone;
   const innerSize = outerSize * INNER_RATIO;
   const [screen, setScreen] = useState<ExerciseScreen>('intro');
@@ -41,6 +46,15 @@ export default function BreathingExercise({ onBack, initialDuration }: Props) {
     }
   }, []);
 
+  const logCompletion = useCallback(() => {
+    dispatch(logFunctionUsage({
+      functions: 'breathingExercise',
+      domain: 'breathing',
+      payload: { duration: initialDuration ?? null },
+      user_id: user?.user_id ?? 'anonymous',
+    }));
+  }, [dispatch, user, initialDuration]);
+
   useEffect(() => {
     return () => {
       isRunRef.current = false;
@@ -54,8 +68,9 @@ export default function BreathingExercise({ onBack, initialDuration }: Props) {
     isRunRef.current = false;
     animRef.current?.stop();
     clearTimer();
+    logCompletion();
     onBack();
-  }, [countdown, onBack, clearTimer]);
+  }, [countdown, onBack, clearTimer, logCompletion]);
 
   const startCountdown = useCallback((from: number) => {
     clearTimer();
@@ -123,6 +138,7 @@ export default function BreathingExercise({ onBack, initialDuration }: Props) {
     isRunRef.current = false;
     animRef.current?.stop();
     clearTimer();
+    logCompletion();
     onBack();
   };
 

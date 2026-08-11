@@ -407,7 +407,7 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
     setShowHistory(false);
     shouldSpeakResponse.current = true;
     setTimeout(async () => {
-      dispatch(clearMessages());
+      dispatch(clearIntelligenceError());
       const sessionId = await _ensureChatSession();
       dispatch(sendMessage({ message: text, user_id: user?.user_id ?? "anonymous", chat_session_id: sessionId }));
       setShowHistory(true);
@@ -560,7 +560,7 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
     setMessage("");
     setShowHistory(false);
     setTimeout(async () => {
-      dispatch(clearMessages());
+      dispatch(clearIntelligenceError());
       const sessionId = await _ensureChatSession();
       dispatch(sendMessage({ message: text, user_id: user?.user_id ?? "anonymous", chat_session_id: sessionId }));
       setShowHistory(true);
@@ -653,10 +653,11 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
           <FlatList
             data={chatItems}
             inverted
-            keyExtractor={(_, index) => index.toString()}
+            keyExtractor={(item) => (item.type === "message" ? item.data.id : item.type)}
             style={styles.chatScroll}
             contentContainerStyle={styles.chatContent}
             showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
             renderItem={({ item, index }) => {
               if (item.type === "exercise_cta") {
                 return (

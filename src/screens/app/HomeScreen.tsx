@@ -168,6 +168,7 @@ export default function HomeScreen() {
         <HistoryTab
           onOpenTheme={() => setThemeDrawerOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
+          onContinueChat={() => setActiveTab('Presence')}
         />
       );
       case 'Resources': return (

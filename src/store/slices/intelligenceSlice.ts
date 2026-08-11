@@ -80,6 +80,30 @@ export const endChatSession = createAsyncThunk<void>(
   async () => { await chatSessionStore.clear(); },
 );
 
+// Fire-and-forget usage ping sent after a resource (breathing, grounding,
+// coping, sleep, reach out) is actually completed/used — never surfaces a
+// failure to the user, since it's analytics rather than app-critical state.
+export const logFunctionUsage = createAsyncThunk<
+  void,
+  { functions: string; domain: string; payload?: Record<string, unknown>; user_id: string }
+>(
+  'intelligence/logFunctionUsage',
+  async ({ functions, domain, payload, user_id }) => {
+    try {
+      const { data } = await intelligenceApi.logFunctionUsage(user_id, {
+        functions,
+        time_fired: new Date().toISOString(),
+        domain,
+        payload: payload ?? {},
+      });
+      console.log('[Reviel] functions/store response:', JSON.stringify(data, null, 2));
+    } catch (e: any) {
+      console.log('[Reviel] functions/store failed:', e?.response?.status, JSON.stringify(e?.response?.data));
+      // best-effort — swallow, this must never block or surface to the user
+    }
+  },
+);
+
 export const runPreferenceAnalysis = createAsyncThunk(
   'intelligence/preferenceAnalysis',
   async (_, { rejectWithValue }) => {
@@ -131,6 +155,15 @@ const intelligenceSlice = createSlice({
       });
       state.lastResponse = action.payload;
     },
+    // Loads a past conversation (picked up from HistoryTab) into the live chat so
+    // the user can carry on typing where it left off. Replaces rather than appends —
+    // continuing an old thread swaps out whatever's currently on screen.
+    seedHistoryMessages: (state, action: PayloadAction<ChatMessage[]>) => {
+      state.messages = action.payload;
+      state.lastResponse = action.payload.length ? action.payload[action.payload.length - 1].response : null;
+      state.error = null;
+      state.pendingUserText = null;
+    },
   },
   extraReducers: (builder) => {
     builder
@@ -166,5 +199,5 @@ const intelligenceSlice = createSlice({
   },
 });
 
-export const { clearIntelligenceError, clearLastResponse, clearMessages, deleteMessage, seedWelcomeMessage } = intelligenceSlice.actions;
+export const { clearIntelligenceError, clearLastResponse, clearMessages, deleteMessage, seedWelcomeMessage, seedHistoryMessages } = intelligenceSlice.actions;
 export default intelligenceSlice.reducer;

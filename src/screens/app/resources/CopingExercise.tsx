@@ -3,6 +3,9 @@ import {
   View, Text, Image, TouchableOpacity, StyleSheet, ScrollView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useAppDispatch } from '../../../hooks/useAppDispatch';
+import { useAppSelector } from '../../../hooks/useAppSelector';
+import { logFunctionUsage } from '../../../store/slices/intelligenceSlice';
 
 interface Step {
   title: string;
@@ -40,6 +43,8 @@ interface Props {
 }
 
 export default function CopingExercise({ onBack }: Props) {
+  const dispatch = useAppDispatch();
+  const user = useAppSelector(s => s.auth.user);
   const [step, setStep] = useState(0);
   const current = STEPS[step];
   const isFirst = step === 0;
@@ -47,6 +52,12 @@ export default function CopingExercise({ onBack }: Props) {
 
   const handleNext = () => {
     if (isLast) {
+      dispatch(logFunctionUsage({
+        functions: 'copingExercise',
+        domain: 'coping',
+        payload: {},
+        user_id: user?.user_id ?? 'anonymous',
+      }));
       onBack();
     } else {
       setStep(s => s + 1);

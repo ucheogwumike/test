@@ -1,4 +1,5 @@
 import * as SecureStore from 'expo-secure-store';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { User } from '../types/api';
 
 const TOKEN_KEY    = 'reviel_token';
@@ -15,13 +16,16 @@ export const secureStore = {
   getToken:    ()              => SecureStore.getItemAsync(TOKEN_KEY),
   deleteToken: ()              => SecureStore.deleteItemAsync(TOKEN_KEY),
 
+  // Not a secret — just cached profile data — and meta_data (completed_resources,
+  // integrations, etc.) grows unbounded, so this lives in AsyncStorage rather than
+  // SecureStore, whose Keychain/Keystore backing has a ~2048 byte practical limit.
   saveUser: (user: User) =>
-    SecureStore.setItemAsync(USER_KEY, JSON.stringify(user)),
+    AsyncStorage.setItem(USER_KEY, JSON.stringify(user)),
   getUser: async (): Promise<User | null> => {
-    const raw = await SecureStore.getItemAsync(USER_KEY);
+    const raw = await AsyncStorage.getItem(USER_KEY);
     return raw ? (JSON.parse(raw) as User) : null;
   },
-  deleteUser: () => SecureStore.deleteItemAsync(USER_KEY),
+  deleteUser: () => AsyncStorage.removeItem(USER_KEY),
 
   saveSession:   (id: string) => SecureStore.setItemAsync(SESSION_KEY, id),
   getSession:    ()           => SecureStore.getItemAsync(SESSION_KEY),
@@ -35,7 +39,7 @@ export const secureStore = {
   clearAuth: () =>
     Promise.all([
       SecureStore.deleteItemAsync(TOKEN_KEY),
-      SecureStore.deleteItemAsync(USER_KEY),
+      AsyncStorage.removeItem(USER_KEY),
       SecureStore.deleteItemAsync(SESSION_KEY),
       SecureStore.deleteItemAsync(PROVIDER_KEY),
     ]),

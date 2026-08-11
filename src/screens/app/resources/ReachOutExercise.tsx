@@ -7,6 +7,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import { completeResource, saveReachOutContact } from '../../../store/slices/authSlice';
+import { logFunctionUsage } from '../../../store/slices/intelligenceSlice';
 import ContactPicker from '../../../components/ContactPicker';
 import type { ReachOutContact } from '../../../types/api';
 
@@ -53,6 +54,7 @@ interface Props {
 
 export default function ReachOutExercise({ onBack }: Props) {
   const dispatch = useAppDispatch();
+  const user = useAppSelector(s => s.auth.user);
   // The person chosen during onboarding, if any — offered as the default here.
   const savedContact = useAppSelector(
     s => s.auth.user?.meta_data?.reach_out_contact,
@@ -92,14 +94,27 @@ export default function ReachOutExercise({ onBack }: Props) {
     setStep('words');
   };
 
+  // Strips the leading article ("A Friend" → "Friend") so the logged
+  // relationship reads as a clean label rather than the UI's chip copy.
+  const logReachOut = () => {
+    dispatch(logFunctionUsage({
+      functions: 'reachOutContact',
+      domain: 'reachout',
+      payload: { name: contactName, relationship: relationship.replace(/^(A|An|My)\s+/, '') },
+      user_id: user?.user_id ?? 'anonymous',
+    }));
+  };
+
   const handleCall = () => {
     dispatch(completeResource('reachout'));
+    logReachOut();
     const url = contactPhone ? `tel:${contactPhone}` : 'tel:';
     Linking.openURL(url);
   };
 
   const handleWhatsApp = () => {
     dispatch(completeResource('reachout'));
+    logReachOut();
     const encoded = encodeURIComponent(message);
     const digitsOnly = contactPhone.replace(/\D/g, '');
     Linking.openURL(`whatsapp://send?phone=${digitsOnly}&text=${encoded}`);
@@ -107,6 +122,7 @@ export default function ReachOutExercise({ onBack }: Props) {
 
   const handleSMS = () => {
     dispatch(completeResource('reachout'));
+    logReachOut();
     const encoded = encodeURIComponent(message);
     const sep = Platform.OS === 'ios' ? '&' : '?';
     const url = contactPhone

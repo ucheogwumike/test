@@ -8,6 +8,9 @@ import { Audio } from 'expo-av';
 import { File, Paths } from 'expo-file-system';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useResponsive } from '../../../hooks/useResponsive';
+import { useAppDispatch } from '../../../hooks/useAppDispatch';
+import { useAppSelector } from '../../../hooks/useAppSelector';
+import { logFunctionUsage } from '../../../store/slices/intelligenceSlice';
 
 const GRID_PADDING = 16;
 const GRID_GAP = 12;
@@ -84,6 +87,8 @@ interface Props {
 
 export default function SleepSupport({ onBack }: Props) {
   const { width, isTablet, isLandscape } = useResponsive();
+  const dispatch = useAppDispatch();
+  const user = useAppSelector(s => s.auth.user);
   const numColumns = isTablet ? (isLandscape ? 4 : 3) : 2;
   const tileSize = (width - GRID_PADDING * 2 - GRID_GAP * (numColumns - 1)) / numColumns;
   const [selected, setSelected] = useState<SoundItem | null>(null);
@@ -162,6 +167,12 @@ export default function SleepSupport({ onBack }: Props) {
       soundRef.current = sound;
       setTimeLeft(duration.seconds);
       setPlayState('playing');
+      dispatch(logFunctionUsage({
+        functions: 'sleepSupport',
+        domain: 'sleep',
+        payload: { sound: selected.id, duration_seconds: duration.seconds },
+        user_id: user?.user_id ?? 'anonymous',
+      }));
     } catch {
       if (id === playIdRef.current) setPlayState('idle');
     }
