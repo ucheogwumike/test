@@ -356,6 +356,7 @@ export const deleteAccount = createAsyncThunk<string, { password: string } | { c
   'auth/deleteAccount',
   async (payload, { rejectWithValue }) => {
     try {
+      console.log('payload',payload)
       const { data } = await accountApi.deleteSelf(payload);
       console.log('[Auth] deleteAccount response:', JSON.stringify(data, null, 2));
       clearAuthHeader();

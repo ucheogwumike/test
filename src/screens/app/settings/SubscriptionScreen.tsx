@@ -111,6 +111,8 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
   };
 
   const subscribeWithWallet = async (plan: 'elite' | 'elite_plus') => {
+    const planInfo = plans.find(p => p.key === plan);
+    if (!planInfo) { showError('Payment', 'Plans are still loading — try again in a moment.'); return; }
     setBusy(true);
     const res = await dispatch(startPaymentSheet({ plan }));
     if ((res as any).meta?.requestStatus === 'rejected') {
@@ -119,7 +121,7 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
       return;
     }
 
-    const { outcome, message } = await payWithWallet(res.payload as PaymentSheetParams);
+    const { outcome, message } = await payWithWallet(res.payload as PaymentSheetParams, planInfo);
     if (outcome === 'cancelled') { setBusy(false); return; }
     if (outcome === 'failed') {
       setBusy(false);

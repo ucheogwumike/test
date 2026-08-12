@@ -1,40 +1,56 @@
-import { initPaymentSheet, presentPaymentSheet } from '@stripe/stripe-react-native';
-import type { PaymentSheetParams } from '../types/api';
+import {
+  confirmPlatformPayPayment,
+  confirmPlatformPaySetupIntent,
+  PlatformPay,
+} from '@stripe/stripe-react-native';
+import type { PaymentSheetParams, BillingPlan } from '../types/api';
 
 export type NativePaymentOutcome = 'success' | 'cancelled' | 'failed';
 
+const MERCHANT_COUNTRY_CODE = 'US';
+
 /**
- * Presents Stripe's native PaymentSheet (card entry, Apple Pay, Google Pay) in-app —
- * no browser redirect. `params` comes from POST /billing/payment-sheet. Entitlement is
- * still only ever granted by the Stripe webhook, so the caller must confirm via
- * confirmSubscriptionActive() afterwards, same as the hosted Checkout flow.
+ * Presents the Apple Pay / Google Pay sheet directly (no card-entry fallback) — this
+ * button is wallet-only. `params` comes from POST /billing/payment-sheet; `plan` is
+ * the matching catalogue entry, used only to label the amount shown in the sheet
+ * (the actual charge is always driven server-side by the PaymentIntent/SetupIntent).
+ * Entitlement is still only ever granted by the Stripe webhook, so the caller must
+ * confirm via confirmSubscriptionActive() afterwards, same as the hosted Checkout flow.
  */
 export async function payWithWallet(
   params: PaymentSheetParams,
+  plan: BillingPlan,
 ): Promise<{ outcome: NativePaymentOutcome; message?: string }> {
-  const { error: initError } = await initPaymentSheet({
-    merchantDisplayName: 'Reviel',
-    customerId: params.customer_id,
-    customerEphemeralKeySecret: params.ephemeral_key,
-    ...(params.mode === 'setup'
-      ? { setupIntentClientSecret: params.client_secret }
-      : { paymentIntentClientSecret: params.client_secret }),
-    applePay: { merchantCountryCode: 'US' },
-    googlePay: { merchantCountryCode: 'US', currencyCode: 'USD', testEnv: __DEV__ },
-    allowsDelayedPaymentMethods: false,
-    
-    returnURL: 'reviel://stripe-redirect',
-  });
-  if (initError) {
-    console.log('[NativePayment] initPaymentSheet error', initError);
-    return { outcome: 'failed', message: initError.message };
-  }
+  const currencyCode = plan.price.currency.toUpperCase();
+  const isSetup = params.mode === 'setup';
 
-  const { error: presentError } = await presentPaymentSheet();
-  if (presentError) {
-    if (presentError.code === 'Canceled') return { outcome: 'cancelled' };
-    console.log('[NativePayment] presentPaymentSheet error', presentError);
-    return { outcome: 'failed', message: presentError.message };
+  const confirmParams: PlatformPay.ConfirmParams = {
+    applePay: {
+      merchantCountryCode: MERCHANT_COUNTRY_CODE,
+      currencyCode,
+      cartItems: [{
+        paymentType: PlatformPay.PaymentType.Immediate,
+        label: plan.name,
+        amount: isSetup ? '0.00' : plan.price.amount.toFixed(2),
+      }],
+    },
+    googlePay: {
+      testEnv: __DEV__,
+      merchantCountryCode: MERCHANT_COUNTRY_CODE,
+      currencyCode,
+      label: plan.name,
+      amount: isSetup ? 0 : plan.price.cents,
+    },
+  };
+
+  const { error } = isSetup
+    ? await confirmPlatformPaySetupIntent(params.client_secret, confirmParams)
+    : await confirmPlatformPayPayment(params.client_secret, confirmParams);
+
+  if (error) {
+    if (error.code === 'Canceled') return { outcome: 'cancelled' };
+    console.log('[NativePayment] confirmPlatformPay error', error);
+    return { outcome: 'failed', message: error.message };
   }
   return { outcome: 'success' };
 }

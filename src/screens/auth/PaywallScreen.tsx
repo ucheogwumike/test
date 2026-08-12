@@ -17,7 +17,7 @@ import PaymentSuccessScreen from './PaymentSuccessScreen';
 import type { PaymentSheetParams } from '../../types/api';
 import type { PaywallScreenProps } from '../../types/navigation';
 
-const WALLET_LABEL = Platform.OS === 'ios' ? 'Pay with Apple Pay' : 'Pay with';
+const WALLET_LABEL = Platform.OS === 'ios' ? 'Pay with Apple Pay' : 'Subscribe with';
 
 const REMINDERS: { icon: string; title: string; body: string }[] = [
   { icon: 'notifications-outline', title: "We'll remind you first", body: 'A note 2 days before your trial ends. Never a surprise charge.' },
@@ -151,7 +151,7 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
       return;
     }
 
-    const { outcome, message } = await payWithWallet(res.payload as PaymentSheetParams);
+    const { outcome, message } = await payWithWallet(res.payload as PaymentSheetParams, defaultPlan);
     if (outcome === 'cancelled') { setBusy(false); return; }
     if (outcome === 'failed') {
       setBusy(false);
