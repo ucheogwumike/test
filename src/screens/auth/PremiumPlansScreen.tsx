@@ -248,7 +248,7 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
           disabled={busy || !plan}
         >
           <View style={styles.walletBtnRow}>
-            <Text style={styles.walletBtnText}>Pay with</Text>
+            <Text style={styles.walletBtnText}>Subscribe with</Text>
             {Platform.OS === 'ios'
               ? <Ionicons name="logo-apple" size={18} color="#ffffff" />
               : <GooglePayMark height={48} />}
