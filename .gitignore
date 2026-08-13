@@ -48,3 +48,4 @@ modules/**/.cxx/
 .env
 credentials.json
 release.keystore
+*.zip
