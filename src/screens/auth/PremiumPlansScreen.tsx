@@ -241,6 +241,7 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
             ? <ActivityIndicator size="small" color="#1b3f6a" />
             : <Text style={styles.primaryBtnText}>Start 14-day free trial</Text>}
         </TouchableOpacity>
+        {/* Apple Pay / Google Pay temporarily disabled
         <TouchableOpacity
           style={[styles.walletBtn, (busy || !plan) && { opacity: 0.6 }]}
           onPress={payWithNativeWallet}
@@ -254,6 +255,7 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
               : <GooglePayMark height={48} />}
           </View>
         </TouchableOpacity>
+        */}
         <Text style={styles.footerNote}>No pressure, ever. What you've shared stays yours.</Text>
       </View>
 

@@ -250,6 +250,7 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
               ? <ActivityIndicator size="small" color="#1b3f6a" />
               : <Text style={styles.primaryBtnText}>Start my 14 days Trial - free</Text>}
           </TouchableOpacity>
+          {/* Apple Pay / Google Pay temporarily disabled
           <TouchableOpacity
             style={[styles.walletBtn, (busy || !defaultPlan) && { opacity: 0.6 }]}
             onPress={payWithNativeWallet}
@@ -263,6 +264,7 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
                 : <GooglePayMark height={48} />}
             </View>
           </TouchableOpacity>
+          */}
           <TouchableOpacity
             style={[styles.walletBtn, { paddingVertical: 16 }, busy && { opacity: 0.6 }]}
             onPress={() => setCouponModalVisible(true)}

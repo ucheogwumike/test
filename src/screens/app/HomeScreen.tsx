@@ -1,11 +1,11 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   View, Text, TouchableOpacity, Image,
-  StyleSheet, Animated, Easing, KeyboardAvoidingView, Platform,
+  StyleSheet, Animated, Easing, KeyboardAvoidingView, Platform, BackHandler,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
 import PresenceTab  from './tabs/PresenceTab';
@@ -92,6 +92,23 @@ export default function HomeScreen() {
   useEffect(() => {
     if (activeTab !== 'Resources') setResourceDeepLink(null);
   }, [activeTab]);
+
+  // Android hardware back: from Patterns/History/Resources, go to Presence instead
+  // of falling through to the stack (which would exit the app, since Home sits at
+  // the root of AppNavigator).
+  useFocusEffect(
+    useCallback(() => {
+      const onBackPress = () => {
+        if (activeTab !== 'Presence') {
+          setActiveTab('Presence');
+          return true;
+        }
+        return false;
+      };
+      const subscription = BackHandler.addEventListener('hardwareBackPress', onBackPress);
+      return () => subscription.remove();
+    }, [activeTab]),
+  );
 
   const goToReachOut = useCallback(() => {
     setResourceDeepLink({ resource: 'reachout' });
