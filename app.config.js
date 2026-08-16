@@ -313,6 +313,7 @@ module.exports = {
           fonts: ['./assets/fonts/Canela-Bold-Trial.otf'],
         },
       ],
+      'expo-iap',
       'expo-secure-store',
       'expo-web-browser',
       'expo-speech-recognition',
