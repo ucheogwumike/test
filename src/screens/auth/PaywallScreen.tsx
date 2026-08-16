@@ -6,18 +6,16 @@ import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { useAppSelector } from '../../hooks/useAppSelector';
 import { confirmAuth, markSetupComplete, logout } from '../../store/slices/authSlice';
 import {
-  startCheckout, startPaymentSheet, validateCoupon, confirmSubscriptionActive,
+  startCheckout, validateCoupon, confirmSubscriptionActive,
   fetchSubscriptionStatus, fetchPlans, debugForceActiveSubscription,
 } from '../../store/slices/billingSlice';
 import { openBillingUrl } from '../../lib/billingCheckout';
-import { payWithWallet } from '../../lib/nativePayment';
+import { useIapSubscription } from '../../hooks/useIapSubscription';
 import AppModal, { ModalButton } from '../../components/AppModal';
-import GooglePayMark from '../../components/GooglePayMark';
 import PaymentSuccessScreen from './PaymentSuccessScreen';
-import type { PaymentSheetParams } from '../../types/api';
 import type { PaywallScreenProps } from '../../types/navigation';
 
-const WALLET_LABEL = Platform.OS === 'ios' ? 'Pay with Apple Pay' : 'Subscribe with';
+const STORE_LABEL = Platform.OS === 'ios' ? 'App Store' : 'Google Play';
 
 const REMINDERS: { icon: string; title: string; body: string }[] = [
   { icon: 'notifications-outline', title: "We'll remind you first", body: 'A note 2 days before your trial ends. Never a surprise charge.' },
@@ -51,6 +49,7 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
     setModal({ visible: true, title, message, buttons: [{ label: 'OK' }] });
 
   const plans = useAppSelector(s => s.billing.plans);
+  const { iapReady, subscribe, restore } = useIapSubscription();
   useEffect(() => {
     dispatch(fetchPlans());
   }, [dispatch]);
@@ -139,33 +138,37 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
     await startTrial(code);
   };
 
-  const payWithNativeWallet = async () => {
-    if (!defaultPlan) { showAlert('Payment', 'Plans are still loading — try again in a moment.'); return; }
+  // Store-native subscription (StoreKit / Play Billing). Unlike the Stripe flow
+  // there's no browser round-trip and no webhook to wait for: the hook only
+  // resolves 'success' after the backend has validated the receipt, so the
+  // status in Redux is already correct by the time we get here.
+  const subscribeWithStore = async () => {
+    if (!defaultPlan) { showAlert('Subscribe', 'Plans are still loading — try again in a moment.'); return; }
     setBusy(true);
-    const res = await dispatch(startPaymentSheet({ plan: defaultPlan.key }));
-    if ((res as any).meta?.requestStatus === 'rejected') {
-      setBusy(false);
-      const msg = (res.payload as string) ?? 'Could not start payment';
-      if (/already have an active subscription/i.test(msg)) { goToPatterns(); return; }
-      showAlert('Payment', msg);
-      return;
-    }
-
-    const { outcome, message } = await payWithWallet(res.payload as PaymentSheetParams, defaultPlan);
-    if (outcome === 'cancelled') { setBusy(false); return; }
-    if (outcome === 'failed') {
-      setBusy(false);
-      showAlert('Payment failed', message ?? 'Something went wrong. Please try again.');
-      return;
-    }
-
-    const confirmed = await dispatch(confirmSubscriptionActive({ attempts: 8 }));
+    const { outcome, message } = await subscribe(defaultPlan.key);
     setBusy(false);
-    if (confirmed.payload === true) { setPaymentSuccess(true); return; }
-    showAlert(
-      'Payment not confirmed',
-      "We couldn't confirm your subscription yet. If you completed payment, give it a moment and try again.",
-    );
+
+    if (outcome === 'cancelled') return;
+    if (outcome === 'pending') {
+      showAlert(
+        'Payment pending',
+        "Your payment is still being processed. We'll unlock everything as soon as it clears.",
+      );
+      return;
+    }
+    if (outcome === 'failed') {
+      showAlert('Subscription failed', message ?? 'Something went wrong. Please try again.');
+      return;
+    }
+    setPaymentSuccess(true);
+  };
+
+  const restoreStorePurchase = async () => {
+    setBusy(true);
+    const { outcome, message } = await restore();
+    setBusy(false);
+    if (outcome === 'success') { setPaymentSuccess(true); return; }
+    showAlert('Restore purchases', message ?? 'No previous subscription found on this account.');
   };
 
   if (paymentSuccess) {
@@ -250,21 +253,19 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
               ? <ActivityIndicator size="small" color="#1b3f6a" />
               : <Text style={styles.primaryBtnText}>Start my 14 days Trial - free</Text>}
           </TouchableOpacity>
-          {/* Apple Pay / Google Pay temporarily disabled
           <TouchableOpacity
-            style={[styles.walletBtn, (busy || !defaultPlan) && { opacity: 0.6 }]}
-            onPress={payWithNativeWallet}
+            style={[styles.walletBtn, { paddingVertical: 16 }, (busy || !defaultPlan || !iapReady) && { opacity: 0.6 }]}
+            onPress={subscribeWithStore}
             activeOpacity={0.85}
-            disabled={busy || !defaultPlan}
+            disabled={busy || !defaultPlan || !iapReady}
           >
             <View style={styles.walletBtnRow}>
-              <Text style={styles.walletBtnText}>{WALLET_LABEL}</Text>
               {Platform.OS === 'ios'
                 ? <Ionicons name="logo-apple" size={18} color="#ffffff" />
-                : <GooglePayMark height={48} />}
+                : <Ionicons name="logo-google-playstore" size={18} color="#ffffff" />}
+              <Text style={styles.walletBtnText}>Subscribe with {STORE_LABEL}</Text>
             </View>
           </TouchableOpacity>
-          */}
           <TouchableOpacity
             style={[styles.walletBtn, { paddingVertical: 16 }, busy && { opacity: 0.6 }]}
             onPress={() => setCouponModalVisible(true)}
@@ -280,6 +281,16 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
             disabled={busy}
           >
             <Text style={styles.secondaryBtnText}>Choose a plan</Text>
+          </TouchableOpacity>
+          {/* Required by App Store review, and the way out of "you already own
+              this" after a reinstall or an account switch. */}
+          <TouchableOpacity
+            style={styles.signOutBtn}
+            onPress={restoreStorePurchase}
+            activeOpacity={0.7}
+            disabled={busy}
+          >
+            <Text style={styles.signOutBtnText}>Restore purchases</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.signOutBtn}

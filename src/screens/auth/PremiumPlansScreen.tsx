@@ -6,17 +6,15 @@ import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { useAppSelector } from '../../hooks/useAppSelector';
 import { confirmAuth, markSetupComplete } from '../../store/slices/authSlice';
 import {
-  startCheckout, startPaymentSheet, confirmSubscriptionActive, fetchSubscriptionStatus, fetchPlans,
+  startCheckout, confirmSubscriptionActive, fetchSubscriptionStatus, fetchPlans,
 } from '../../store/slices/billingSlice';
 import { openBillingUrl } from '../../lib/billingCheckout';
-import { payWithWallet } from '../../lib/nativePayment';
+import { useIapSubscription } from '../../hooks/useIapSubscription';
 import AppModal, { ModalButton } from '../../components/AppModal';
-import GooglePayMark from '../../components/GooglePayMark';
 import PaymentSuccessScreen from './PaymentSuccessScreen';
-import type { PaymentSheetParams } from '../../types/api';
 import type { PremiumPlansScreenProps } from '../../types/navigation';
 
-const WALLET_LABEL = Platform.OS === 'ios' ? 'Apple Pay' : 'Google Pay';
+const STORE_LABEL = Platform.OS === 'ios' ? 'App Store' : 'Google Play';
 
 interface PlanOption {
   key: string;
@@ -48,6 +46,7 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
 
   const billingPlans = useAppSelector(s => s.billing.plans);
   const plansLoading = useAppSelector(s => s.billing.plansLoading);
+  const { iapReady, subscribe } = useIapSubscription();
   useEffect(() => {
     dispatch(fetchPlans());
   }, [dispatch]);
@@ -120,34 +119,28 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
     );
   };
 
-  const payWithNativeWallet = async () => {
-    const planInfo = billingPlans.find(p => p.key === plan);
-    if (!planInfo) { showAlert('Payment', 'Plans are still loading — try again in a moment.'); return; }
+  // Store-native subscription (StoreKit / Play Billing) for the selected plan.
+  // The hook only resolves 'success' once the backend has validated the receipt,
+  // so there's no webhook to poll for afterwards.
+  const subscribeWithStore = async () => {
+    if (!plan) { showAlert('Subscribe', 'Plans are still loading — try again in a moment.'); return; }
     setBusy(true);
-    const res = await dispatch(startPaymentSheet({ plan }));
-    if ((res as any).meta?.requestStatus === 'rejected') {
-      setBusy(false);
-      const msg = (res.payload as string) ?? 'Could not start payment';
-      if (/already have an active subscription/i.test(msg)) { enterAppAlreadySubscribed(); return; }
-      showAlert('Payment', msg);
-      return;
-    }
-
-    const { outcome, message } = await payWithWallet(res.payload as PaymentSheetParams, planInfo);
-    if (outcome === 'cancelled') { setBusy(false); return; }
-    if (outcome === 'failed') {
-      setBusy(false);
-      showAlert('Payment failed', message ?? 'Something went wrong. Please try again.');
-      return;
-    }
-
-    const confirmed = await dispatch(confirmSubscriptionActive({ attempts: 8 }));
+    const { outcome, message } = await subscribe(plan);
     setBusy(false);
-    if (confirmed.payload === true) { setPaymentSuccess(true); return; }
-    showAlert(
-      'Payment not confirmed',
-      "We couldn't confirm your subscription yet. If you completed payment, give it a moment and try again.",
-    );
+
+    if (outcome === 'cancelled') return;
+    if (outcome === 'pending') {
+      showAlert(
+        'Payment pending',
+        "Your payment is still being processed. We'll unlock everything as soon as it clears.",
+      );
+      return;
+    }
+    if (outcome === 'failed') {
+      showAlert('Subscription failed', message ?? 'Something went wrong. Please try again.');
+      return;
+    }
+    setPaymentSuccess(true);
   };
 
   if (paymentSuccess) {
@@ -241,21 +234,19 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
             ? <ActivityIndicator size="small" color="#1b3f6a" />
             : <Text style={styles.primaryBtnText}>Start 14-day free trial</Text>}
         </TouchableOpacity>
-        {/* Apple Pay / Google Pay temporarily disabled
         <TouchableOpacity
-          style={[styles.walletBtn, (busy || !plan) && { opacity: 0.6 }]}
-          onPress={payWithNativeWallet}
+          style={[styles.walletBtn, (busy || !plan || !iapReady) && { opacity: 0.6 }]}
+          onPress={subscribeWithStore}
           activeOpacity={0.85}
-          disabled={busy || !plan}
+          disabled={busy || !plan || !iapReady}
         >
           <View style={styles.walletBtnRow}>
-            <Text style={styles.walletBtnText}>Subscribe with</Text>
             {Platform.OS === 'ios'
               ? <Ionicons name="logo-apple" size={18} color="#ffffff" />
-              : <GooglePayMark height={48} />}
+              : <Ionicons name="logo-google-playstore" size={18} color="#ffffff" />}
+            <Text style={styles.walletBtnText}>Subscribe with {STORE_LABEL}</Text>
           </View>
         </TouchableOpacity>
-        */}
         <Text style={styles.footerNote}>No pressure, ever. What you've shared stays yours.</Text>
       </View>
 
@@ -382,11 +373,10 @@ const styles = StyleSheet.create({
   },
   primaryBtnText: { fontSize: 16, fontWeight: '700', color: '#1b3f6a' },
   walletBtn: {
-    // backgroundColor: '#000000',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.3)',
     borderRadius: 100,
-    paddingVertical: 8,
+    paddingVertical: 16,
     alignItems: 'center',
   },
   walletBtnRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },

@@ -1,6 +1,6 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { billingApi } from '../../api/account';
-import type { SubscriptionStatus, PaymentSheetParams, CouponInfo, BillingPlan } from '../../types/api';
+import type { SubscriptionStatus, IapVerifyPayload, CouponInfo, BillingPlan } from '../../types/api';
 
 interface BillingState {
   status: SubscriptionStatus | null;
@@ -112,18 +112,21 @@ export const validateCoupon = createAsyncThunk<CouponInfo, string>(
   },
 );
 
-// Create the subscription + PaymentIntent/SetupIntent for Stripe's native PaymentSheet
-// (card, Apple Pay, Google Pay) — no browser redirect. Caller passes the result to
-// payWithWallet() (src/lib/nativePayment.ts) to actually present the sheet.
-export const startPaymentSheet = createAsyncThunk<PaymentSheetParams, { plan: string }>(
-  'billing/paymentSheet',
-  async ({ plan }, { rejectWithValue }) => {
+// Hands a completed App Store / Play Store transaction to the backend, which
+// validates the receipt with Apple/Google and writes the entitlement. The store
+// client is never the source of truth, so the status the server returns is
+// written straight into state — and the caller must not call finishTransaction()
+// until this resolves, or a rejected receipt would be acknowledged anyway.
+export const verifyIapPurchase = createAsyncThunk<SubscriptionStatus, IapVerifyPayload>(
+  'billing/verifyIap',
+  async (payload, { rejectWithValue }) => {
     try {
-      const { data } = await billingApi.paymentSheet(plan);
-      if (!data.data) return rejectWithValue('No payment sheet params returned');
+      const { data } = await billingApi.verifyIapPurchase(payload);
+      if (!data.data) return rejectWithValue(data.message || 'Could not verify your purchase');
       return data.data;
     } catch (e: any) {
-      return rejectWithValue(e.response?.data?.message ?? 'Could not start payment');
+      console.log('[billing] iap verify error:', e?.response?.data ?? e?.message ?? e);
+      return rejectWithValue(e.response?.data?.message ?? 'Could not verify your purchase');
     }
   },
 );
@@ -199,9 +202,13 @@ const billingSlice = createSlice({
      .addCase(startCheckout.fulfilled, (s) => { s.checkoutLoading = false; })
      .addCase(startCheckout.rejected,  (s, a) => { s.checkoutLoading = false; s.error = a.payload as string; })
 
-     .addCase(startPaymentSheet.pending,   (s) => { s.checkoutLoading = true;  s.error = null; })
-     .addCase(startPaymentSheet.fulfilled, (s) => { s.checkoutLoading = false; })
-     .addCase(startPaymentSheet.rejected,  (s, a) => { s.checkoutLoading = false; s.error = a.payload as string; })
+     .addCase(verifyIapPurchase.pending,   (s) => { s.checkoutLoading = true;  s.error = null; })
+     .addCase(verifyIapPurchase.fulfilled, (s, a) => {
+       s.checkoutLoading = false;
+       s.status = a.payload;      // server-validated — authoritative, no re-fetch needed
+       s.isDebugStatus = false;
+     })
+     .addCase(verifyIapPurchase.rejected,  (s, a) => { s.checkoutLoading = false; s.error = a.payload as string; })
 
      .addCase(validateCoupon.pending,   (s) => { s.couponLoading = true;  s.error = null; })
      .addCase(validateCoupon.fulfilled, (s) => { s.couponLoading = false; })

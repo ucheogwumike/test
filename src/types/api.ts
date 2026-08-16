@@ -72,12 +72,23 @@ export interface CheckoutSession {
   session_id: string;
 }
 
-export interface PaymentSheetParams {
-  mode: 'setup' | 'payment';
-  client_secret: string;
-  ephemeral_key: string;
-  customer_id: string;
-  subscription_id: string;
+/**
+ * Body of POST /billing/iap/verify — one completed App Store / Play Store
+ * transaction, handed to the backend so it can validate the receipt with Apple
+ * or Google and write the entitlement. The client never grants access itself.
+ */
+export interface IapVerifyPayload {
+  platform: 'ios' | 'android';
+  /** Backend plan key the purchased SKU maps to (see src/constants/iap.ts). */
+  plan: string;
+  /** Store product ID that was actually purchased. */
+  product_id: string;
+  /** iOS: the StoreKit 2 JWS. Android: the Play purchaseToken. */
+  purchase_token: string;
+  /** iOS: StoreKit transaction ID. Android: the order ID, when present. */
+  transaction_id?: string;
+  /** Android only — Play's validation API is scoped by package name. */
+  package_name?: string;
 }
 
 export interface CouponInfo {

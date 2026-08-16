@@ -7,35 +7,35 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		0FBF08B8BEDBC2D1BEE9F251 /* ExpoModulesProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6253310B4BA2EA6B7EC7581B /* ExpoModulesProvider.swift */; };
 		13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 13B07FB51A68108700A75B9A /* Images.xcassets */; };
-		15D22320B2A0287E564D0661 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = F112EFFDA39D6B5C09AE53C9 /* PrivacyInfo.xcprivacy */; };
+		2EC71A9284E42A9BC2F186E0 /* ExpoModulesProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = E91DCA62F92C859AB7D6BDFC /* ExpoModulesProvider.swift */; };
 		3E461D99554A48A4959DE609 /* SplashScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = AA286B85B6C04FC6940260E9 /* SplashScreen.storyboard */; };
-		3EA740158097C6008E637FAC /* libPods-reviel.a in Frameworks */ = {isa = PBXBuildFile; fileRef = E0C1C4119BD477BB5547BFCA /* libPods-reviel.a */; };
-		B9B97131CE5246A9916E2E45 /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = FA08068D3ECC4164BE7B090F /* GoogleService-Info.plist */; };
-		BAAF14739D6747949653C286 /* noop-file.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15FC8FDE73BC40CA818B0B86 /* noop-file.swift */; };
+		5700A32DC278A13FB0DA0204 /* libPods-reviel.a in Frameworks */ = {isa = PBXBuildFile; fileRef = D05ECDBE3669FBF718810FFB /* libPods-reviel.a */; };
+		6B2214A1C39F459BBDC9F3D3 /* noop-file.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEC1BDEBE5574361A6332FFD /* noop-file.swift */; };
+		938368DBF29A39F72CD5A1E5 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 81BDADCF128E16ADE7DDFAF8 /* PrivacyInfo.xcprivacy */; };
+		ACC7CBAFBC07493DB5424830 /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = 942665D5CB57450998CAC289 /* GoogleService-Info.plist */; };
 		BB2F792D24A3F905000567C9 /* Expo.plist in Resources */ = {isa = PBXBuildFile; fileRef = BB2F792C24A3F905000567C9 /* Expo.plist */; };
-		E3AADC559EF3423FB7743B9F /* Canela-Bold-Trial.otf in Resources */ = {isa = PBXBuildFile; fileRef = D8955B6F867E45A891E19532 /* Canela-Bold-Trial.otf */; };
 		F11748422D0307B40044C1D9 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11748412D0307B40044C1D9 /* AppDelegate.swift */; };
+		F69E77FAEC8547EA8032DEB0 /* Canela-Bold-Trial.otf in Resources */ = {isa = PBXBuildFile; fileRef = 6DC6AC3D778E4F888B0AD50C /* Canela-Bold-Trial.otf */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		00A1B9138F87178F84F16239 /* Pods-reviel.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-reviel.release.xcconfig"; path = "Target Support Files/Pods-reviel/Pods-reviel.release.xcconfig"; sourceTree = "<group>"; };
+		00B6A577440FBB04154CDA97 /* Pods-reviel.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-reviel.debug.xcconfig"; path = "Target Support Files/Pods-reviel/Pods-reviel.debug.xcconfig"; sourceTree = "<group>"; };
 		13B07F961A680F5B00A75B9A /* reviel.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = reviel.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		13B07FB51A68108700A75B9A /* Images.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Images.xcassets; path = reviel/Images.xcassets; sourceTree = "<group>"; };
 		13B07FB61A68108700A75B9A /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = Info.plist; path = reviel/Info.plist; sourceTree = "<group>"; };
-		15FC8FDE73BC40CA818B0B86 /* noop-file.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; name = "noop-file.swift"; path = "reviel/noop-file.swift"; sourceTree = "<group>"; };
-		6253310B4BA2EA6B7EC7581B /* ExpoModulesProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ExpoModulesProvider.swift; path = "Pods/Target Support Files/Pods-reviel/ExpoModulesProvider.swift"; sourceTree = "<group>"; };
-		83683580F5EC66DC106B189B /* Pods-reviel.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-reviel.debug.xcconfig"; path = "Target Support Files/Pods-reviel/Pods-reviel.debug.xcconfig"; sourceTree = "<group>"; };
+		6DC6AC3D778E4F888B0AD50C /* Canela-Bold-Trial.otf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = undefined; includeInIndex = 0; lastKnownFileType = unknown; name = "Canela-Bold-Trial.otf"; path = "../assets/fonts/Canela-Bold-Trial.otf"; sourceTree = "<group>"; };
+		81BDADCF128E16ADE7DDFAF8 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; name = PrivacyInfo.xcprivacy; path = reviel/PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		942665D5CB57450998CAC289 /* GoogleService-Info.plist */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = text.plist.xml; name = "GoogleService-Info.plist"; path = "reviel/GoogleService-Info.plist"; sourceTree = "<group>"; };
 		AA286B85B6C04FC6940260E9 /* SplashScreen.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; name = SplashScreen.storyboard; path = reviel/SplashScreen.storyboard; sourceTree = "<group>"; };
-		B13D13426D44BF97E4F678F5 /* Pods-reviel.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-reviel.release.xcconfig"; path = "Target Support Files/Pods-reviel/Pods-reviel.release.xcconfig"; sourceTree = "<group>"; };
+		AEC1BDEBE5574361A6332FFD /* noop-file.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; name = "noop-file.swift"; path = "reviel/noop-file.swift"; sourceTree = "<group>"; };
 		BB2F792C24A3F905000567C9 /* Expo.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; path = Expo.plist; sourceTree = "<group>"; };
-		D8955B6F867E45A891E19532 /* Canela-Bold-Trial.otf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = undefined; includeInIndex = 0; lastKnownFileType = unknown; name = "Canela-Bold-Trial.otf"; path = "../assets/fonts/Canela-Bold-Trial.otf"; sourceTree = "<group>"; };
-		E0C1C4119BD477BB5547BFCA /* libPods-reviel.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-reviel.a"; sourceTree = BUILT_PRODUCTS_DIR; };
+		D05ECDBE3669FBF718810FFB /* libPods-reviel.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-reviel.a"; sourceTree = BUILT_PRODUCTS_DIR; };
+		E91DCA62F92C859AB7D6BDFC /* ExpoModulesProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ExpoModulesProvider.swift; path = "Pods/Target Support Files/Pods-reviel/ExpoModulesProvider.swift"; sourceTree = "<group>"; };
 		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
-		F112EFFDA39D6B5C09AE53C9 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; name = PrivacyInfo.xcprivacy; path = reviel/PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		F11748412D0307B40044C1D9 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppDelegate.swift; path = reviel/AppDelegate.swift; sourceTree = "<group>"; };
 		F11748442D0722820044C1D9 /* reviel-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = "reviel-Bridging-Header.h"; path = "reviel/reviel-Bridging-Header.h"; sourceTree = "<group>"; };
-		FA08068D3ECC4164BE7B090F /* GoogleService-Info.plist */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = text.plist.xml; name = "GoogleService-Info.plist"; path = "reviel/GoogleService-Info.plist"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -43,13 +43,21 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				3EA740158097C6008E637FAC /* libPods-reviel.a in Frameworks */,
+				5700A32DC278A13FB0DA0204 /* libPods-reviel.a in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		136837B45EB1C42566DF9040 /* ExpoModulesProviders */ = {
+			isa = PBXGroup;
+			children = (
+				DCB928E9856E712A1ED64490 /* reviel */,
+			);
+			name = ExpoModulesProviders;
+			sourceTree = "<group>";
+		};
 		13B07FAE1A68108700A75B9A /* reviel */ = {
 			isa = PBXGroup;
 			children = (
@@ -59,9 +67,9 @@
 				13B07FB51A68108700A75B9A /* Images.xcassets */,
 				13B07FB61A68108700A75B9A /* Info.plist */,
 				AA286B85B6C04FC6940260E9 /* SplashScreen.storyboard */,
-				FA08068D3ECC4164BE7B090F /* GoogleService-Info.plist */,
-				15FC8FDE73BC40CA818B0B86 /* noop-file.swift */,
-				F112EFFDA39D6B5C09AE53C9 /* PrivacyInfo.xcprivacy */,
+				942665D5CB57450998CAC289 /* GoogleService-Info.plist */,
+				AEC1BDEBE5574361A6332FFD /* noop-file.swift */,
+				81BDADCF128E16ADE7DDFAF8 /* PrivacyInfo.xcprivacy */,
 			);
 			name = reviel;
 			sourceTree = "<group>";
@@ -70,7 +78,7 @@
 			isa = PBXGroup;
 			children = (
 				ED297162215061F000B7C4FE /* JavaScriptCore.framework */,
-				E0C1C4119BD477BB5547BFCA /* libPods-reviel.a */,
+				D05ECDBE3669FBF718810FFB /* libPods-reviel.a */,
 			);
 			name = Frameworks;
 			sourceTree = "<group>";
@@ -89,9 +97,9 @@
 				832341AE1AAA6A7D00B99B32 /* Libraries */,
 				83CBBA001A601CBA00E9B192 /* Products */,
 				2D16E6871FA4F8E400B85C8A /* Frameworks */,
-				D3FE5BD024334F2294386771 /* Resources */,
-				DF831943489EDF275EDABB76 /* Pods */,
-				F8AC65B652E8E90BE9E689B0 /* ExpoModulesProviders */,
+				C850EAD5EB0E4C02BA2245D9 /* Resources */,
+				D907D46F9DD6AC601EA73DBF /* Pods */,
+				136837B45EB1C42566DF9040 /* ExpoModulesProviders */,
 			);
 			indentWidth = 2;
 			sourceTree = "<group>";
@@ -106,14 +114,6 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
-		ABECEA1F23D9255CE475E2B2 /* reviel */ = {
-			isa = PBXGroup;
-			children = (
-				6253310B4BA2EA6B7EC7581B /* ExpoModulesProvider.swift */,
-			);
-			name = reviel;
-			sourceTree = "<group>";
-		};
 		BB2F792B24A3F905000567C9 /* Supporting */ = {
 			isa = PBXGroup;
 			children = (
@@ -123,31 +123,31 @@
 			path = reviel/Supporting;
 			sourceTree = "<group>";
 		};
-		D3FE5BD024334F2294386771 /* Resources */ = {
+		C850EAD5EB0E4C02BA2245D9 /* Resources */ = {
 			isa = PBXGroup;
 			children = (
-				D8955B6F867E45A891E19532 /* Canela-Bold-Trial.otf */,
+				6DC6AC3D778E4F888B0AD50C /* Canela-Bold-Trial.otf */,
 			);
 			name = Resources;
 			path = "";
 			sourceTree = "<group>";
 		};
-		DF831943489EDF275EDABB76 /* Pods */ = {
+		D907D46F9DD6AC601EA73DBF /* Pods */ = {
 			isa = PBXGroup;
 			children = (
-				83683580F5EC66DC106B189B /* Pods-reviel.debug.xcconfig */,
-				B13D13426D44BF97E4F678F5 /* Pods-reviel.release.xcconfig */,
+				00B6A577440FBB04154CDA97 /* Pods-reviel.debug.xcconfig */,
+				00A1B9138F87178F84F16239 /* Pods-reviel.release.xcconfig */,
 			);
 			name = Pods;
 			path = Pods;
 			sourceTree = "<group>";
 		};
-		F8AC65B652E8E90BE9E689B0 /* ExpoModulesProviders */ = {
+		DCB928E9856E712A1ED64490 /* reviel */ = {
 			isa = PBXGroup;
 			children = (
-				ABECEA1F23D9255CE475E2B2 /* reviel */,
+				E91DCA62F92C859AB7D6BDFC /* ExpoModulesProvider.swift */,
 			);
-			name = ExpoModulesProviders;
+			name = reviel;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -158,14 +158,14 @@
 			buildConfigurationList = 13B07F931A680F5B00A75B9A /* Build configuration list for PBXNativeTarget "reviel" */;
 			buildPhases = (
 				08A4A3CD28434E44B6B9DE2E /* [CP] Check Pods Manifest.lock */,
-				181A40DE3503C54F0CD743E3 /* [Expo] Configure project */,
+				15829E5448A2437B06ED03AF /* [Expo] Configure project */,
 				13B07F871A680F5B00A75B9A /* Sources */,
 				13B07F8C1A680F5B00A75B9A /* Frameworks */,
 				13B07F8E1A680F5B00A75B9A /* Resources */,
 				00DD1BFF1BD5951E006B06BC /* Bundle React Native code and images */,
 				800E24972A6A228C8D4807E9 /* [CP] Copy Pods Resources */,
-				94CAB7197E8CA7C9F6BA1F5A /* [CP] Embed Pods Frameworks */,
-				D98B8872F0EFA1C9BAF929FA /* [CP-User] [RNFB] Core Configuration */,
+				AC3962329593CFB53B27A241 /* [CP] Embed Pods Frameworks */,
+				B8B9B3AD4505B7B1F6A4244D /* [CP-User] [RNFB] Core Configuration */,
 			);
 			buildRules = (
 			);
@@ -215,9 +215,9 @@
 				BB2F792D24A3F905000567C9 /* Expo.plist in Resources */,
 				13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */,
 				3E461D99554A48A4959DE609 /* SplashScreen.storyboard in Resources */,
-				B9B97131CE5246A9916E2E45 /* GoogleService-Info.plist in Resources */,
-				E3AADC559EF3423FB7743B9F /* Canela-Bold-Trial.otf in Resources */,
-				15D22320B2A0287E564D0661 /* PrivacyInfo.xcprivacy in Resources */,
+				ACC7CBAFBC07493DB5424830 /* GoogleService-Info.plist in Resources */,
+				F69E77FAEC8547EA8032DEB0 /* Canela-Bold-Trial.otf in Resources */,
+				938368DBF29A39F72CD5A1E5 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -263,7 +263,7 @@
 			shellScript = "diff \"${PODS_PODFILE_DIR_PATH}/Podfile.lock\" \"${PODS_ROOT}/Manifest.lock\" > /dev/null\nif [ $? != 0 ] ; then\n    # print error to STDERR\n    echo \"error: The sandbox is not in sync with the Podfile.lock. Run 'pod install' or update your CocoaPods installation.\" >&2\n    exit 1\nfi\n# This output is used by Xcode 'outputs' to avoid re-running this script phase.\necho \"SUCCESS\" > \"${SCRIPT_OUTPUT_FILE_0}\"\n";
 			showEnvVarsInLog = 0;
 		};
-		181A40DE3503C54F0CD743E3 /* [Expo] Configure project */ = {
+		15829E5448A2437B06ED03AF /* [Expo] Configure project */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
@@ -321,7 +321,10 @@
 				"${PODS_CONFIGURATION_BUILD_DIR}/StripeUICore/StripeUICoreBundle.bundle",
 				"${PODS_CONFIGURATION_BUILD_DIR}/expo-dev-launcher/EXDevLauncher.bundle",
 				"${PODS_CONFIGURATION_BUILD_DIR}/expo-dev-menu/EXDevMenu.bundle",
+				"${PODS_CONFIGURATION_BUILD_DIR}/lottie-ios/LottiePrivacyInfo.bundle",
+				"${PODS_CONFIGURATION_BUILD_DIR}/lottie-react-native/Lottie_React_Native_Privacy.bundle",
 				"${PODS_CONFIGURATION_BUILD_DIR}/nanopb/nanopb_Privacy.bundle",
+				"${PODS_ROOT}/openiap/openiap-versions.json",
 			);
 			name = "[CP] Copy Pods Resources";
 			outputPaths = (
@@ -352,14 +355,17 @@
 				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/StripeUICoreBundle.bundle",
 				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/EXDevLauncher.bundle",
 				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/EXDevMenu.bundle",
+				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/LottiePrivacyInfo.bundle",
+				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Lottie_React_Native_Privacy.bundle",
 				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/nanopb_Privacy.bundle",
+				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/openiap-versions.json",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-reviel/Pods-reviel-resources.sh\"\n";
 			showEnvVarsInLog = 0;
 		};
-		94CAB7197E8CA7C9F6BA1F5A /* [CP] Embed Pods Frameworks */ = {
+		AC3962329593CFB53B27A241 /* [CP] Embed Pods Frameworks */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -381,7 +387,7 @@
 			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-reviel/Pods-reviel-frameworks.sh\"\n";
 			showEnvVarsInLog = 0;
 		};
-		D98B8872F0EFA1C9BAF929FA /* [CP-User] [RNFB] Core Configuration */ = {
+		B8B9B3AD4505B7B1F6A4244D /* [CP-User] [RNFB] Core Configuration */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -402,8 +408,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				F11748422D0307B40044C1D9 /* AppDelegate.swift in Sources */,
-				BAAF14739D6747949653C286 /* noop-file.swift in Sources */,
-				0FBF08B8BEDBC2D1BEE9F251 /* ExpoModulesProvider.swift in Sources */,
+				6B2214A1C39F459BBDC9F3D3 /* noop-file.swift in Sources */,
+				2EC71A9284E42A9BC2F186E0 /* ExpoModulesProvider.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -412,7 +418,7 @@
 /* Begin XCBuildConfiguration section */
 		13B07F941A680F5B00A75B9A /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = 83683580F5EC66DC106B189B /* Pods-reviel.debug.xcconfig */;
+			baseConfigurationReference = 00B6A577440FBB04154CDA97 /* Pods-reviel.debug.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
@@ -448,7 +454,7 @@
 		};
 		13B07F951A680F5B00A75B9A /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = B13D13426D44BF97E4F678F5 /* Pods-reviel.release.xcconfig */;
+			baseConfigurationReference = 00A1B9138F87178F84F16239 /* Pods-reviel.release.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;

@@ -7,20 +7,17 @@ import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import {
   fetchSubscriptionStatus,
-  confirmSubscriptionActive,
   openBillingPortal,
   cancelSubscription,
-  startPaymentSheet,
   fetchPlans,
 } from '../../../store/slices/billingSlice';
 import { openBillingUrl } from '../../../lib/billingCheckout';
-import { payWithWallet } from '../../../lib/nativePayment';
+import { useIapSubscription } from '../../../hooks/useIapSubscription';
 import AppModal, { ModalButton } from '../../../components/AppModal';
 import SettingsHeader from './SettingsHeader';
 import type { SettingsNavProps } from './types';
-import type { PaymentSheetParams } from '../../../types/api';
 
-const WALLET_ICON = Platform.OS === 'ios' ? 'logo-apple' : 'logo-google';
+const STORE_ICON = Platform.OS === 'ios' ? 'logo-apple' : 'logo-google-playstore';
 
 const STATUS_LABEL: Record<string, string> = {
   trialing: 'Free trial',
@@ -55,7 +52,7 @@ function Row({
       </View>
       {wallet && (
         <TouchableOpacity style={styles.walletIconBtn} onPress={wallet.onPress} activeOpacity={0.8} disabled={wallet.disabled}>
-          <Ionicons name={WALLET_ICON as any} size={18} color="#ffffff" />
+          <Ionicons name={STORE_ICON as any} size={18} color="#ffffff" />
         </TouchableOpacity>
       )}
       {action && (
@@ -72,6 +69,7 @@ function Row({
 export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
   const dispatch = useAppDispatch();
   const { status, isLoading, isDebugStatus, plans } = useAppSelector(s => s.billing);
+  const { iapReady, subscribe } = useIapSubscription();
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -110,29 +108,20 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
     setBusy(false);
   };
 
-  const subscribeWithWallet = async (plan: 'elite' | 'elite_plus') => {
-    const planInfo = plans.find(p => p.key === plan);
-    if (!planInfo) { showError('Payment', 'Plans are still loading — try again in a moment.'); return; }
+  // Re-subscribe through the store after a cancellation that hasn't lapsed yet.
+  // Entitlement is written by the backend during receipt verification, so the
+  // status in Redux is already refreshed once this resolves.
+  const resubscribeWithStore = async (plan: string) => {
     setBusy(true);
-    const res = await dispatch(startPaymentSheet({ plan }));
-    if ((res as any).meta?.requestStatus === 'rejected') {
-      setBusy(false);
-      showError('Payment', (res.payload as string) ?? 'Could not start payment.');
-      return;
-    }
-
-    const { outcome, message } = await payWithWallet(res.payload as PaymentSheetParams, planInfo);
-    if (outcome === 'cancelled') { setBusy(false); return; }
-    if (outcome === 'failed') {
-      setBusy(false);
-      showError('Payment failed', message ?? 'Something went wrong. Please try again.');
-      return;
-    }
-
-    const confirmed = await dispatch(confirmSubscriptionActive({ attempts: 8 }));
+    const { outcome, message } = await subscribe(plan);
     setBusy(false);
-    if (confirmed.payload !== true) {
-      showError('Payment not confirmed', "We couldn't confirm your subscription yet. If you completed payment, give it a moment and reopen this screen.");
+    if (outcome === 'cancelled') return;
+    if (outcome === 'pending') {
+      showError('Payment pending', "Your payment is still being processed. We'll update this as soon as it clears.");
+      return;
+    }
+    if (outcome === 'failed') {
+      showError('Subscription failed', message ?? 'Something went wrong. Please try again.');
     }
   };
 
@@ -227,7 +216,7 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
                 label="Plan"
                 value="Change plan or payment method"
                 action={{ label: 'Manage', onPress: openPortal, loading: busy }}
-                wallet={status!.cancel_at_period_end ? { onPress: () => subscribeWithWallet(plan as 'elite' | 'elite_plus'), disabled: busy } : undefined}
+                wallet={status!.cancel_at_period_end ? { onPress: () => resubscribeWithStore(plan), disabled: busy || !iapReady } : undefined}
               />
             </View>
           </>

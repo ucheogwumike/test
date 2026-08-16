@@ -10,7 +10,7 @@ import type {
   NotificationPreferences,
   SubscriptionStatus,
   CheckoutSession,
-  PaymentSheetParams,
+  IapVerifyPayload,
   CouponInfo,
   BillingPlansCatalogue,
   CheckinTimer,
@@ -281,10 +281,13 @@ export const billingApi = {
   validateCoupon: (code: string) =>
     apiClient.post<ApiEnvelope<CouponInfo>>('/api/account/v1/billing/coupon/validate', { code }),
 
-  // Creates the subscription + PaymentIntent/SetupIntent for the native PaymentSheet
-  // (card, Apple Pay, Google Pay) instead of a hosted Checkout redirect.
-  paymentSheet: (plan: string) =>
-    apiClient.post<ApiEnvelope<PaymentSheetParams>>('/api/account/v1/billing/payment-sheet', { plan }),
+  // Hands a completed App Store / Play Store transaction to the backend, which
+  // validates it against Apple/Google and writes the entitlement. Replaces the
+  // old Apple Pay / Google Pay payment-sheet call: store subscriptions never
+  // touch Stripe, so this is the only way the server learns about them.
+  // Returns the freshly-written status; 402 when the store rejects the receipt.
+  verifyIapPurchase: (payload: IapVerifyPayload) =>
+    apiClient.post<ApiEnvelope<SubscriptionStatus>>('/api/account/v1/billing/iap/verify', payload),
 
   // refresh=true re-syncs from Stripe (use right after returning from checkout/portal).
   getStatus: (refresh = false) =>
