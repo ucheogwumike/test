@@ -91,11 +91,8 @@ android {
         applicationId 'com.reviel.android'
         minSdkVersion 26
         targetSdk = rootProject.ext.targetSdkVersion
-        // Play rejects an upload whose versionCode it has already seen, so CI
-        // passes a fresh one per build. The literal is only the local-build
-        // fallback and is not what gets shipped.
-        versionCode (System.getenv('VERSION_CODE') ?: '2').toInteger()
-        versionName "1.0.1"
+        versionCode 1
+        versionName "1.0.0"
 
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
     }
