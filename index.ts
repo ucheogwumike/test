@@ -16,6 +16,12 @@ if (typeof globalThis !== 'undefined' && (globalThis as any).Event) {
 
 import { registerRootComponent } from 'expo';
 
+// Imported for its side effect: the module calls TaskManager.defineTask at
+// global scope. A background launch runs this file but never mounts App, so
+// the task has to be defined here — before registerRootComponent — or the OS
+// wakes the app to run a task that isn't defined yet.
+import './src/tasks/presenceTask';
+
 import App from './App';
 
 // registerRootComponent calls AppRegistry.registerComponent('main', () => App);

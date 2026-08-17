@@ -3,7 +3,11 @@ import { authApi, LoginPayload, RegisterPayload } from '../../api/auth';
 import { accountApi, UpdateProfilePayload } from '../../api/account';
 import type { User, LoginData, ReachOutContact, ConnectedIntegrationsMeta, NotificationPrefsMeta } from '../../types/api';
 import { secureStore, AuthProvider } from '../../utils/secureStore';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import apiClient from '../../api/client';
+
+/** Set once the stored token has been rewritten as AFTER_FIRST_UNLOCK. */
+const TOKEN_ACCESSIBILITY_MIGRATED_KEY = 'reviel_token_accessibility_migrated';
 
 interface AuthState {
   user: User | null;
@@ -72,6 +76,16 @@ export const hydrateAuth = createAsyncThunk(
     ]);
     if (token && user) {
       setAuthHeader(token);
+      // One-time, best-effort: re-write pre-existing tokens so the background
+      // presence check-in can still read them on a locked device. See
+      // secureStore.upgradeTokenAccessibility for why this is needed at all.
+      AsyncStorage.getItem(TOKEN_ACCESSIBILITY_MIGRATED_KEY)
+        .then(async (done: string | null) => {
+          if (done) return;
+          await secureStore.upgradeTokenAccessibility(token);
+          await AsyncStorage.setItem(TOKEN_ACCESSIBILITY_MIGRATED_KEY, '1');
+        })
+        .catch(() => {});
       return { token, user, authProvider };
     }
     return null;

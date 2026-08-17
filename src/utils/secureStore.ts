@@ -11,10 +11,37 @@ const PROVIDER_KEY = 'reviel_auth_provider';
  * deletion re-confirms with a password or with {confirm: true}. */
 export type AuthProvider = 'password' | 'google';
 
+/**
+ * The background presence check-in (src/tasks/presenceTask.ts) reads the token
+ * from a headless JS context that the OS can wake while the device is still
+ * locked — often overnight, which is exactly when iOS likes to run background
+ * work. SecureStore defaults to WHEN_UNLOCKED, which would make every one of
+ * those runs come back with no token and silently skip.
+ *
+ * AFTER_FIRST_UNLOCK keeps the entry unreadable until the user has unlocked
+ * the device at least once since boot, then leaves it readable while locked —
+ * the standard trade for credentials a background task needs.
+ */
+const TOKEN_OPTIONS: SecureStore.SecureStoreOptions = {
+  keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK,
+};
+
 export const secureStore = {
-  saveToken:   (token: string) => SecureStore.setItemAsync(TOKEN_KEY, token),
+  saveToken:   (token: string) => SecureStore.setItemAsync(TOKEN_KEY, token, TOKEN_OPTIONS),
   getToken:    ()              => SecureStore.getItemAsync(TOKEN_KEY),
   deleteToken: ()              => SecureStore.deleteItemAsync(TOKEN_KEY),
+
+  /**
+   * Rewrites an already-stored token so it picks up TOKEN_OPTIONS.
+   *
+   * Accessibility is fixed per keychain entry at write time, so sessions
+   * established before this existed stay WHEN_UNLOCKED until they're written
+   * again — which for a long-lived session might be never. Called once from
+   * hydrateAuth to migrate them.
+   */
+  upgradeTokenAccessibility: async (token: string) => {
+    await SecureStore.setItemAsync(TOKEN_KEY, token, TOKEN_OPTIONS);
+  },
 
   // Not a secret — just cached profile data — and meta_data (completed_resources,
   // integrations, etc.) grows unbounded, so this lives in AsyncStorage rather than

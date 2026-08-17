@@ -10,7 +10,7 @@ import {
   fetchCalendarStatus,
   fetchSpotifyStatus,
 } from '../store/slices/integrationsSlice';
-import { fetchSubscriptionStatus } from '../store/slices/billingSlice';
+import { fetchSubscriptionStatus, fetchUnifiedStatus } from '../store/slices/billingSlice';
 import { useFocusMode } from '../hooks/useFocusMode';
 import {
   registerForPushNotifications,
@@ -18,6 +18,7 @@ import {
   getLastNotificationResponse,
   NotificationTapData,
 } from '../services/notifications';
+import { registerPresenceTask, unregisterPresenceTask } from '../tasks/presenceTask';
 import { notificationsApi } from '../api/account';
 import { setPendingDeepLink } from '../store/slices/notificationsSlice';
 import type { NotificationCategory } from '../types/api';
@@ -106,9 +107,13 @@ export default function RootNavigator() {
 
   // Once fully onboarded, gate access to the app on an active subscription —
   // covers both "never subscribed" and "subscription lapsed after cancellation".
+  //
+  // Must be the *unified* status, not the Stripe one: a Google Play subscriber
+  // has no Stripe subscription at all, so /billing/status reports them inactive
+  // and would strand a paying user on the paywall.
   useEffect(() => {
     if (token && setupComplete === true && billingStatus === null && billingError === null) {
-      dispatch(fetchSubscriptionStatus());
+      dispatch(fetchUnifiedStatus());
     }
   }, [token, setupComplete, billingStatus, billingError]);
 
@@ -119,6 +124,15 @@ export default function RootNavigator() {
       if (pushToken) notificationsApi.registerPushToken(pushToken).catch(() => {});
     });
   }, [token, setupComplete]);
+
+  // Same gate for the background presence check-in: only once there's a real
+  // session to send under. On sign-out the task is torn down rather than left
+  // to wake up hourly and find no token (see src/tasks/presenceTask.ts).
+  useEffect(() => {
+    if (isHydrating) return;
+    if (token && setupComplete === true) registerPresenceTask();
+    else if (!token) unregisterPresenceTask();
+  }, [token, setupComplete, isHydrating]);
 
   // Route notification taps: cold-start launch (getLastNotificationResponseAsync) plus taps
   // while running (foreground/background). Both funnel into the same redux deep-link slot,

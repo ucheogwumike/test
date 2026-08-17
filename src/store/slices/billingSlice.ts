@@ -1,9 +1,20 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
-import { billingApi } from '../../api/account';
-import type { SubscriptionStatus, IapVerifyPayload, CouponInfo, BillingPlan } from '../../types/api';
+import { billingApi, googlePlayApi, subscriptionApi } from '../../api/account';
+import type {
+  SubscriptionStatus,
+  UnifiedSubscriptionStatus,
+  CouponInfo,
+  BillingPlan,
+} from '../../types/api';
 
 interface BillingState {
   status: SubscriptionStatus | null;
+  /**
+   * Cross-provider truth from GET /subscription/status. `status` above stays
+   * Stripe-shaped for the screens already built on it; this is what a Play
+   * purchase writes, and what gates whether a purchase may start at all.
+   */
+  unified: UnifiedSubscriptionStatus | null;
   isDebugStatus: boolean;   // true while `status` is the dev "Skip" fake, not server-confirmed
   plans: BillingPlan[];     // live catalogue from GET /billing/plans (includes "free")
   isLoading: boolean;       // status fetch in flight
@@ -15,6 +26,7 @@ interface BillingState {
 
 const initialState: BillingState = {
   status: null,
+  unified: null,
   isDebugStatus: false,
   plans: [],
   isLoading: false,
@@ -23,6 +35,43 @@ const initialState: BillingState = {
   couponLoading: false,
   error: null,
 };
+
+/**
+ * Collapse the unified cross-provider object into the Stripe-shaped
+ * SubscriptionStatus the navigation gate and SubscriptionScreen already read,
+ * so a Play purchase unlocks the app without rewriting those screens.
+ *
+ * The Play block is authoritative when it's the active one; otherwise we leave
+ * whatever Stripe last wrote alone and only trust `subscription_status` for
+ * access. The unified endpoint names the plan `plan_key` while the dedicated
+ * Play endpoint calls it `plan`, so both are accepted.
+ */
+function statusFromUnified(
+  unified: UnifiedSubscriptionStatus,
+  previous: SubscriptionStatus | null,
+): SubscriptionStatus {
+  const play = unified.googlePlay ?? {};
+  if (!play.is_active) {
+    return previous
+      ? { ...previous, is_active: unified.subscription_status }
+      : {
+          plan: 'free', tier: 0, status: 'none',
+          is_active: unified.subscription_status,
+          cancel_at_period_end: false, current_period_end: null, trial_end: null,
+        };
+  }
+
+  return {
+    plan: (play.plan_key ?? play.plan ?? 'elite') as SubscriptionStatus['plan'],
+    tier: play.tier ?? 1,
+    status: play.subscription_state === 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD' ? 'past_due' : 'active',
+    is_active: true,
+    // Play has no "cancel at period end" flag; auto-renew off is the equivalent.
+    cancel_at_period_end: play.auto_renew_enabled === false,
+    current_period_end: play.expiry_time ?? null,
+    trial_end: null,
+  };
+}
 
 // Live plan catalogue (keys, prices, trial length) — lets the UI pick a plan
 // key dynamically instead of hardcoding 'elite'/'elite_plus'.
@@ -112,21 +161,52 @@ export const validateCoupon = createAsyncThunk<CouponInfo, string>(
   },
 );
 
-// Hands a completed App Store / Play Store transaction to the backend, which
-// validates the receipt with Apple/Google and writes the entitlement. The store
-// client is never the source of truth, so the status the server returns is
-// written straight into state — and the caller must not call finishTransaction()
-// until this resolves, or a rejected receipt would be acknowledged anyway.
-export const verifyIapPurchase = createAsyncThunk<SubscriptionStatus, IapVerifyPayload>(
-  'billing/verifyIap',
-  async (payload, { rejectWithValue }) => {
+// Cross-provider status. This is the pre-purchase gate: a user may hold at most
+// one active subscription across Stripe / Play / Apple, so every purchase entry
+// point must check `subscription_status` before starting a flow.
+export const fetchUnifiedStatus = createAsyncThunk<UnifiedSubscriptionStatus, void>(
+  'billing/unifiedStatus',
+  async (_, { rejectWithValue }) => {
     try {
-      const { data } = await billingApi.verifyIapPurchase(payload);
-      if (!data.data) return rejectWithValue(data.message || 'Could not verify your purchase');
-      return data.data;
+      const { data } = await subscriptionApi.getUnifiedStatus();
+      // The docs put the unified object at the top level beside `success`,
+      // but the sibling endpoints nest theirs under `data` — accept either.
+      const unified = data.data ?? (data as UnifiedSubscriptionStatus);
+      if (typeof unified?.subscription_status !== 'boolean') {
+        return rejectWithValue(data.message || 'Could not load subscription status');
+      }
+      return unified;
     } catch (e: any) {
-      console.log('[billing] iap verify error:', e?.response?.data ?? e?.message ?? e);
-      return rejectWithValue(e.response?.data?.message ?? 'Could not verify your purchase');
+      console.log('[billing] unified status error:', e?.response?.data ?? e?.message ?? e);
+      return rejectWithValue(e.response?.data?.message ?? 'Could not load subscription status');
+    }
+  },
+);
+
+// Hands a completed Play purchase to the backend, which validates the token with
+// Google, acknowledges it, and writes the entitlement. The store client is never
+// the source of truth, so the unified status that comes back is written straight
+// into state — and the caller must not call finishTransaction() until this
+// resolves, or a rejected purchase would be finished anyway.
+export const verifyGooglePlayPurchase = createAsyncThunk<UnifiedSubscriptionStatus, string>(
+  'billing/verifyGooglePlay',
+  async (purchaseToken, { rejectWithValue }) => {
+    try {
+      const { data } = await googlePlayApi.verify(purchaseToken);
+      const unified = data.data ?? (data as UnifiedSubscriptionStatus);
+      if (typeof unified?.subscription_status !== 'boolean') {
+        return rejectWithValue(data.message || 'Could not verify your purchase');
+      }
+      return unified;
+    } catch (e: any) {
+      const body = e?.response?.data;
+      console.log('[billing] google play verify error:', body ?? e?.message ?? e);
+      // Active on a different provider — not a bad purchase, so say something
+      // the user can act on rather than "verification failed".
+      if (body?.code === 'subscription_already_active' || e?.response?.status === 409) {
+        return rejectWithValue('You already have an active subscription on this account.');
+      }
+      return rejectWithValue(body?.message ?? 'Could not verify your purchase');
     }
   },
 );
@@ -202,13 +282,26 @@ const billingSlice = createSlice({
      .addCase(startCheckout.fulfilled, (s) => { s.checkoutLoading = false; })
      .addCase(startCheckout.rejected,  (s, a) => { s.checkoutLoading = false; s.error = a.payload as string; })
 
-     .addCase(verifyIapPurchase.pending,   (s) => { s.checkoutLoading = true;  s.error = null; })
-     .addCase(verifyIapPurchase.fulfilled, (s, a) => {
-       s.checkoutLoading = false;
-       s.status = a.payload;      // server-validated — authoritative, no re-fetch needed
+     .addCase(fetchUnifiedStatus.pending,   (s) => { s.isLoading = true;  s.error = null; })
+     .addCase(fetchUnifiedStatus.fulfilled, (s, a) => {
+       s.isLoading = false;
+       s.unified = a.payload;
+       s.status = statusFromUnified(a.payload, s.status);
        s.isDebugStatus = false;
      })
-     .addCase(verifyIapPurchase.rejected,  (s, a) => { s.checkoutLoading = false; s.error = a.payload as string; })
+     // Must set `error` — RootNavigator's gate re-dispatches while both status
+     // and error are null, so a silent failure would spin and hold a blank screen.
+     .addCase(fetchUnifiedStatus.rejected,  (s, a) => { s.isLoading = false; s.error = a.payload as string; })
+
+     .addCase(verifyGooglePlayPurchase.pending,   (s) => { s.checkoutLoading = true;  s.error = null; })
+     .addCase(verifyGooglePlayPurchase.fulfilled, (s, a) => {
+       s.checkoutLoading = false;
+       // Server-validated against Google — authoritative, so no polling follows.
+       s.unified = a.payload;
+       s.status = statusFromUnified(a.payload, s.status);
+       s.isDebugStatus = false;
+     })
+     .addCase(verifyGooglePlayPurchase.rejected,  (s, a) => { s.checkoutLoading = false; s.error = a.payload as string; })
 
      .addCase(validateCoupon.pending,   (s) => { s.couponLoading = true;  s.error = null; })
      .addCase(validateCoupon.fulfilled, (s) => { s.couponLoading = false; })

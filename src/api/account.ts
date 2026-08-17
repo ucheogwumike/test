@@ -1,6 +1,10 @@
 import apiClient from './client';
+import type { AxiosRequestConfig } from 'axios';
 import type {
   ApiEnvelope,
+  PresenceCheckInPayload,
+  PresenceSaveResult,
+  MergedPresence,
   User,
   WorkDetails,
   WeatherData,
@@ -10,7 +14,9 @@ import type {
   NotificationPreferences,
   SubscriptionStatus,
   CheckoutSession,
-  IapVerifyPayload,
+  UnifiedSubscriptionStatus,
+  GooglePlayStatus,
+  GooglePlayPlan,
   CouponInfo,
   BillingPlansCatalogue,
   CheckinTimer,
@@ -120,8 +126,10 @@ export const spotifyApi = {
   disconnect: () =>
     apiClient.delete<ApiEnvelope>('/api/account/v1/connect/spotify/disconnect'),
 
-  getListeningData: () =>
-    apiClient.get<ApiEnvelope<SpotifyListeningData>>('/api/account/v1/connect/spotify/listening'),
+  // `config` lets the background presence check-in override the client-wide
+  // 65s timeout with something a background window can actually afford.
+  getListeningData: (config?: AxiosRequestConfig) =>
+    apiClient.get<ApiEnvelope<SpotifyListeningData>>('/api/account/v1/connect/spotify/listening', config),
 };
 
 // ─── Google Calendar ──────────────────────────────────────────────────────────
@@ -139,24 +147,29 @@ export const calendarApi = {
   disconnect: () =>
     apiClient.delete<ApiEnvelope>('/api/account/v1/connect/google/calendar/disconnect'),
 
-  getMeetings: (start_date: string, end_date: string) =>
+  // The optional `config` on the calendar reads below is for the background
+  // presence check-in — see the note on spotifyApi.getListeningData.
+  getMeetings: (start_date: string, end_date: string, config?: AxiosRequestConfig) =>
     apiClient.get<ApiEnvelope>('/api/account/v1/connect/google/calendar/meetings', {
+      ...config,
       params: { start_date, end_date },
     }),
 
-  getMeetingDensity: (date: string) =>
+  getMeetingDensity: (date: string, config?: AxiosRequestConfig) =>
     apiClient.get<ApiEnvelope>('/api/account/v1/connect/google/calendar/meeting-density', {
+      ...config,
       params: { date },
     }),
 
   saveWorkDetails: (payload: WorkDetails) =>
     apiClient.post<ApiEnvelope>('/api/account/v1/connect/google/calendar/work-details', payload),
 
-  getWorkDetails: () =>
-    apiClient.get<ApiEnvelope<{ work_details: WorkDetails }>>('/api/account/v1/connect/google/calendar/work-details'),
+  getWorkDetails: (config?: AxiosRequestConfig) =>
+    apiClient.get<ApiEnvelope<{ work_details: WorkDetails }>>('/api/account/v1/connect/google/calendar/work-details', config),
 
-  getAfterHours: (start_date: string, end_date: string) =>
+  getAfterHours: (start_date: string, end_date: string, config?: AxiosRequestConfig) =>
     apiClient.get<ApiEnvelope>('/api/account/v1/connect/google/calendar/after-hours', {
+      ...config,
       params: { start_date, end_date },
     }),
 };
@@ -183,8 +196,8 @@ export const weatherApi = {
   getCurrent: (lat: number, lon: number) =>
     apiClient.get<ApiEnvelope<WeatherData>>('/api/account/v1/weather/current', { params: { lat, lon } }),
 
-  getCached: () =>
-    apiClient.get<ApiEnvelope<WeatherData>>('/api/account/v1/weather/cached'),
+  getCached: (config?: AxiosRequestConfig) =>
+    apiClient.get<ApiEnvelope<WeatherData>>('/api/account/v1/weather/cached', config),
 };
 
 // ─── Notifications ────────────────────────────────────────────────────────────
@@ -231,6 +244,27 @@ export const screenTimeApi = {
 
   get: (days?: number) =>
     apiClient.get<ApiEnvelope>('/api/account/v1/screen-time', days !== undefined ? { params: { days } } : undefined),
+};
+
+// ─── Presence ─────────────────────────────────────────────────────────────────
+
+export const presenceApi = {
+  // One device check-in snapshot. The backend stamps it with a server
+  // `recorded_at`, appends it to the rolling 3-day buffer and composes
+  // immediately, so a retrieve() right after reflects it.
+  //
+  // `config` exists for the background check-in (see src/services/presence.ts),
+  // which runs headless: the Authorization header set on apiClient.defaults at
+  // login isn't there in a background JS context, so the task passes the token
+  // it read out of SecureStore explicitly, along with a shorter timeout than
+  // the client-wide 65s — a background window won't wait that long.
+  save: (payload: PresenceCheckInPayload, config?: AxiosRequestConfig) =>
+    apiClient.post<ApiEnvelope<PresenceSaveResult>>('/api/account/v1/save/presence', payload, config),
+
+  // The user's merged 3-day presence, assembled from both stores. No params.
+  // A user who has never checked in gets empty history arrays and latest: null.
+  retrieve: (config?: AxiosRequestConfig) =>
+    apiClient.get<ApiEnvelope<MergedPresence>>('/api/account/v1/retrieve/presence', config),
 };
 
 // ─── Check-in timers ──────────────────────────────────────────────────────────
@@ -281,14 +315,6 @@ export const billingApi = {
   validateCoupon: (code: string) =>
     apiClient.post<ApiEnvelope<CouponInfo>>('/api/account/v1/billing/coupon/validate', { code }),
 
-  // Hands a completed App Store / Play Store transaction to the backend, which
-  // validates it against Apple/Google and writes the entitlement. Replaces the
-  // old Apple Pay / Google Pay payment-sheet call: store subscriptions never
-  // touch Stripe, so this is the only way the server learns about them.
-  // Returns the freshly-written status; 402 when the store rejects the receipt.
-  verifyIapPurchase: (payload: IapVerifyPayload) =>
-    apiClient.post<ApiEnvelope<SubscriptionStatus>>('/api/account/v1/billing/iap/verify', payload),
-
   // refresh=true re-syncs from Stripe (use right after returning from checkout/portal).
   getStatus: (refresh = false) =>
     apiClient.get<ApiEnvelope<SubscriptionStatus>>(
@@ -305,4 +331,50 @@ export const billingApi = {
     apiClient.post<ApiEnvelope<{ cancel_at_period_end: boolean; current_period_end: string | null }>>(
       '/api/account/v1/billing/cancel',
     ),
+};
+
+// ─── Subscriptions (cross-provider) ──────────────────────────────────────────
+
+/**
+ * The docs show the unified object at the top level of the response next to
+ * `success`, while the per-provider status endpoints nest theirs under `data`.
+ * Typing both shapes lets callers unwrap with `body.data ?? body` without a
+ * cast, and keeps working if the backend settles on one convention later.
+ */
+type Enveloped<T> = ApiEnvelope<T> & Partial<T>;
+
+export const subscriptionApi = {
+  // Cross-provider truth, and the mandatory pre-purchase check: a user may hold
+  // at most one active subscription across Stripe / Play / Apple, so this is
+  // what decides whether a purchase flow may start at all.
+  getUnifiedStatus: () =>
+    apiClient.get<Enveloped<UnifiedSubscriptionStatus>>('/api/account/v1/subscription/status'),
+};
+
+// ─── Google Play Billing ─────────────────────────────────────────────────────
+
+export const googlePlayApi = {
+  // Hands a completed Play purchase to the backend, which validates the token
+  // against the Play Developer API, acknowledges it (Google auto-refunds
+  // unacknowledged purchases after 3 days), stores the entitlement, and returns
+  // the unified status. The token is the whole request — everything else is
+  // read from Google, so the client cannot influence what gets granted.
+  // Idempotent: re-sending the same token is safe and expected on retry.
+  // 409 { code: 'subscription_already_active' } means active on ANOTHER provider.
+  verify: (purchaseToken: string) =>
+    apiClient.post<Enveloped<UnifiedSubscriptionStatus>>(
+      '/api/account/v1/google-play/verify',
+      { purchase_token: purchaseToken },
+    ),
+
+  // refresh=true re-queries Google (subject to a short server-side cooldown).
+  getStatus: (refresh = false) =>
+    apiClient.get<Enveloped<GooglePlayStatus>>(
+      '/api/account/v1/google-play/status',
+      refresh ? { params: { refresh: 'true' } } : undefined,
+    ),
+
+  // The backend's Play product_id → plan key/tier mapping.
+  getPlans: () =>
+    apiClient.get<Enveloped<{ plans: GooglePlayPlan[] }>>('/api/account/v1/google-play/plans'),
 };

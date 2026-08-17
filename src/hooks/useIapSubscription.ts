@@ -10,8 +10,9 @@ import {
 } from 'expo-iap';
 import { useAppDispatch } from './useAppDispatch';
 import { useAppSelector } from './useAppSelector';
-import { verifyIapPurchase } from '../store/slices/billingSlice';
-import { ALL_IAP_SKUS, planForSku, skuForPlan } from '../constants/iap';
+import { fetchUnifiedStatus, verifyGooglePlayPurchase } from '../store/slices/billingSlice';
+import { ALL_IAP_SKUS, ANDROID_SUBSCRIPTION_ID, planForPlanId, planIdForPlan } from '../constants/iap';
+import type { UnifiedSubscriptionStatus } from '../types/api';
 
 export type IapOutcome = 'success' | 'cancelled' | 'pending' | 'failed';
 export interface IapResult {
@@ -23,27 +24,39 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 /**
  * Android subscriptions are bought through a specific *offer* on a base plan, so
- * requestPurchase needs an offerToken. Prefer an offer that starts free (the
- * intro/trial offer the user is eligible for) and fall back to the first one —
- * Play only returns offers this user actually qualifies for.
+ * requestPurchase needs an offerToken. Both plans live under one Play
+ * subscription, so the offers must be narrowed to the requested base plan first
+ * — every offer on the product comes back in the same list, and picking blindly
+ * would sell the yearly plan to someone who tapped monthly.
+ *
+ * Within a base plan, prefer an offer that starts free (the intro/trial offer)
+ * and fall back to the plain base plan — Play only returns offers this user
+ * actually qualifies for.
  */
-function pickOfferToken(product: ProductSubscription): string | undefined {
+function pickOfferToken(product: ProductSubscription, basePlanId: string): string | undefined {
   if (product.platform !== 'android') return undefined;
-  const offers = product.subscriptionOffers.filter(o => o.offerTokenAndroid);
+  const offers = product.subscriptionOffers.filter(
+    o => o.basePlanIdAndroid === basePlanId && o.offerTokenAndroid,
+  );
   const free = offers.find(o => o.pricingPhasesAndroid?.pricingPhaseList[0]?.priceAmountMicros === '0');
   return (free ?? offers[0])?.offerTokenAndroid ?? undefined;
 }
 
 /**
- * Store-native subscription purchases (StoreKit 2 / Google Play Billing) via
- * expo-iap — this replaces the old Stripe Apple Pay / Google Pay wallet sheet.
+ * Store-native subscription purchases via expo-iap — this replaces the old
+ * Stripe Apple Pay / Google Pay wallet sheet.
  *
- * Entitlement still comes from the server, never from the store client: every
- * completed transaction is POSTed to /billing/iap/verify, and only once the
- * backend confirms it do we call finishTransaction(). Acknowledging first would
- * mean a forged or refunded receipt is accepted permanently; leaving a valid one
- * unfinished is safe, because the store re-delivers it on the next launch (Play
- * auto-refunds after 3 days, which is why the retry path matters).
+ * **Android only.** The backend verifies against the Play Developer API and has
+ * no App Store counterpart, so iOS purchases are refused at finalise() rather
+ * than sent somewhere that can't check them.
+ *
+ * Entitlement comes from the server, never from the store client: the
+ * purchaseToken is POSTed to /google-play/verify, and only once the backend
+ * confirms it do we call finishTransaction(). The backend also *acknowledges*
+ * the purchase with Google, which is the step that stops the 3-day auto-refund
+ * — finishTransaction() here only clears it from the local queue. Leaving a
+ * purchase unfinished is safe: Play re-delivers it on the next launch, which is
+ * why verification failures deliberately skip it.
  *
  * `subscribe()` resolves the same shape the old payWithWallet() did, so callers
  * keep their existing "start → await → confirm" flow.
@@ -73,23 +86,27 @@ export function useIapSubscription() {
       return;
     }
 
-    const plan = planForSku(purchase.productId);
+    // The backend verifies against the Play Developer API only — there is no
+    // App Store equivalent yet, so an iOS receipt has nowhere to go. Fail
+    // rather than post a StoreKit JWS to the Google endpoint, and leave the
+    // transaction unfinished so it can be verified once Apple support lands.
+    if (Platform.OS !== 'android') {
+      console.log('[IAP] ios purchase with no backend verification endpoint', purchase.productId);
+      settle({ outcome: 'failed', message: 'Purchases aren\'t supported on this device yet.' });
+      return;
+    }
+
     const token = purchase.purchaseToken;
-    if (!plan || !token) {
-      console.log('[IAP] unmappable purchase', purchase.productId, { plan, hasToken: !!token });
+    if (!token) {
+      console.log('[IAP] purchase with no token', purchase.productId);
       settle({ outcome: 'failed', message: "We couldn't read that purchase. Please contact support." });
       return;
     }
 
-    const res = await dispatch(verifyIapPurchase({
-      platform: Platform.OS === 'ios' ? 'ios' : 'android',
-      plan,
-      product_id: purchase.productId,
-      purchase_token: token,
-      // iOS always has a transaction ID; on Android it's the order ID, absent for test purchases.
-      transaction_id: purchase.transactionId ?? purchase.id,
-      package_name: 'packageNameAndroid' in purchase ? purchase.packageNameAndroid ?? undefined : undefined,
-    }));
+    // The token is the entire request: the backend re-reads product, plan,
+    // expiry and renewal state from Google, so there is nothing else to send
+    // and nothing the client could claim that would be trusted.
+    const res = await dispatch(verifyGooglePlayPurchase(token));
 
     if ((res as any).meta?.requestStatus === 'rejected') {
       // Deliberately NOT finished — we retry on the next launch when the store
@@ -138,17 +155,51 @@ export function useIapSubscription() {
 
   /** Store-formatted price for a plan ("$14.99"), or undefined before the catalogue loads. */
   const displayPriceForPlan = useCallback((planKey: string): string | undefined => {
-    const sku = skuForPlan(planKey);
-    return sku ? subscriptions.find(s => s.id === sku)?.displayPrice : undefined;
+    const planId = planIdForPlan(planKey);
+    if (!planId) return undefined;
+
+    // iOS prices the product itself; on Android both plans share one product, so
+    // the price lives on the base plan's offer instead.
+    if (Platform.OS === 'ios') return subscriptions.find(s => s.id === planId)?.displayPrice;
+
+    const product = subscriptions.find(s => s.id === ANDROID_SUBSCRIPTION_ID);
+    if (product?.platform !== 'android') return undefined;
+    const offer = product.subscriptionOffers.find(o => o.basePlanIdAndroid === planId);
+    // The recurring price is the *last* phase — earlier phases are the free
+    // trial or intro rate, and showing $0.00 as the plan price would be a lie.
+    const phases = offer?.pricingPhasesAndroid?.pricingPhaseList;
+    return phases?.[phases.length - 1]?.formattedPrice ?? offer?.displayPrice;
   }, [subscriptions]);
 
   const subscribe = useCallback(async (planKey: string): Promise<IapResult> => {
-    const sku = skuForPlan(planKey);
-    if (!sku) return { outcome: 'failed', message: 'That plan isn\'t available in the app store.' };
+    const planId = planIdForPlan(planKey);
+    if (!planId) return { outcome: 'failed', message: 'That plan isn\'t available in the app store.' };
     if (!connected) return { outcome: 'failed', message: 'The store isn\'t available right now. Please try again.' };
 
-    const product = subscriptions.find(s => s.id === sku);
+    // iOS buys the product for the plan; Android buys an offer on a base plan of
+    // the one shared subscription, so the product to look up isn't the plan ID.
+    const productId = Platform.OS === 'ios' ? planId : ANDROID_SUBSCRIPTION_ID;
+    const product = subscriptions.find(s => s.id === productId);
     if (!product) return { outcome: 'failed', message: 'That plan isn\'t available in the app store yet.' };
+
+    // No offer for this base plan means Play won't sell it to this user. Bail
+    // rather than purchase without a token, which would charge them for
+    // whichever plan Play picks by default.
+    const offerToken = pickOfferToken(product, planId);
+    if (product.platform === 'android' && !offerToken) {
+      return { outcome: 'failed', message: 'That plan isn\'t available on your account right now.' };
+    }
+
+    // A user may hold at most one active subscription across all providers, so
+    // check before opening the store sheet. The backend's 409 is the backstop,
+    // but by then the user has already been through Google's purchase UI.
+    // A failed check is not treated as a block — the 409 still covers us, and
+    // refusing to sell on a flaky network would be worse.
+    const existing = await dispatch(fetchUnifiedStatus());
+    if (existing.meta.requestStatus === 'fulfilled'
+      && (existing.payload as UnifiedSubscriptionStatus).subscription_status) {
+      return { outcome: 'failed', message: 'You already have an active subscription on this account.' };
+    }
 
     const result = new Promise<IapResult>(resolve => { pending.current = resolve; });
     try {
@@ -156,14 +207,11 @@ export function useIapSubscription() {
         type: 'subs',
         request: {
           // appAccountToken must be a UUID; skip it rather than have StoreKit reject the purchase.
-          apple: { sku, appAccountToken: userId && UUID_RE.test(userId) ? userId : undefined },
+          apple: { sku: productId, appAccountToken: userId && UUID_RE.test(userId) ? userId : undefined },
           google: {
-            skus: [sku],
+            skus: [productId],
             obfuscatedAccountId: userId,
-            subscriptionOffers: (() => {
-              const offerToken = pickOfferToken(product);
-              return offerToken ? [{ sku, offerToken }] : undefined;
-            })(),
+            subscriptionOffers: offerToken ? [{ sku: productId, offerToken }] : undefined,
           },
         },
       });
@@ -174,7 +222,7 @@ export function useIapSubscription() {
       settle({ outcome: 'failed', message: e?.message ?? 'Could not start the purchase.' });
     }
     return result;
-  }, [connected, subscriptions, requestPurchase, userId]);
+  }, [connected, subscriptions, requestPurchase, userId, dispatch]);
 
   /**
    * Re-delivers anything this Apple ID / Google account already owns and pushes
@@ -189,7 +237,7 @@ export function useIapSubscription() {
       return { outcome: 'failed', message: e?.message ?? 'Could not reach the store.' };
     }
 
-    const owned = purchases.filter(p => planForSku(p.productId));
+    const owned = purchases.filter(p => planForPlanId(p.currentPlanId ?? p.productId));
     if (owned.length === 0) {
       return { outcome: 'failed', message: 'No previous subscription found on this account.' };
     }

@@ -2,6 +2,11 @@ name: react-native-android-build-apk
 
 on:
   workflow_dispatch:
+    inputs:
+      version_code:
+        description: 'Android versionCode — must be higher than the last one uploaded to Play'
+        required: true
+        default: '3'
 
 jobs:
   build-android:
@@ -44,9 +49,24 @@ jobs:
       - name: Grant execute permission
         run: chmod +x android/gradlew
 
+      # Guarded because release builds fall back to the *debug* keystore when
+      # KEYSTORE_PASSWORD is unset (see android/app/build.gradle). That produces
+      # an AAB Play refuses and that can never do Play Billing, so fail loudly
+      # here rather than ship a silently debug-signed build.
       - name: Decode keystore
+        env:
+          KEYSTORE_BASE64:   ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS:         ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD:      ${{ secrets.KEY_PASSWORD }}
         run: |
-          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > android/app/release.keystore
+          for var in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!var}" ]; then
+              echo "::error::$var is empty — the build would be signed with the debug keystore."
+              exit 1
+            fi
+          done
+          echo "$KEYSTORE_BASE64" | base64 --decode > android/app/release.keystore
 
       - name: Build AAB and APK
         env:
@@ -57,6 +77,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          VERSION_CODE: ${{ inputs.version_code }}
         run: |
           cd android
           ./gradlew bundleRelease assembleRelease --stacktrace --no-daemon

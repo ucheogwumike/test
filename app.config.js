@@ -303,6 +303,10 @@ module.exports = {
     },
     plugins: [
       'expo-notifications',
+      // Adds UIBackgroundModes:processing + the BGTaskScheduler identifier to
+      // Info.plist. Required for the hourly presence check-in (see
+      // src/tasks/presenceTask.ts) — without it iOS refuses to schedule it.
+      'expo-background-task',
       // 'react-native-health-connect',
       // SvgText on WelcomeScreen renders natively and needs the font linked
       // into the native project (Info.plist/UIAppFonts, Android assets) —
