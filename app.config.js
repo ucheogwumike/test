@@ -349,13 +349,6 @@ module.exports = {
           locationWhenInUsePermission: 'Allow Reviel to use your location to show your local weather.',
         },
       ],
-      [
-        '@stripe/stripe-react-native',
-        {
-          merchantIdentifier: process.env.EXPO_PUBLIC_STRIPE_MERCHANT_ID || 'merchant.com.reviel.ios',
-          enableGooglePay: true,
-        },
-      ],
       withAndroidPermissions,
       withSingleTaskLaunchMode,
       withOnNewIntent,
