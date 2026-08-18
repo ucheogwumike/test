@@ -265,6 +265,7 @@ module.exports = {
       googleServicesFile: './GoogleService-Info.plist',
     },
     android: {
+      versionCode: 2,
       minSdkVersion: 26,
       // minSdk 26 means every device uses the adaptive icon, so this block —
       // not `icon` — is what actually shows in the launcher.
