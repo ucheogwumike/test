@@ -78,7 +78,7 @@ export default function WelcomeScreen({ navigation }: WelcomeScreenProps) {
     // GSAP drives the scale value to shrink the viewBox window (simulating infinitely sharp zoom)
     const tween = gsap.to(animTarget, {
       scale: 30, // Deeper zoom to pass completely inside the letters
-      duration: 10,
+      duration: 5,
       ease: 'power2.inOut',
       onUpdate: () => {
         const s = animTarget.scale;
