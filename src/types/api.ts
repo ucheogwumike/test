@@ -18,6 +18,10 @@ export interface User {
     reach_out_contact?: ReachOutContact;
     connected_integrations?: ConnectedIntegrationsMeta;
     notification_prefs?: NotificationPrefsMeta;
+    /** First-run tour seen. On the account rather than the device so it follows
+     * the user to a new phone, and isn't skipped for a second account signing
+     * in on a phone where someone else already saw it. */
+    tour_completed?: boolean;
     [key: string]: unknown;
   };
 }

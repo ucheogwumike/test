@@ -6,7 +6,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
-import { logout, deleteAccount, accountDeleted, syncNotificationPrefsMeta } from '../../../store/slices/authSlice';
+import { logout, deleteAccount, finalizeAccountDeletion, syncNotificationPrefsMeta } from '../../../store/slices/authSlice';
 import {
   fetchGoogleHealthStatus,
   fetchCalendarStatus,
@@ -195,11 +195,12 @@ export default function SettingsScreen({ navigate, goBack }: Props) {
               // Auth state stays intact until the user dismisses this — clearing
               // it immediately would flip RootNavigator back to Welcome and
               // unmount this screen before the confirmation could be shown.
+              // Dismissing scrubs the device and then clears the session.
               setModal({
                 visible: true,
                 title: 'Account Deleted',
                 message,
-                buttons: [{ label: 'OK', onPress: () => dispatch(accountDeleted()) }],
+                buttons: [{ label: 'OK', onPress: () => dispatch(finalizeAccountDeletion()) }],
               });
             } catch (message) {
               setModal({

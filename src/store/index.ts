@@ -21,9 +21,15 @@ const combinedReducer = combineReducers({
   checkin:       checkinReducer,
 });
 
-// On logout, pass undefined so every slice resets to its own initialState
+// End-of-session actions: pass undefined so every slice resets to its own
+// initialState. Account deletion has to be in here alongside sign-out — it
+// clears auth on its own, but without a full reset the next user to sign in on
+// this device would inherit the deleted account's cached integrations, chat
+// history, notifications and billing state.
+const SESSION_END_ACTIONS = new Set(['auth/logout/fulfilled', 'auth/accountDeleted']);
+
 function rootReducer(state: ReturnType<typeof combinedReducer> | undefined, action: AnyAction) {
-  if (action.type === 'auth/logout/fulfilled') {
+  if (SESSION_END_ACTIONS.has(action.type)) {
     return combinedReducer(undefined, action);
   }
   return combinedReducer(state, action);

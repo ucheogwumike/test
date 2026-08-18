@@ -3,6 +3,7 @@ import { authApi, LoginPayload, RegisterPayload } from '../../api/auth';
 import { accountApi, UpdateProfilePayload } from '../../api/account';
 import type { User, LoginData, ReachOutContact, ConnectedIntegrationsMeta, NotificationPrefsMeta } from '../../types/api';
 import { secureStore, AuthProvider } from '../../utils/secureStore';
+import { scrubDevice, type ScrubResult } from '../../lib/deviceScrub';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import apiClient from '../../api/client';
 
@@ -245,6 +246,29 @@ export const completeResource = createAsyncThunk<string, string>(
   },
 );
 
+/**
+ * Marks the first-run tour as seen for the *account*, using the same meta_data
+ * merge as completeResource above.
+ *
+ * That's the whole point of it living here rather than in AsyncStorage: a
+ * device-local flag re-runs the tour when the user moves to a new phone, and
+ * suppresses it for a second person signing in on a phone where someone else
+ * already saw it. Neither is what a first-run hint should do.
+ */
+export const completeTour = createAsyncThunk<void, void>(
+  'auth/completeTour',
+  async (_, { getState, rejectWithValue }) => {
+    try {
+      const user = (getState() as { auth: AuthState }).auth.user;
+      if (user?.meta_data?.tour_completed) return;
+      const meta = { ...(user?.meta_data ?? {}), tour_completed: true };
+      await accountApi.setup({ meta_data: meta });
+    } catch (e: any) {
+      return rejectWithValue(e.response?.data?.message ?? 'Failed to save tour completion');
+    }
+  },
+);
+
 // Saves (or clears, with null) the user's go-to Reach Out person. Stored on
 // meta_data alongside completed_resources so it survives reinstalls.
 export const saveReachOutContact = createAsyncThunk<ReachOutContact | null, ReachOutContact | null>(
@@ -380,6 +404,30 @@ export const deleteAccount = createAsyncThunk<string, { password: string } | { c
       console.log('[Auth] deleteAccount error response:', JSON.stringify(e.response?.data, null, 2));
       return rejectWithValue(e.response?.data?.message ?? 'Failed to delete account');
     }
+  },
+);
+
+/**
+ * The second half of deletion, dispatched once the user has seen the message
+ * deleteAccount resolved with. Returns the device to its pre-account state —
+ * background check-in stopped, push token invalidated, Health Connect access
+ * handed back, every local pref reset to its default and every stored byte
+ * dropped (see lib/deviceScrub) — and only then clears the session.
+ *
+ * The scrub deliberately runs *before* accountDeleted rather than after: the
+ * moment the session clears, RootNavigator shows Welcome, and a user who signs
+ * straight into another account would have that new token wiped by a scrub
+ * still finishing in the background.
+ *
+ * scrubDevice() never throws, so this always reaches accountDeleted() — a
+ * device that fails to scrub must still end up signed out.
+ */
+export const finalizeAccountDeletion = createAsyncThunk<ScrubResult, void>(
+  'auth/finalizeAccountDeletion',
+  async (_, { dispatch }) => {
+    const result = await scrubDevice();
+    dispatch(accountDeleted());
+    return result;
   },
 );
 
@@ -528,6 +576,15 @@ const authSlice = createSlice({
             meta_data: { ...(state.user.meta_data ?? {}), completed_resources: [...existing, action.payload] },
           };
         }
+      })
+
+      // ── First-run tour ───────────────────────────────────────────────────────
+      .addCase(completeTour.fulfilled, (state) => {
+        if (!state.user) return;
+        state.user = {
+          ...state.user,
+          meta_data: { ...(state.user.meta_data ?? {}), tour_completed: true },
+        };
       })
 
       // ── Reach Out contact ────────────────────────────────────────────────────

@@ -18,6 +18,7 @@ import type { SettingsScreenName } from './settings/types';
 import { useAppSelector } from '../../hooks/useAppSelector';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { sendMessage } from '../../store/slices/intelligenceSlice';
+import { completeTour } from '../../store/slices/authSlice';
 import { clearPendingDeepLink } from '../../store/slices/notificationsSlice';
 import BroadcastingOrb from '../../components/BroadcastingOrb';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -39,6 +40,10 @@ const TABS: { name: Tab; icon: keyof typeof Ionicons.glyphMap; iconActive: keyof
   { name: 'History',   icon: 'time-outline',             iconActive: 'time'               },
   { name: 'Resources', icon: 'cube-outline',             iconActive: 'cube'               },
 ];
+
+/** Pre-account tour flag. Only read now, to migrate existing users across (see
+ * the migration effect in HomeScreen); nothing writes it any more. */
+const LEGACY_TOUR_KEY = '@reviel:presence_tour_completed';
 
 const RESOURCE_FOLLOWUP: Record<string, string> = {
   breathing:  'I just did the breathing exercise.',
@@ -63,29 +68,47 @@ export default function HomeScreen() {
   const [settingsInitialScreen, setSettingsInitialScreen] = useState<SettingsScreenName | undefined>(undefined);
   const [resourceDeepLink, setResourceDeepLink] = useState<ResourceDeepLink>(null);
 
-  const [showTour, setShowTour] = useState(false);
+  // ── First-run tour ──────────────────────────────────────────────────────────
+  // Whether the tour has been seen is a property of the *account*, read off
+  // user.meta_data (see authSlice's completeTour). It used to be a device-local
+  // AsyncStorage flag, which got it wrong in both directions: the user was
+  // re-toured after switching phones, and a second account signing in on this
+  // phone never saw it at all.
+  const tourCompleted = user?.meta_data?.tour_completed === true;
+  // Session-local, so dismissing hides it instantly and keeps it hidden even if
+  // the server sync below is still in flight or fails.
+  const [tourDismissed, setTourDismissed] = useState(false);
+  // Gates the first render until the legacy-flag lookup resolves, so users
+  // mid-migration don't get a flash of the tour before it's suppressed.
+  const [legacyTourChecked, setLegacyTourChecked] = useState(false);
 
+  const showTour = !!user && !tourCompleted && !tourDismissed && legacyTourChecked;
+
+  // One-time migration off the device-local flag: anyone who finished the tour
+  // before it moved onto the account would otherwise be shown it a second time.
   useEffect(() => {
-    const checkTourStatus = async () => {
-      try {
-        const completed = await AsyncStorage.getItem('@reviel:presence_tour_completed');
-        if (!completed) {
-          setShowTour(true);
+    if (!user || tourCompleted) { setLegacyTourChecked(true); return; }
+    let cancelled = false;
+    AsyncStorage.getItem(LEGACY_TOUR_KEY)
+      .then((seen) => {
+        if (cancelled) return;
+        if (seen) {
+          setTourDismissed(true);
+          dispatch(completeTour());
+          AsyncStorage.removeItem(LEGACY_TOUR_KEY).catch(() => {});
         }
-      } catch (e) {
-        // Safe fallback
-      }
-    };
-    checkTourStatus();
-  }, []);
+        setLegacyTourChecked(true);
+      })
+      .catch(() => { if (!cancelled) setLegacyTourChecked(true); });
+    return () => { cancelled = true; };
+  }, [user, tourCompleted]);
 
-  const handleFinishTour = async () => {
-    try {
-      await AsyncStorage.setItem('@reviel:presence_tour_completed', 'true');
-    } catch (e) {
-      // Safe fallback
-    }
-    setShowTour(false);
+  const handleFinishTour = () => {
+    // Hide immediately, persist in the background. A failed sync must not bounce
+    // the tour back on top of the user mid-session — worst case it reappears on
+    // the next launch, which is the right way for a first-run hint to fail.
+    setTourDismissed(true);
+    dispatch(completeTour());
   };
 
   // Reset deep link when leaving Resources so normal tab nav shows the list

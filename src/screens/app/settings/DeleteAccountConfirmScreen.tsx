@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
-import { deleteAccount, accountDeleted } from '../../../store/slices/authSlice';
+import { deleteAccount, finalizeAccountDeletion } from '../../../store/slices/authSlice';
 import AppModal, { ModalButton } from '../../../components/AppModal';
 import SettingsHeader from './SettingsHeader';
 import type { SettingsNavProps } from './types';
@@ -33,12 +33,13 @@ export default function DeleteAccountConfirmScreen({ goBack }: SettingsNavProps)
       const message = await dispatch(deleteAccount({ password })).unwrap();
       // Auth state stays intact until the user dismisses this — clearing it
       // immediately would flip RootNavigator back to Welcome and unmount this
-      // screen before the confirmation could be shown.
+      // screen before the confirmation could be shown. Dismissing scrubs the
+      // device (permissions, prefs, stored data) and then clears the session.
       setModal({
         visible: true,
         title: 'Account Deleted',
         message,
-        buttons: [{ label: 'OK', onPress: () => dispatch(accountDeleted()) }],
+        buttons: [{ label: 'OK', onPress: () => dispatch(finalizeAccountDeletion()) }],
       });
     } catch (message) {
       showAlert("Couldn't Delete Account", typeof message === 'string' ? message : 'Something went wrong. Please try again.');
