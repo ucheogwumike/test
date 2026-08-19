@@ -49,7 +49,7 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
     setModal({ visible: true, title, message, buttons: [{ label: 'OK' }] });
 
   const plans = useAppSelector(s => s.billing.plans);
-  const { iapReady, subscribe, restore } = useIapSubscription();
+  const { iapReady, subscribe, restore, redeemCode } = useIapSubscription();
   useEffect(() => {
     dispatch(fetchPlans());
   }, [dispatch]);
@@ -169,6 +169,18 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
     setBusy(false);
     if (outcome === 'success') { setPaymentSuccess(true); return; }
     showAlert('Restore purchases', message ?? 'No previous subscription found on this account.');
+  };
+
+  // Apple/Google validate the code themselves in their own sheet — this app
+  // never sees it. A successful redemption unlocks the app on its own once
+  // the resulting purchase is verified (see redeemCode()'s doc comment), so
+  // there's no "success" outcome to react to here, only launch failures.
+  const redeemStoreCode = async () => {
+    setBusy(true);
+    const { outcome, message } = await redeemCode();
+    setBusy(false);
+    if (outcome === 'failed') { showAlert('Redeem code', message ?? 'Something went wrong.'); return; }
+    showAlert('Redeem code', "If your code was valid, you'll be unlocked automatically in a moment.");
   };
 
   if (paymentSuccess) {
@@ -291,6 +303,14 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
             disabled={busy}
           >
             <Text style={styles.signOutBtnText}>Restore purchases</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.signOutBtn}
+            onPress={redeemStoreCode}
+            activeOpacity={0.7}
+            disabled={busy}
+          >
+            <Text style={styles.signOutBtnText}>Redeem code</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.signOutBtn}

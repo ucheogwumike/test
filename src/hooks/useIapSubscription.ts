@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import {
   useIAP,
   finishTransaction,
   getAvailablePurchases,
+  openRedeemOfferCodeAndroid,
+  presentCodeRedemptionSheetIOS,
   ErrorCode,
   type Purchase,
   type ProductSubscription,
@@ -30,16 +32,24 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * would sell the yearly plan to someone who tapped monthly.
  *
  * Within a base plan, prefer an offer that starts free (the intro/trial offer)
- * and fall back to the plain base plan — Play only returns offers this user
- * actually qualifies for.
+ * and fall back to the first remaining offer (Play Console's priority order,
+ * or the plain base plan if nothing else qualifies) — Play only returns offers
+ * this user actually qualifies for. Base plans can carry more than one offer
+ * (e.g. a free trial alongside a separate percentage-off offer), so this must
+ * be the single source of truth for "which offer" — both the purchase (via
+ * offerTokenAndroid) and the displayed price need to agree on the same one.
  */
-function pickOfferToken(product: ProductSubscription, basePlanId: string): string | undefined {
+function selectOfferAndroid(product: ProductSubscription, basePlanId: string) {
   if (product.platform !== 'android') return undefined;
   const offers = product.subscriptionOffers.filter(
     o => o.basePlanIdAndroid === basePlanId && o.offerTokenAndroid,
   );
   const free = offers.find(o => o.pricingPhasesAndroid?.pricingPhaseList[0]?.priceAmountMicros === '0');
-  return (free ?? offers[0])?.offerTokenAndroid ?? undefined;
+  return free ?? offers[0];
+}
+
+function pickOfferToken(product: ProductSubscription, basePlanId: string): string | undefined {
+  return selectOfferAndroid(product, basePlanId)?.offerTokenAndroid ?? undefined;
 }
 
 /**
@@ -253,5 +263,47 @@ export function useIapSubscription() {
     return { outcome: 'failed', message: 'No previous subscription found on this account.' };
   }, [finalise]);
 
-  return { iapReady, connected, subscriptions, displayPriceForPlan, subscribe, restore };
+  /**
+   * Opens the store's own code-redemption UI — Apple's redemption sheet on
+   * iOS, the Play Store's promo/offer-code page on Android. Apple/Google own
+   * code entry and validation entirely; this app never sees the code. Any
+   * resulting purchase arrives through the same onPurchaseSuccess listener as
+   * an ordinary buy, which is why this doesn't need to inspect a result here
+   * — Redux (and the root navigator's gate on `billingStatus.is_active`)
+   * reacts to that on its own once finalise() verifies it.
+   *
+   * Android redeems in the separate Play Store app, so this can be
+   * backgrounded long enough to miss that listener event entirely — expo-iap
+   * itself recommends reconciling with getAvailablePurchases() on resume, so
+   * that's what the AppState listener below does via restore().
+   */
+  const redeemCode = useCallback(async (): Promise<IapResult> => {
+    if (Platform.OS === 'ios') {
+      try {
+        await presentCodeRedemptionSheetIOS();
+      } catch (e: any) {
+        return { outcome: 'failed', message: e?.message ?? 'Could not open the redeem code screen.' };
+      }
+      return { outcome: 'pending' };
+    }
+
+    let launched = false;
+    try {
+      launched = await openRedeemOfferCodeAndroid();
+    } catch (e: any) {
+      return { outcome: 'failed', message: e?.message ?? 'Could not open Google Play redeem.' };
+    }
+    if (!launched) {
+      return { outcome: 'failed', message: "Redeeming codes isn't available on this device." };
+    }
+
+    const sub = AppState.addEventListener('change', state => {
+      if (state !== 'active') return;
+      sub.remove();
+      restore();
+    });
+    return { outcome: 'pending' };
+  }, [restore]);
+
+  return { iapReady, connected, subscriptions, displayPriceForPlan, subscribe, restore, redeemCode };
 }
