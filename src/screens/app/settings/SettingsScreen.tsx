@@ -84,17 +84,34 @@ export default function SettingsScreen({ navigate, goBack }: Props) {
 
   const syncPushStatus = useCallback(async () => {
     const status = await getPushPermissionStatus();
-    setPushEnabled(status === 'granted');
+    const granted = status === 'granted';
+    setPushEnabled(granted);
+    return granted;
   }, []);
 
   useEffect(() => { syncPushStatus(); }, [syncPushStatus]);
 
-  // Re-check after the user returns from the system Settings screen.
+  // Push is the gate for every other category — when the OS grants or revokes
+  // it, mirror that across the rest rather than leaving them in a state the
+  // user never actually chose (all-on the first time permission is granted,
+  // all-off once it's revoked in OS Settings).
+  const applyPermissionToPrefs = (granted: boolean) => {
+    dispatch(syncNotificationPrefsMeta({
+      weekly_report: granted,
+      breathing_reminders: granted,
+      screen_time_alerts: granted,
+    }));
+  };
+
+  // Re-check after the user returns from the system Settings screen — this is
+  // the only place an OFF transition can be observed, since apps can't revoke
+  // OS notification permission programmatically (see handlePushToggle below).
   useEffect(() => {
-    const sub = AppState.addEventListener('change', (state) => {
+    const sub = AppState.addEventListener('change', async (state) => {
       if (state === 'active' && awaitingSettings.current) {
         awaitingSettings.current = false;
-        syncPushStatus();
+        const granted = await syncPushStatus();
+        applyPermissionToPrefs(granted);
       }
     });
     return () => sub.remove();
@@ -110,6 +127,7 @@ export default function SettingsScreen({ navigate, goBack }: Props) {
       const token = await registerForPushNotifications(); // prompts if not yet decided
       if (token) {
         setPushEnabled(true);
+        applyPermissionToPrefs(true);
         notificationsApi.registerPushToken(token).catch(() => {});
         return;
       }
@@ -141,10 +159,10 @@ export default function SettingsScreen({ navigate, goBack }: Props) {
   const notificationPrefs = user?.meta_data?.notification_prefs;
   const weeklyReport = notificationPrefs?.weekly_report ?? false;
   const breathingReminders = notificationPrefs?.breathing_reminders ?? false;
+  const screenTimeAlerts = notificationPrefs?.screen_time_alerts ?? false;
   const setWeeklyReport = (value: boolean) => dispatch(syncNotificationPrefsMeta({ weekly_report: value }));
   const setBreathingReminders = (value: boolean) => dispatch(syncNotificationPrefsMeta({ breathing_reminders: value }));
-
-  const [screenTimeAlerts,    setScreenTimeAlerts]    = useState(false);
+  const setScreenTimeAlerts = (value: boolean) => dispatch(syncNotificationPrefsMeta({ screen_time_alerts: value }));
 
   const [modal, setModal] = useState<{
     visible: boolean; title: string; message: string; buttons: ModalButton[];

@@ -47,6 +47,7 @@ export interface ConnectedIntegrationsMeta {
 export interface NotificationPrefsMeta {
   weekly_report?: boolean;
   breathing_reminders?: boolean;
+  screen_time_alerts?: boolean;
 }
 
 // ─── Common API envelope ──────────────────────────────────────────────────────

@@ -615,7 +615,7 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, {opacity: 1}]}>
       <View style={styles.mainContent}>
 
         {/* ── Empty state orb ────────────────────────────────────────────── */}

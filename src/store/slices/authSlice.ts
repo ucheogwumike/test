@@ -10,6 +10,11 @@ import apiClient from '../../api/client';
 /** Set once the stored token has been rewritten as AFTER_FIRST_UNLOCK. */
 const TOKEN_ACCESSIBILITY_MIGRATED_KEY = 'reviel_token_accessibility_migrated';
 
+export interface PendingPasswordReset {
+  token: string;
+  userId: string;
+}
+
 interface AuthState {
   user: User | null;
   token: string | null;
@@ -23,6 +28,10 @@ interface AuthState {
   isHydrating: boolean;
   isLoading: boolean;
   error: string | null;
+  /** Set from the reset-password deep link (reviel://auth/reset-password?token=…&user_id=…)
+   *  before AuthNavigator has necessarily mounted the target screen; consumed
+   *  and cleared once it navigates there. Mirrors notificationsSlice.pendingDeepLink. */
+  pendingPasswordReset: PendingPasswordReset | null;
 }
 
 const initialState: AuthState = {
@@ -38,6 +47,7 @@ const initialState: AuthState = {
   isHydrating: true,
   isLoading: false,
   error: null,
+  pendingPasswordReset: null,
 };
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -459,6 +469,13 @@ const authSlice = createSlice({
       state.setupComplete = true;
     },
 
+    setPendingPasswordReset: (state, action: PayloadAction<PendingPasswordReset>) => {
+      state.pendingPasswordReset = action.payload;
+    },
+    clearPendingPasswordReset: (state) => {
+      state.pendingPasswordReset = null;
+    },
+
     // Dispatched once the caller has shown the deleteAccount success message
     // to the user — clears the session, which flips RootNavigator to the
     // Welcome screen (see navigation/index.tsx).
@@ -639,5 +656,8 @@ const authSlice = createSlice({
   },
 });
 
-export const { clearError, confirmAuth, markSetupComplete, setVerificationToken, accountDeleted } = authSlice.actions;
+export const {
+  clearError, confirmAuth, markSetupComplete, setVerificationToken, accountDeleted,
+  setPendingPasswordReset, clearPendingPasswordReset,
+} = authSlice.actions;
 export default authSlice.reducer;

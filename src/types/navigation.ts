@@ -21,6 +21,7 @@ export type AuthStackParamList = {
   Paywall: undefined;
   PremiumPlans: undefined;
   ForgotPassword: undefined;
+  ResetPassword: { token: string; userId: string };
   PatternAfterOnboarding: undefined;
 };
 
@@ -41,6 +42,7 @@ export type OnboardingLoadingScreenProps = NativeStackScreenProps<AuthStackParam
 export type PaywallScreenProps           = NativeStackScreenProps<AuthStackParamList, 'Paywall'>;
 export type PremiumPlansScreenProps      = NativeStackScreenProps<AuthStackParamList, 'PremiumPlans'>;
 export type ForgotPasswordScreenProps    = NativeStackScreenProps<AuthStackParamList, 'ForgotPassword'>;
+export type ResetPasswordScreenProps     = NativeStackScreenProps<AuthStackParamList, 'ResetPassword'>;
 export type PatternAfterOnboardingScreenProps = NativeStackScreenProps<AuthStackParamList, 'PatternAfterOnboarding'>;
 export type HomeScreenProps       = NativeStackScreenProps<AppStackParamList, 'Home'>;
 export type NotificationRevealScreenProps  = NativeStackScreenProps<AppStackParamList, 'NotificationReveal'>;

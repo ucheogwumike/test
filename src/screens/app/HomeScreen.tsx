@@ -276,13 +276,23 @@ export default function HomeScreen() {
         )}
 
         {/* ── Tab content ──────────────────────────────────────────────── */}
-        <KeyboardAvoidingView
-          style={styles.content}
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 88}
-        >
-          {renderTab()}
-        </KeyboardAvoidingView>
+        {/* Only Presence has a real composer that needs keyboard avoidance —
+            wrapping every tab in this made keyboard-frame events (even ones
+            from an unrelated stale screen, e.g. Settings' Modal not unmounting
+            its children) shift whichever tab happened to be on screen. */}
+        {activeTab === 'Presence' ? (
+          <KeyboardAvoidingView
+            style={styles.content}
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+            keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 88}
+          >
+            {renderTab()}
+          </KeyboardAvoidingView>
+        ) : (
+          <View style={styles.content}>
+            {renderTab()}
+          </View>
+        )}
       </View>
 
       {/* ── Tab bar ────────────────────────────────────────────────────── */}
@@ -333,6 +343,7 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    backgroundColor: 'rgba(4, 12, 28, 0.35)',
   },
   presenceOverlay: {
     ...StyleSheet.absoluteFillObject,

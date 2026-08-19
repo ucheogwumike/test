@@ -4,7 +4,7 @@ import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAppSelector } from '../hooks/useAppSelector';
 import { useAppDispatch } from '../hooks/useAppDispatch';
-import { hydrateAuth, loginWithGoogle, checkSetup, syncIntegrationMeta } from '../store/slices/authSlice';
+import { hydrateAuth, loginWithGoogle, checkSetup, syncIntegrationMeta, setPendingPasswordReset } from '../store/slices/authSlice';
 import {
   fetchGoogleHealthStatus,
   fetchCalendarStatus,
@@ -199,6 +199,20 @@ export default function RootNavigator() {
         dispatch(fetchSpotifyStatus());
         notificationsApi.trigger('integration_connected', 'spotify').catch(() => {});
         dispatch(syncIntegrationMeta({ spotify: { connected: true } }));
+      } else if (url.startsWith('reviel://auth/reset-password')) {
+        // Signed-out flow — AuthNavigator isn't guaranteed to be mounted yet
+        // (or, if it is, we don't have a nav ref to it here), so this only
+        // stashes the token; AuthNavigator's own effect does the navigating
+        // once it's up (see navigation/AuthNavigator.tsx).
+        const query = url.split('?')[1] ?? '';
+        const params: Record<string, string> = {};
+        query.split('&').forEach(pair => {
+          const [k, v] = pair.split('=');
+          if (k) params[decodeURIComponent(k)] = decodeURIComponent(v ?? '');
+        });
+        if (params.token) {
+          dispatch(setPendingPasswordReset({ token: params.token, userId: params.user_id ?? '' }));
+        }
       }
     };
 

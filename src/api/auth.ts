@@ -15,6 +15,11 @@ export interface RegisterPayload {
   role?: 'guest' | 'user' | 'admin';
 }
 
+export interface ResetPasswordPayload {
+  token: string;
+  new_password: string;
+}
+
 export const oauthApi = {
   getGoogleAuthUrl: () =>
     apiClient.get<ApiEnvelope<{ auth_url: string; state: string }>>(
@@ -49,9 +54,16 @@ export const authApi = {
       { headers: { Authorization: `Bearer ${token}` } },
     ),
 
-  resendCode: (email: string) =>
-    apiClient.post<ApiEnvelope>('/api/auth/v1/resend/verification/code', { email }),
+  resendVerificationCode: (verificationToken: string) =>
+    apiClient.post<ApiEnvelope>(
+      '/api/auth/v1/verify/user/authentication/code/resend',
+      {},
+      { headers: { Authorization: `Bearer ${verificationToken}` } },
+    ),
 
   forgotPassword: (email: string) =>
     apiClient.post<ApiEnvelope>('/api/auth/v1/forgot-password', { email }),
+
+  resetPassword: (payload: ResetPasswordPayload) =>
+    apiClient.post<ApiEnvelope>('/api/auth/v1/reset-password', payload),
 };
