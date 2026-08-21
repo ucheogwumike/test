@@ -268,16 +268,18 @@ export function useIapSubscription() {
    * iOS, the Play Store's promo/offer-code page on Android. Apple/Google own
    * code entry and validation entirely; this app never sees the code. Any
    * resulting purchase arrives through the same onPurchaseSuccess listener as
-   * an ordinary buy, which is why this doesn't need to inspect a result here
-   * — Redux (and the root navigator's gate on `billingStatus.is_active`)
-   * reacts to that on its own once finalise() verifies it.
+   * an ordinary buy, and Redux updates on its own once finalise() verifies it
+   * — but the *screen* doesn't necessarily re-render off that alone (e.g. the
+   * first-run onboarding stack only advances past Paywall when told to, it
+   * doesn't watch billingStatus), so the Android path below reports back via
+   * `onRedeemed` once restore() actually settles.
    *
    * Android redeems in the separate Play Store app, so this can be
    * backgrounded long enough to miss that listener event entirely — expo-iap
    * itself recommends reconciling with getAvailablePurchases() on resume, so
    * that's what the AppState listener below does via restore().
    */
-  const redeemCode = useCallback(async (): Promise<IapResult> => {
+  const redeemCode = useCallback(async (onRedeemed?: (result: IapResult) => void): Promise<IapResult> => {
     if (Platform.OS === 'ios') {
       try {
         await presentCodeRedemptionSheetIOS();
@@ -300,7 +302,7 @@ export function useIapSubscription() {
     const sub = AppState.addEventListener('change', state => {
       if (state !== 'active') return;
       sub.remove();
-      restore();
+      restore().then(result => onRedeemed?.(result));
     });
     return { outcome: 'pending' };
   }, [restore]);

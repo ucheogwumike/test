@@ -1,14 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, Platform } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, Platform, RefreshControl } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { useAppSelector } from '../../hooks/useAppSelector';
 import { confirmAuth, markSetupComplete } from '../../store/slices/authSlice';
 import {
-  startCheckout, confirmSubscriptionActive, fetchSubscriptionStatus, fetchPlans,
+  startCheckout, confirmSubscriptionActive, fetchSubscriptionStatus, fetchPlans, fetchUnifiedStatus,
 } from '../../store/slices/billingSlice';
 import { openBillingUrl } from '../../lib/billingCheckout';
+import { googlePlayApi } from '../../api/account';
 import { useIapSubscription } from '../../hooks/useIapSubscription';
 import AppModal, { ModalButton } from '../../components/AppModal';
 import PaymentSuccessScreen from './PaymentSuccessScreen';
@@ -47,9 +48,29 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
   const billingPlans = useAppSelector(s => s.billing.plans);
   const plansLoading = useAppSelector(s => s.billing.plansLoading);
   const { iapReady, subscribe } = useIapSubscription();
+  const [refreshing, setRefreshing] = useState(false);
   useEffect(() => {
     dispatch(fetchPlans());
   }, [dispatch]);
+
+  // DEBUG: log both status endpoints to compare what the unified view and the
+  // raw Google Play record report for this user. Runs on load and again on
+  // pull-to-refresh, so you can drag-to-reload right after a purchase/redeem
+  // attempt and see fresh log lines without leaving the screen.
+  const logDebugStatus = async () => {
+    await dispatch(fetchUnifiedStatus())
+      .then(res => console.log('[PremiumPlans] GET /subscription/status ->', JSON.stringify(res.payload ?? (res as any).error)))
+      .catch(e => console.log('[PremiumPlans] GET /subscription/status error', e));
+    await googlePlayApi.getStatus()
+      .then(res => console.log('[PremiumPlans] GET /google-play/status ->', JSON.stringify(res.data)))
+      .catch(e => console.log('[PremiumPlans] GET /google-play/status error', e?.response?.data ?? e?.message ?? e));
+  };
+  useEffect(() => { logDebugStatus(); }, [dispatch]);
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await logDebugStatus();
+    setRefreshing(false);
+  };
 
   // Live catalogue, paid plans only, cheapest first — replaces the old
   // hardcoded elite/elite_plus price list.
@@ -163,6 +184,7 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
         style={styles.scroll}
         contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}
         showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#ffffff" />}
       >
         <View style={styles.premiumPill}>
           <Ionicons name="lock-closed" size={13} color={GOLD} />

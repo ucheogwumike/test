@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, Platform, Modal, TextInput, Pressable } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, Platform, Modal, TextInput, Pressable, RefreshControl } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
@@ -7,9 +7,10 @@ import { useAppSelector } from '../../hooks/useAppSelector';
 import { confirmAuth, markSetupComplete, logout } from '../../store/slices/authSlice';
 import {
   startCheckout, validateCoupon, confirmSubscriptionActive,
-  fetchSubscriptionStatus, fetchPlans, debugForceActiveSubscription,
+  fetchSubscriptionStatus, fetchPlans, debugForceActiveSubscription, fetchUnifiedStatus,
 } from '../../store/slices/billingSlice';
 import { openBillingUrl } from '../../lib/billingCheckout';
+import { googlePlayApi } from '../../api/account';
 import { useIapSubscription } from '../../hooks/useIapSubscription';
 import AppModal, { ModalButton } from '../../components/AppModal';
 import PaymentSuccessScreen from './PaymentSuccessScreen';
@@ -50,9 +51,29 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
 
   const plans = useAppSelector(s => s.billing.plans);
   const { iapReady, subscribe, restore, redeemCode } = useIapSubscription();
+  const [refreshing, setRefreshing] = useState(false);
   useEffect(() => {
     dispatch(fetchPlans());
   }, [dispatch]);
+
+  // DEBUG: log both status endpoints to compare what the unified view and the
+  // raw Google Play record report for this user. Runs on load and again on
+  // pull-to-refresh, so you can drag-to-reload right after a purchase/redeem
+  // attempt and see fresh log lines without leaving the screen.
+  const logDebugStatus = async () => {
+    await dispatch(fetchUnifiedStatus())
+      .then(res => console.log('[Paywall] GET /subscription/status ->', JSON.stringify(res.payload ?? (res as any).error)))
+      .catch(e => console.log('[Paywall] GET /subscription/status error', e));
+    await googlePlayApi.getStatus()
+      .then(res => console.log('[Paywall] GET /google-play/status ->', JSON.stringify(res.data)))
+      .catch(e => console.log('[Paywall] GET /google-play/status error', e?.response?.data ?? e?.message ?? e));
+  };
+  useEffect(() => { logDebugStatus(); }, [dispatch]);
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await logDebugStatus();
+    setRefreshing(false);
+  };
 
   // Entry-level paid plan (lowest tier above "free") — this screen's quick-start
   // CTA always offers that one; "Choose a plan" is where the user picks another.
@@ -172,12 +193,17 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
   };
 
   // Apple/Google validate the code themselves in their own sheet — this app
-  // never sees it. A successful redemption unlocks the app on its own once
-  // the resulting purchase is verified (see redeemCode()'s doc comment), so
-  // there's no "success" outcome to react to here, only launch failures.
+  // never sees it. On iOS that's the whole story (see redeemCode()'s doc
+  // comment). On Android the redemption happens in the separate Play Store
+  // app, so the result comes back later via onRedeemed once restore() has
+  // actually verified the purchase — that's what flips paymentSuccess here,
+  // since nothing else on this screen is watching billingStatus.
   const redeemStoreCode = async () => {
     setBusy(true);
-    const { outcome, message } = await redeemCode();
+    const { outcome, message } = await redeemCode((result) => {
+      if (result.outcome === 'success') { setPaymentSuccess(true); return; }
+      if (result.outcome === 'failed') { showAlert('Redeem code', result.message ?? 'Something went wrong.'); }
+    });
     setBusy(false);
     if (outcome === 'failed') { showAlert('Redeem code', message ?? 'Something went wrong.'); return; }
     showAlert('Redeem code', "If your code was valid, you'll be unlocked automatically in a moment.");
@@ -195,6 +221,7 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
         style={styles.scroll}
         contentContainerStyle={{ paddingTop: insets.top + 20, paddingBottom: insets.bottom + 20 }}
         showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#ffffff" />}
       >
         <Text style={styles.eyebrow}>BEFORE YOU START</Text>
 
