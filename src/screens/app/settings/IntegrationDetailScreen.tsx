@@ -120,7 +120,15 @@ const ORIGIN_META: Record<string, { label: string; icon: string }> = {
 };
 
 function originMeta(pkg: string): { label: string; icon: string } {
-  return ORIGIN_META[pkg] ?? { label: pkg, icon: 'ellipse-outline' };
+  if (ORIGIN_META[pkg]) return ORIGIN_META[pkg];
+  // Health Connect tags data it attributes directly to the phone (no
+  // originating app) with a synthetic com.android.healthconnect.phone.<hash>
+  // id rather than a real package name — show it as "This phone" instead of
+  // the raw hash.
+  if (pkg.startsWith('com.android.healthconnect.phone')) {
+    return { label: 'This phone', icon: 'phone-portrait-outline' };
+  }
+  return { label: pkg, icon: 'ellipse-outline' };
 }
 
 function SourceRadio({ selected, icon, title, desc, badge, onPress }: {
@@ -133,7 +141,7 @@ function SourceRadio({ selected, icon, title, desc, badge, onPress }: {
       </View>
       <View style={styles.radioBody}>
         <View style={styles.radioTitleRow}>
-          <Text style={styles.readTitle}>{title}</Text>
+          <Text style={styles.readTitle} numberOfLines={1} ellipsizeMode="middle">{title}</Text>
           {badge && (
             <View style={styles.badge}><Text style={styles.badgeText}>{badge}</Text></View>
           )}
@@ -567,7 +575,7 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   readBody: { flex: 1, gap: 3 },
-  readTitle: { fontSize: 14, fontWeight: '600', color: '#ffffff' },
+  readTitle: { fontSize: 14, fontWeight: '600', color: '#ffffff', flexShrink: 1 },
   readDesc:  { fontSize: 12, color: 'rgba(255,255,255,0.5)', lineHeight: 18 },
   divider: { height: 1, backgroundColor: 'rgba(255,255,255,0.07)', marginHorizontal: 14 },
 
@@ -588,6 +596,7 @@ const styles = StyleSheet.create({
   radioBody: { flex: 1, gap: 3 },
   radioTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   badge: {
+    flexShrink: 0,
     backgroundColor: 'rgba(74,222,128,0.15)',
     borderRadius: 6,
     paddingHorizontal: 6,

@@ -53,21 +53,34 @@ export async function registerForPushNotifications(): Promise<string | null> {
   return token.data;
 }
 
-// Backend only ever sends `type` (category enum) + `ref_id` (opaque token) — see firebase.py payload discipline.
+// Backend only ever sends `type` (category enum) + `ref_id` (opaque token) in the
+// data payload — see firebase.py payload discipline. The notification's `message`
+// is the OS-level alert body, which may itself be a JSON string (see
+// utils/notificationMessage.ts) for structured (e.g. INAPP) notifications.
 export interface NotificationTapData {
   type?: string;
   ref_id?: string;
+  message?: string;
+}
+
+function extractTapData(response: Notifications.NotificationResponse): NotificationTapData {
+  const data = response.notification.request.content.data as { type?: string; ref_id?: string };
+  return {
+    type: data?.type,
+    ref_id: data?.ref_id,
+    message: response.notification.request.content.body ?? undefined,
+  };
 }
 
 // Fires when the user taps a notification while the app is running (foreground or backgrounded).
 export function addNotificationResponseListener(callback: (data: NotificationTapData) => void) {
   return Notifications.addNotificationResponseReceivedListener((response) => {
-    callback(response.notification.request.content.data as NotificationTapData);
+    callback(extractTapData(response));
   });
 }
 
 // Cold start: the tap that launched the app is not delivered to the listener above, so it must be polled once on mount.
 export async function getLastNotificationResponse(): Promise<NotificationTapData | null> {
   const response = await Notifications.getLastNotificationResponseAsync();
-  return response ? (response.notification.request.content.data as NotificationTapData) : null;
+  return response ? extractTapData(response) : null;
 }

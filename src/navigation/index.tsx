@@ -21,6 +21,7 @@ import {
 import { registerPresenceTask, unregisterPresenceTask } from '../tasks/presenceTask';
 import { notificationsApi } from '../api/account';
 import { setPendingDeepLink } from '../store/slices/notificationsSlice';
+import { isWeeklyRecapNotification } from '../utils/notificationMessage';
 import type { NotificationCategory } from '../types/api';
 import AuthNavigator from './AuthNavigator';
 import AppNavigator from './AppNavigator';
@@ -70,7 +71,7 @@ const SCREEN_OPTIONS = {
 } as const;
 
 const NOTIFICATION_CATEGORIES = new Set<NotificationCategory>([
-  'behavioral', 'calendar', 'signal', 'pattern', 'inapp', 'crisis',
+  'behavioral', 'calendar', 'signal', 'pattern', 'inapp', 'checkin', 'reviel_checkin', 'crisis',
 ]);
 
 function parseOAuthCallback(url: string): { token?: string; sessionId?: string } | null {
@@ -136,11 +137,36 @@ export default function RootNavigator() {
 
   // Route notification taps: cold-start launch (getLastNotificationResponseAsync) plus taps
   // while running (foreground/background). Both funnel into the same redux deep-link slot,
-  // which HomeScreen consumes once it's mounted (crisis -> Connect UI, else -> reveal screen).
+  // which HomeScreen consumes once it's mounted (crisis -> Connect UI, weekly-reflection
+  // INAPP -> WeeklyRecap, everything else -> Presence tab with a chat seeded from the
+  // notification's reveal, fetched by ref_id once HomeScreen picks this up).
+  //
+  // The push payload only ever carries `type` + `ref_id` (see firebase.py's payload
+  // discipline) — `data.message` is the OS alert body, i.e. the safe lock_screen_line
+  // text, which is plain text for every category. It's enough on its own to catch the
+  // weekly-reflection phrase, but the richer display_title/display_message/
+  // context_data.question (reviel_checkin only) live in the reveal, fetched post-tap.
   useEffect(() => {
     const handleTap = (data: NotificationTapData) => {
       if (!data.ref_id || !data.type || !NOTIFICATION_CATEGORIES.has(data.type as NotificationCategory)) return;
-      dispatch(setPendingDeepLink({ type: data.type as NotificationCategory, ref_id: data.ref_id }));
+      const category = data.type as NotificationCategory;
+
+      if (category === 'crisis') {
+        dispatch(setPendingDeepLink({ kind: 'crisis' }));
+        return;
+      }
+
+      if (isWeeklyRecapNotification(category, data.message)) {
+        dispatch(setPendingDeepLink({ kind: 'weekly_recap' }));
+        return;
+      }
+
+      dispatch(setPendingDeepLink({
+        kind: 'chat',
+        ref_id: data.ref_id,
+        category,
+        fallbackMessage: data.message ?? '',
+      }));
     };
 
     getLastNotificationResponse().then((data) => { if (data) handleTap(data); });

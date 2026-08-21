@@ -81,7 +81,7 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
       //   return;
       // }
       try {
-        const { data } = await authApi.login({ email: email.trim(), password });
+        const { data } = await authApi.login({ email: email.trim(), password, remember_me: true });
         const token = data.data!.token;
         dispatch(setVerificationToken(token));
       } catch {}

@@ -17,9 +17,10 @@ import SettingsNavigator from './settings/SettingsNavigator';
 import type { SettingsScreenName } from './settings/types';
 import { useAppSelector } from '../../hooks/useAppSelector';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
-import { sendMessage } from '../../store/slices/intelligenceSlice';
+import { sendMessage, startChatSession } from '../../store/slices/intelligenceSlice';
 import { completeTour } from '../../store/slices/authSlice';
-import { clearPendingDeepLink } from '../../store/slices/notificationsSlice';
+import { clearPendingDeepLink, fetchNotificationReveal } from '../../store/slices/notificationsSlice';
+import { parseNotificationReveal } from '../../utils/notificationMessage';
 import BroadcastingOrb from '../../components/BroadcastingOrb';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import TourGuide from '../../../components/TourGuide';
@@ -61,6 +62,7 @@ export default function HomeScreen() {
   const chatError   = useAppSelector((s) => s.intelligence.error);
   const user        = useAppSelector((s) => s.auth.user);
   const pendingDeepLink = useAppSelector((s) => s.notifications.pendingDeepLink);
+  const chatSessionId = useAppSelector((s) => s.intelligence.chatSessionId);
   const hasMessages = messages.length > 0;
   const [activeTab, setActiveTab] = useState<Tab>('Presence');
   const [themeDrawerOpen,    setThemeDrawerOpen]    = useState(false);
@@ -154,16 +156,44 @@ export default function HomeScreen() {
   }, []);
 
   // Consume a notification tap (or cold-start launch) routed here via redux by RootNavigator.
-  // Crisis bypasses the reveal screen entirely and goes straight to the Connect/reach-out UI.
+  // Crisis bypasses the app entirely and goes straight to the Connect/reach-out UI; a
+  // weekly-reflection INAPP notification goes straight to the recap screen; everything else
+  // switches to the Presence tab, fetches the reveal by ref_id, and forwards it to REVIEL as
+  // a silent system turn — mirroring what handleResourceReturn already does below, and what
+  // the backend's build_two_layer_output doc comment describes as the intended client flow
+  // ("fetches the full envelope ... then renders display_title/message and forwards
+  // reviel_payload to REVIEL"). primary_instruction (reviel_checkin notifications) already
+  // reads as a ready-to-send instruction; other categories' reveal is plain copy_bank text.
   useEffect(() => {
     if (!pendingDeepLink) return;
-    if (pendingDeepLink.type === 'crisis') {
+    if (pendingDeepLink.kind === 'crisis') {
       goToReachOut();
+    } else if (pendingDeepLink.kind === 'weekly_recap') {
+      navigation.navigate('WeeklyRecap');
     } else {
-      navigation.navigate('NotificationReveal', { ref_id: pendingDeepLink.ref_id, category: pendingDeepLink.type });
+      setActiveTab('Presence');
+      const { ref_id, fallbackMessage } = pendingDeepLink;
+      (async () => {
+        let seedText = fallbackMessage.trim();
+        try {
+          const reveal = await dispatch(fetchNotificationReveal(ref_id)).unwrap();
+          const parsed = parseNotificationReveal(reveal.reveal);
+          seedText = (parsed.primaryInstruction ?? parsed.displayMessage ?? parsed.plainText ?? seedText).trim();
+        } catch {
+          // Reveal fetch failed — fall back to the plain lock_screen_line text from the tap.
+        }
+        if (!seedText) return;
+        const sessionId = chatSessionId ?? await dispatch(startChatSession({ user_id: user?.user_id ?? 'anonymous' })).unwrap().catch(() => null);
+        dispatch(sendMessage({
+          message: `[System] ${seedText}`,
+          user_id: user?.user_id ?? 'anonymous',
+          silent: true,
+          chat_session_id: sessionId,
+        }));
+      })();
     }
     dispatch(clearPendingDeepLink());
-  }, [pendingDeepLink, goToReachOut, navigation, dispatch]);
+  }, [pendingDeepLink, goToReachOut, navigation, dispatch, chatSessionId, user]);
 
   const handleResourceReturn = useCallback((resource: string) => {
     setActiveTab('Presence');

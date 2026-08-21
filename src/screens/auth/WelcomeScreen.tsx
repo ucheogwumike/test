@@ -3,7 +3,6 @@ import {
   View,
   Text,
   TouchableOpacity,
-  Pressable,
   StyleSheet,
   Animated,
   Platform,
@@ -65,6 +64,11 @@ export default function WelcomeScreen({ navigation }: WelcomeScreenProps) {
   };
 
   useEffect(() => {
+    const timer = setTimeout(() => setStarted(true), 1000);
+    return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
     if (!started) return;
 
     const { width: layoutWidth, height: layoutHeight } = layoutSize;
@@ -114,15 +118,14 @@ export default function WelcomeScreen({ navigation }: WelcomeScreenProps) {
     <View style={styles.container} onLayout={handleContainerLayout}>
       {/* SVG White Masking Overlay using viewBox zoom for perfect vector sharpness */}
       {!animFinished && (
-        <Pressable
+        <View
           style={[
             StyleSheet.absoluteFillObject,
             {
               opacity: overlayOpacity,
             }
           ]}
-          pointerEvents={started ? 'none' : 'auto'}
-          onPress={() => setStarted(true)}
+          pointerEvents="none"
         >
           <Svg
             width="100%"
@@ -153,7 +156,7 @@ export default function WelcomeScreen({ navigation }: WelcomeScreenProps) {
             {/* Opaque white rect masked by our cutout welcomeMask */}
             <Rect x={0} y={0} width={layoutSize.width} height={layoutSize.height} fill="#ffffff" mask="url(#welcomeMask)" />
           </Svg>
-        </Pressable>
+        </View>
       )}
 
       {/* Main Content Container (fades in as zoom completes) */}

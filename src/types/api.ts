@@ -481,7 +481,7 @@ export interface CompletionStatus {
 
 // ─── Notifications ────────────────────────────────────────────────────────────
 
-export type NotificationCategory = 'behavioral' | 'calendar' | 'signal' | 'pattern' | 'inapp' | 'crisis';
+export type NotificationCategory = 'behavioral' | 'calendar' | 'signal' | 'pattern' | 'inapp' | 'checkin' | 'reviel_checkin' | 'crisis';
 
 export interface NotificationReveal {
   ref_id: string;
