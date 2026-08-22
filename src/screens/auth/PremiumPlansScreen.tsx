@@ -6,7 +6,7 @@ import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { useAppSelector } from '../../hooks/useAppSelector';
 import { confirmAuth, markSetupComplete } from '../../store/slices/authSlice';
 import {
-  startCheckout, confirmSubscriptionActive, fetchSubscriptionStatus, fetchPlans, fetchUnifiedStatus,
+  startCheckout, confirmSubscriptionActive, fetchPlans, fetchUnifiedStatus,
 } from '../../store/slices/billingSlice';
 import { openBillingUrl } from '../../lib/billingCheckout';
 import { googlePlayApi } from '../../api/account';
@@ -61,8 +61,8 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
     await dispatch(fetchUnifiedStatus())
       .then(res => console.log('[PremiumPlans] GET /subscription/status ->', JSON.stringify(res.payload ?? (res as any).error)))
       .catch(e => console.log('[PremiumPlans] GET /subscription/status error', e));
-    await googlePlayApi.getStatus()
-      .then(res => console.log('[PremiumPlans] GET /google-play/status ->', JSON.stringify(res.data)))
+    await googlePlayApi.getStatus(true)
+      .then(res => console.log('[PremiumPlans] GET /google-play/status?refresh=true ->', JSON.stringify(res.data)))
       .catch(e => console.log('[PremiumPlans] GET /google-play/status error', e?.response?.data ?? e?.message ?? e));
   };
   useEffect(() => { logDebugStatus(); }, [dispatch]);
@@ -104,8 +104,11 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
 
   // Redux billing state disagreed with the server (it said "already active") —
   // re-sync so the root navigator doesn't route back here as "not subscribed".
+  // Must be the *unified* status, not the Stripe-only one: a Google Play
+  // subscriber has no Stripe subscription at all, so the Stripe endpoint
+  // would report them inactive and strand them right back on the paywall.
   const enterAppAlreadySubscribed = () => {
-    dispatch(fetchSubscriptionStatus(true));
+    dispatch(fetchUnifiedStatus());
     enterApp();
   };
 

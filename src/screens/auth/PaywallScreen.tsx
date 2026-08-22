@@ -7,7 +7,7 @@ import { useAppSelector } from '../../hooks/useAppSelector';
 import { confirmAuth, markSetupComplete, logout } from '../../store/slices/authSlice';
 import {
   startCheckout, validateCoupon, confirmSubscriptionActive,
-  fetchSubscriptionStatus, fetchPlans, debugForceActiveSubscription, fetchUnifiedStatus,
+  fetchPlans, debugForceActiveSubscription, fetchUnifiedStatus,
 } from '../../store/slices/billingSlice';
 import { openBillingUrl } from '../../lib/billingCheckout';
 import { googlePlayApi } from '../../api/account';
@@ -64,8 +64,8 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
     await dispatch(fetchUnifiedStatus())
       .then(res => console.log('[Paywall] GET /subscription/status ->', JSON.stringify(res.payload ?? (res as any).error)))
       .catch(e => console.log('[Paywall] GET /subscription/status error', e));
-    await googlePlayApi.getStatus()
-      .then(res => console.log('[Paywall] GET /google-play/status ->', JSON.stringify(res.data)))
+    await googlePlayApi.getStatus(true)
+      .then(res => console.log('[Paywall] GET /google-play/status?refresh=true ->', JSON.stringify(res.data)))
       .catch(e => console.log('[Paywall] GET /google-play/status error', e?.response?.data ?? e?.message ?? e));
   };
   useEffect(() => { logDebugStatus(); }, [dispatch]);
@@ -89,9 +89,11 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
 
   const goToPatterns = () => {
     // Redux billing state disagreed with the server (it said "already active") —
-    // re-sync so the root navigator doesn't route back here as "not subscribed",
-    // then continue straight into the app (PatternAfterOnboarding is disconnected).
-    dispatch(fetchSubscriptionStatus(true));
+    // re-sync so the root navigator doesn't route back here as "not subscribed".
+    // Must be the *unified* status, not the Stripe-only one: a Google Play
+    // subscriber has no Stripe subscription at all, so the Stripe endpoint
+    // would report them inactive and strand them right back on the paywall.
+    dispatch(fetchUnifiedStatus());
     enterApp();
   };
 

@@ -6,7 +6,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import {
-  fetchSubscriptionStatus,
   fetchUnifiedStatus,
   openBillingPortal,
   cancelSubscription,
@@ -80,7 +79,11 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
   }>({ visible: false, title: '', message: '', buttons: [] });
   const closeModal = () => setModal(m => ({ ...m, visible: false }));
 
-  const refresh = () => dispatch(fetchSubscriptionStatus(true));
+  // Must be the *unified* status, not the Stripe-only one: a Google Play
+  // subscriber has no Stripe subscription at all, so the Stripe endpoint
+  // would report them inactive and — since RootNavigator reads this same
+  // state.billing.status — bounce them straight back out to the paywall.
+  const refresh = () => dispatch(fetchUnifiedStatus());
 
   // DEBUG: log both status endpoints to compare what the unified view and the
   // raw Google Play record report for this user.
@@ -88,8 +91,8 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
     await dispatch(fetchUnifiedStatus())
       .then(res => console.log('[Subscription] GET /subscription/status ->', JSON.stringify(res.payload ?? (res as any).error)))
       .catch(e => console.log('[Subscription] GET /subscription/status error', e));
-    await googlePlayApi.getStatus()
-      .then(res => console.log('[Subscription] GET /google-play/status ->', JSON.stringify(res.data)))
+    await googlePlayApi.getStatus(true)
+      .then(res => console.log('[Subscription] GET /google-play/status?refresh=true ->', JSON.stringify(res.data)))
       .catch(e => console.log('[Subscription] GET /google-play/status error', e?.response?.data ?? e?.message ?? e));
   };
 
