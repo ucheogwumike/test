@@ -7,11 +7,13 @@ import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import {
   fetchSubscriptionStatus,
+  fetchUnifiedStatus,
   openBillingPortal,
   cancelSubscription,
   fetchPlans,
 } from '../../../store/slices/billingSlice';
 import { openBillingUrl } from '../../../lib/billingCheckout';
+import { googlePlayApi } from '../../../api/account';
 import { useIapSubscription } from '../../../hooks/useIapSubscription';
 import AppModal, { ModalButton } from '../../../components/AppModal';
 import SettingsHeader from './SettingsHeader';
@@ -80,15 +82,26 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
 
   const refresh = () => dispatch(fetchSubscriptionStatus(true));
 
+  // DEBUG: log both status endpoints to compare what the unified view and the
+  // raw Google Play record report for this user.
+  const logDebugStatus = async () => {
+    await dispatch(fetchUnifiedStatus())
+      .then(res => console.log('[Subscription] GET /subscription/status ->', JSON.stringify(res.payload ?? (res as any).error)))
+      .catch(e => console.log('[Subscription] GET /subscription/status error', e));
+    await googlePlayApi.getStatus()
+      .then(res => console.log('[Subscription] GET /google-play/status ->', JSON.stringify(res.data)))
+      .catch(e => console.log('[Subscription] GET /google-play/status error', e?.response?.data ?? e?.message ?? e));
+  };
+
   // Skip a real refetch on mount while showing the dev "Skip" fake status —
   // otherwise it's immediately overwritten by the server's real (unsubscribed)
   // answer. Pull-to-refresh still always fetches the real one (see below).
-  useEffect(() => { if (!isDebugStatus) refresh(); }, []);
+  useEffect(() => { if (!isDebugStatus) refresh(); logDebugStatus(); }, []);
   useEffect(() => { dispatch(fetchPlans()); }, [dispatch]);
 
   const onPullToRefresh = async () => {
     setRefreshing(true);
-    await refresh();
+    await Promise.all([refresh(), logDebugStatus()]);
     setRefreshing(false);
   };
 
