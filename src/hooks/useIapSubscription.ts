@@ -117,6 +117,7 @@ export function useIapSubscription() {
     // expiry and renewal state from Google, so there is nothing else to send
     // and nothing the client could claim that would be trusted.
     const res = await dispatch(verifyGooglePlayPurchase(token));
+    console.log('[IAP] verifyGooglePlayPurchase ->', JSON.stringify(res.payload ?? (res as any).error));
 
     if ((res as any).meta?.requestStatus === 'rejected') {
       // Deliberately NOT finished — we retry on the next launch when the store
@@ -264,6 +265,32 @@ export function useIapSubscription() {
   }, [finalise]);
 
   /**
+   * Silent background reconciliation — unlike restore(), this is not a user
+   * action and never surfaces an alert. Re-delivers anything Google Play
+   * still considers unfinished (e.g. a purchase that charged the card but
+   * never reached /google-play/verify, whether from a dropped network call
+   * or a killed app) and pushes it through finalise() again, which is safe
+   * to call repeatedly since the backend's verify endpoint is idempotent.
+   * Call this on screen mount/refresh rather than only at purchase time.
+   */
+  const reconcilePurchases = useCallback(async () => {
+    if (Platform.OS !== 'android') return; // no backend verification endpoint for iOS yet
+
+    let purchases: Purchase[] = [];
+    try {
+      purchases = (await getAvailablePurchases()) ?? [];
+    } catch (e: any) {
+      console.log('[IAP] reconcile getAvailablePurchases failed', e?.message ?? e);
+      return;
+    }
+    console.log('[IAP] reconcile getAvailablePurchases ->', JSON.stringify(purchases));
+
+    for (const purchase of purchases) {
+      await finalise(purchase);
+    }
+  }, [finalise]);
+
+  /**
    * Opens the store's own code-redemption UI — Apple's redemption sheet on
    * iOS, the Play Store's promo/offer-code page on Android. Apple/Google own
    * code entry and validation entirely; this app never sees the code. Any
@@ -307,5 +334,8 @@ export function useIapSubscription() {
     return { outcome: 'pending' };
   }, [restore]);
 
-  return { iapReady, connected, subscriptions, displayPriceForPlan, subscribe, restore, redeemCode };
+  return {
+    iapReady, connected, subscriptions, displayPriceForPlan, subscribe, restore, redeemCode,
+    reconcilePurchases,
+  };
 }

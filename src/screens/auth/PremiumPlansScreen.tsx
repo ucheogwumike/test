@@ -47,7 +47,7 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
 
   const billingPlans = useAppSelector(s => s.billing.plans);
   const plansLoading = useAppSelector(s => s.billing.plansLoading);
-  const { iapReady, subscribe } = useIapSubscription();
+  const { iapReady, subscribe, reconcilePurchases } = useIapSubscription();
   const [refreshing, setRefreshing] = useState(false);
   useEffect(() => {
     dispatch(fetchPlans());
@@ -65,10 +65,10 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
       .then(res => console.log('[PremiumPlans] GET /google-play/status?refresh=true ->', JSON.stringify(res.data)))
       .catch(e => console.log('[PremiumPlans] GET /google-play/status error', e?.response?.data ?? e?.message ?? e));
   };
-  useEffect(() => { logDebugStatus(); }, [dispatch]);
+  useEffect(() => { logDebugStatus(); reconcilePurchases(); }, [dispatch]);
   const onRefresh = async () => {
     setRefreshing(true);
-    await logDebugStatus();
+    await Promise.all([logDebugStatus(), reconcilePurchases()]);
     setRefreshing(false);
   };
 

@@ -70,7 +70,7 @@ function Row({
 export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
   const dispatch = useAppDispatch();
   const { status, isLoading, isDebugStatus, plans } = useAppSelector(s => s.billing);
-  const { iapReady, subscribe } = useIapSubscription();
+  const { iapReady, subscribe, reconcilePurchases } = useIapSubscription();
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -99,12 +99,12 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
   // Skip a real refetch on mount while showing the dev "Skip" fake status —
   // otherwise it's immediately overwritten by the server's real (unsubscribed)
   // answer. Pull-to-refresh still always fetches the real one (see below).
-  useEffect(() => { if (!isDebugStatus) refresh(); logDebugStatus(); }, []);
+  useEffect(() => { if (!isDebugStatus) refresh(); logDebugStatus(); reconcilePurchases(); }, []);
   useEffect(() => { dispatch(fetchPlans()); }, [dispatch]);
 
   const onPullToRefresh = async () => {
     setRefreshing(true);
-    await Promise.all([refresh(), logDebugStatus()]);
+    await Promise.all([refresh(), logDebugStatus(), reconcilePurchases()]);
     setRefreshing(false);
   };
 

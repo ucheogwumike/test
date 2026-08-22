@@ -50,7 +50,7 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
     setModal({ visible: true, title, message, buttons: [{ label: 'OK' }] });
 
   const plans = useAppSelector(s => s.billing.plans);
-  const { iapReady, subscribe, restore, redeemCode } = useIapSubscription();
+  const { iapReady, subscribe, restore, redeemCode, reconcilePurchases } = useIapSubscription();
   const [refreshing, setRefreshing] = useState(false);
   useEffect(() => {
     dispatch(fetchPlans());
@@ -68,10 +68,10 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
       .then(res => console.log('[Paywall] GET /google-play/status?refresh=true ->', JSON.stringify(res.data)))
       .catch(e => console.log('[Paywall] GET /google-play/status error', e?.response?.data ?? e?.message ?? e));
   };
-  useEffect(() => { logDebugStatus(); }, [dispatch]);
+  useEffect(() => { logDebugStatus(); reconcilePurchases(); }, [dispatch]);
   const onRefresh = async () => {
     setRefreshing(true);
-    await logDebugStatus();
+    await Promise.all([logDebugStatus(), reconcilePurchases()]);
     setRefreshing(false);
   };
 

@@ -48,4 +48,5 @@ modules/**/.cxx/
 .env
 credentials.json
 release.keystore
+local-signing.env
 *.zip
