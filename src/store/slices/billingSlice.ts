@@ -193,6 +193,7 @@ export const verifyGooglePlayPurchase = createAsyncThunk<UnifiedSubscriptionStat
   async (purchaseToken, { rejectWithValue }) => {
     try {
       const { data } = await googlePlayApi.verify(purchaseToken);
+      console.log('check token',purchaseToken)
       const unified = data.data ?? (data as UnifiedSubscriptionStatus);
       if (typeof unified?.subscription_status !== 'boolean') {
         return rejectWithValue(data.message || 'Could not verify your purchase');
