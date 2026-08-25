@@ -254,7 +254,7 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
           ))}
         </View>
 
-        <Text style={styles.sectionLabel}>WHAT'S INCLUDED IN PREMIUM</Text>
+        <Text style={styles.sectionLabel}>WHAT'S INCLUDED IN REVIEL</Text>
         <View style={styles.featureList}>
           {FEATURES.map(f => (
             <View key={f} style={styles.featureRow}>
@@ -284,7 +284,7 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
         <Text style={styles.cancelNote}>Cancel anytime</Text>
 
         <View style={styles.footer}>
-          <TouchableOpacity
+          {/* <TouchableOpacity
             style={[styles.primaryBtn, (busy || !defaultPlan) && { opacity: 0.6 }]}
             onPress={() => startTrial()}
             activeOpacity={0.85}
@@ -293,7 +293,7 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
             {busy
               ? <ActivityIndicator size="small" color="#1b3f6a" />
               : <Text style={styles.primaryBtnText}>Start my 14 days Trial - free</Text>}
-          </TouchableOpacity>
+          </TouchableOpacity> */}
           <TouchableOpacity
             style={[styles.walletBtn, { paddingVertical: 16 }, (busy || !defaultPlan || !iapReady) && { opacity: 0.6 }]}
             onPress={subscribeWithStore}
@@ -307,14 +307,14 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
               <Text style={styles.walletBtnText}>Subscribe with {STORE_LABEL}</Text>
             </View>
           </TouchableOpacity>
-          <TouchableOpacity
+          {/* <TouchableOpacity
             style={[styles.walletBtn, { paddingVertical: 16 }, busy && { opacity: 0.6 }]}
             onPress={() => setCouponModalVisible(true)}
             activeOpacity={0.85}
             disabled={busy}
           >
             <Text style={styles.walletBtnText}>Pay with Coupon</Text>
-          </TouchableOpacity>
+          </TouchableOpacity> */}
           <TouchableOpacity
             style={styles.secondaryBtn}
             onPress={() => navigation.navigate('PremiumPlans')}

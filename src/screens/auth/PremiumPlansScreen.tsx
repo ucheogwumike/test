@@ -191,7 +191,7 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
       >
         <View style={styles.premiumPill}>
           <Ionicons name="lock-closed" size={13} color={GOLD} />
-          <Text style={styles.premiumPillText}>Reviel Premium</Text>
+          <Text style={styles.premiumPillText}>Reviel</Text>
         </View>
 
         <Text style={styles.heading}>These 14 days were just the beginning.</Text>
@@ -249,7 +249,7 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + 16 }]}>
-        <TouchableOpacity
+        {/* <TouchableOpacity
           style={[styles.primaryBtn, (busy || !plan) && { opacity: 0.6 }]}
           onPress={handleSubscribe}
           activeOpacity={0.85}
@@ -258,7 +258,7 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
           {busy
             ? <ActivityIndicator size="small" color="#1b3f6a" />
             : <Text style={styles.primaryBtnText}>Start 14-day free trial</Text>}
-        </TouchableOpacity>
+        </TouchableOpacity> */}
         <TouchableOpacity
           style={[styles.walletBtn, (busy || !plan || !iapReady) && { opacity: 0.6 }]}
           onPress={subscribeWithStore}
