@@ -36,9 +36,6 @@ export function setUnauthorizedHandler(handler: () => void) {
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
-    // Expired/invalid token — sign the user out instead of letting every screen
-    // surface its own generic "could not do X" error for the same root cause.
-    if (error.response?.status === 401 && !error.config?.skipAuthHandler) onUnauthorized?.();
     return Promise.reject(error);
   },
 );

@@ -1,10 +1,12 @@
 import React, { useEffect } from 'react';
-import { Linking } from 'react-native';
+import { Linking, Platform } from 'react-native';
+import * as AppleAuthentication from 'expo-apple-authentication';
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAppSelector } from '../hooks/useAppSelector';
 import { useAppDispatch } from '../hooks/useAppDispatch';
-import { hydrateAuth, loginWithGoogle, checkSetup, syncIntegrationMeta, setPendingPasswordReset } from '../store/slices/authSlice';
+import { hydrateAuth, loginWithGoogle, checkSetup, logout, syncIntegrationMeta, setPendingPasswordReset } from '../store/slices/authSlice';
+import { secureStore } from '../utils/secureStore';
 import {
   fetchGoogleHealthStatus,
   fetchCalendarStatus,
@@ -89,7 +91,7 @@ function parseOAuthCallback(url: string): { token?: string; sessionId?: string }
 
 export default function RootNavigator() {
   const dispatch = useAppDispatch();
-  const { token, setupComplete, isHydrating } = useAppSelector((s) => s.auth);
+  const { token, setupComplete, isHydrating, authProvider } = useAppSelector((s) => s.auth);
   const { status: billingStatus, error: billingError } = useAppSelector((s) => s.billing);
 
   // Silences other apps' notifications while Reviel is foregrounded (opt-in, Android).
@@ -105,6 +107,22 @@ export default function RootNavigator() {
       dispatch(checkSetup());
     }
   }, [isHydrating, token]);
+
+  // Apple sign-in can be revoked from outside the app (Settings > Apple ID > Sign
+  // In with Apple > Reviel > Stop Using), which leaves a locally-valid session with
+  // no way for the user to know Apple no longer recognizes it. Check once per launch
+  // and sign out locally so they're prompted to re-authenticate.
+  useEffect(() => {
+    if (Platform.OS !== 'ios' || isHydrating || !token || authProvider !== 'apple') return;
+    (async () => {
+      const appleUserId = await secureStore.getAppleUserId();
+      if (!appleUserId) return;
+      const state = await AppleAuthentication.getCredentialStateAsync(appleUserId);
+      if (state !== AppleAuthentication.AppleAuthenticationCredentialState.AUTHORIZED) {
+        dispatch(logout());
+      }
+    })();
+  }, [isHydrating, token, authProvider]);
 
   // Once fully onboarded, gate access to the app on an active subscription —
   // covers both "never subscribed" and "subscription lapsed after cancellation".

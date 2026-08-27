@@ -12,6 +12,8 @@ import {
 } from "react-native";
 import * as WebBrowser from "expo-web-browser";
 import * as Linking from "expo-linking";
+import * as AppleAuthentication from "expo-apple-authentication";
+import * as Crypto from "expo-crypto";
 
 WebBrowser.maybeCompleteAuthSession();
 import { Ionicons, AntDesign } from "@expo/vector-icons";
@@ -23,6 +25,7 @@ import {
   login,
   clearError,
   loginWithGoogle,
+  loginWithApple,
   setVerificationToken,
 } from "../../store/slices/authSlice";
 import { oauthApi, authApi } from "../../api/auth";
@@ -43,6 +46,7 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [localError, setLocalError] = useState("");
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [appleError, setAppleError] = useState("");
 
   const handleContinue = async () => {
     setLocalError("");
@@ -145,7 +149,46 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
     }
   };
 
-  const displayError = localError || error;
+  const handleAppleSignUp = async () => {
+    if (!termsAccepted) {
+      setLocalError("Please accept the Terms of Use and Privacy Policy.");
+      return;
+    }
+
+    setLocalError("");
+    setAppleError("");
+    try {
+      const rawNonce = Crypto.randomUUID();
+
+      const credential = await AppleAuthentication.signInAsync({
+        requestedScopes: [
+          AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
+          AppleAuthentication.AppleAuthenticationScope.EMAIL,
+        ],
+        nonce: rawNonce,
+      });
+
+      if (!credential.identityToken) {
+        setAppleError("Apple sign-up failed. Please try again.");
+        return;
+      }
+
+      dispatch(
+        loginWithApple({
+          identityToken: credential.identityToken,
+          nonce: rawNonce,
+          firstName: credential.fullName?.givenName ?? undefined,
+          lastName: credential.fullName?.familyName ?? undefined,
+          appleUserId: credential.user,
+        }),
+      );
+    } catch (e: any) {
+      if (e?.code === "ERR_REQUEST_CANCELED") return;
+      setAppleError("Apple sign-up failed. Please try again.");
+    }
+  };
+
+  const displayError = localError || error || appleError;
 
   return (
     <KeyboardAvoidingView
@@ -329,8 +372,17 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
             </>
           )}
         </TouchableOpacity>
-       
-        
+
+        {Platform.OS === "ios" && (
+          <AppleAuthentication.AppleAuthenticationButton
+            buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_UP}
+            buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
+            cornerRadius={100}
+            style={styles.appleButton}
+            onPress={handleAppleSignUp}
+          />
+        )}
+
         {/* Sign in link */}
         <TouchableOpacity
           onPress={() => navigation.navigate("SignIn")}
@@ -481,6 +533,11 @@ const styles = StyleSheet.create({
     marginBottom: 24,
   },
   googleText: { fontSize: 16, fontWeight: "500", color: "#ffffff" },
+
+  appleButton: {
+    height: 54,
+    marginBottom: 24,
+  },
 
   signInLink: { alignItems: "center" },
   signInText: { fontSize: 15, color: "rgba(255,255,255,0.65)" },

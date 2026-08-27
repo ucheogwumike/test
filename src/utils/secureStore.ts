@@ -2,14 +2,15 @@ import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { User } from '../types/api';
 
-const TOKEN_KEY    = 'reviel_token';
-const USER_KEY     = 'reviel_user';
-const SESSION_KEY  = 'reviel_session';
-const PROVIDER_KEY = 'reviel_auth_provider';
+const TOKEN_KEY      = 'reviel_token';
+const USER_KEY       = 'reviel_user';
+const SESSION_KEY    = 'reviel_session';
+const PROVIDER_KEY   = 'reviel_auth_provider';
+const APPLE_USER_KEY = 'reviel_apple_user_id';
 
 /** How the current session authenticated — determines whether account
  * deletion re-confirms with a password or with {confirm: true}. */
-export type AuthProvider = 'password' | 'google';
+export type AuthProvider = 'password' | 'google' | 'apple';
 
 /**
  * The background presence check-in (src/tasks/presenceTask.ts) reads the token
@@ -63,11 +64,19 @@ export const secureStore = {
     (await SecureStore.getItemAsync(PROVIDER_KEY)) as AuthProvider | null,
   deleteAuthProvider: () => SecureStore.deleteItemAsync(PROVIDER_KEY),
 
+  // Apple's stable per-user identifier (credential.user from signInAsync) — kept
+  // separately from our own user_id so RootNavigator can ask Apple whether this
+  // credential is still authorized (getCredentialStateAsync) without a network call.
+  saveAppleUserId: (id: string) => SecureStore.setItemAsync(APPLE_USER_KEY, id),
+  getAppleUserId:  ()           => SecureStore.getItemAsync(APPLE_USER_KEY),
+  deleteAppleUserId: ()         => SecureStore.deleteItemAsync(APPLE_USER_KEY),
+
   clearAuth: () =>
     Promise.all([
       SecureStore.deleteItemAsync(TOKEN_KEY),
       AsyncStorage.removeItem(USER_KEY),
       SecureStore.deleteItemAsync(SESSION_KEY),
       SecureStore.deleteItemAsync(PROVIDER_KEY),
+      SecureStore.deleteItemAsync(APPLE_USER_KEY),
     ]),
 };

@@ -1,5 +1,5 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
-import { authApi, LoginPayload, RegisterPayload } from '../../api/auth';
+import { authApi, oauthApi, LoginPayload, RegisterPayload } from '../../api/auth';
 import { accountApi, UpdateProfilePayload } from '../../api/account';
 import type { User, LoginData, ReachOutContact, ConnectedIntegrationsMeta, NotificationPrefsMeta } from '../../types/api';
 import { secureStore, AuthProvider } from '../../utils/secureStore';
@@ -53,6 +53,7 @@ const initialState: AuthState = {
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 export const setAuthHeader = (token: string) => {
+  console.log('[authSlice] Setting Authorization header to token:', token);
   apiClient.defaults.headers.common['Authorization'] = `Bearer ${token}`;
 };
 
@@ -377,6 +378,51 @@ export const loginWithGoogle = createAsyncThunk<
   },
 );
 
+// Apple's identity token is exchanged for our own session directly (no browser
+// bridge — the native AppleAuthentication.signInAsync() call already yields a
+// signed JWT), so /connect/apple returns full LoginData in one round trip,
+// same as password login, rather than needing a follow-up getProfile() call
+// like loginWithGoogle above does.
+export const loginWithApple = createAsyncThunk<
+  LoginData & { setupComplete: boolean },
+  { identityToken: string; nonce?: string; firstName?: string; lastName?: string; appleUserId: string }
+>(
+  'auth/loginWithApple',
+  async ({ identityToken, nonce, firstName, lastName, appleUserId }, { rejectWithValue, getState }) => {
+    const existingToken = (getState() as { auth: AuthState }).auth.token;
+    try {
+      const { data } = await oauthApi.connectApple({
+        identity_token: identityToken,
+        nonce,
+        first_name: firstName,
+        last_name: lastName,
+      });
+      const result = data.data!;
+      if (result.user?.meta_data?.deleted) {
+        setAuthHeader(result.token);
+        finishPendingDeletion({ confirm: true });
+        if (existingToken) setAuthHeader(existingToken);
+        else clearAuthHeader();
+        return rejectWithValue('This account has been deleted. Contact presence@reviel.app if this is a mistake.');
+      }
+      setAuthHeader(result.token);
+      await Promise.all([
+        secureStore.saveToken(result.token),
+        secureStore.saveUser(result.user),
+        secureStore.saveAuthProvider('apple'),
+        secureStore.saveAppleUserId(appleUserId),
+        ...(result.session_id ? [secureStore.saveSession(result.session_id)] : []),
+      ]);
+      const setupComplete = hasRegistrationStat(result.user);
+      return { ...result, setupComplete };
+    } catch (error: any) {
+      if (existingToken) setAuthHeader(existingToken);
+      else clearAuthHeader();
+      return rejectWithValue(error.response?.data?.message ?? 'Apple sign-in failed');
+    }
+  },
+);
+
 export const logout = createAsyncThunk(
   'auth/logout',
   async (_, { getState }) => {
@@ -574,6 +620,21 @@ const authSlice = createSlice({
         state.authProvider = 'google';
       })
       .addCase(loginWithGoogle.rejected,  (state, action) => {
+        state.isLoading = false;
+        state.error = action.payload as string;
+      })
+
+      // ── Apple Sign In ───────────────────────────────────────────────────────
+      .addCase(loginWithApple.pending,   (state) => { state.isLoading = true;  state.error = null; })
+      .addCase(loginWithApple.fulfilled, (state, action) => {
+        state.isLoading    = false;
+        state.token        = action.payload.token;
+        state.sessionId    = action.payload.session_id;
+        state.user         = action.payload.user;
+        state.setupComplete = action.payload.setupComplete;
+        state.authProvider = 'apple';
+      })
+      .addCase(loginWithApple.rejected,  (state, action) => {
         state.isLoading = false;
         state.error = action.payload as string;
       })

@@ -1,6 +1,13 @@
 import apiClient from './client';
 import type { ApiEnvelope, LoginData, RegisterData, VerifyData } from '../types/api';
 
+export interface ConnectApplePayload {
+  identity_token: string;
+  nonce?: string;
+  first_name?: string;
+  last_name?: string;
+}
+
 export interface LoginPayload {
   email: string;
   password: string;
@@ -26,6 +33,9 @@ export const oauthApi = {
       '/api/auth/v1/connect/google',
       // { params: { redirect_uri: redirectUri } },
     ),
+
+  connectApple: (payload: ConnectApplePayload) =>
+    apiClient.post<ApiEnvelope<LoginData>>('/api/auth/v1/connect/apple', payload),
 };
 
 console.log(apiClient.defaults.baseURL, apiClient.defaults.headers);

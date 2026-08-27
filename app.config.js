@@ -263,6 +263,11 @@ module.exports = {
       supportsTablet: true,
       bundleIdentifier: 'com.reviel.ios',
       googleServicesFile: './GoogleService-Info.plist',
+      usesAppleSignIn: true,
+      associatedDomains: [
+        'applinks:server.reviel.app',
+        'applinks:development.reviel.app',
+      ],
     },
     android: {
       versionCode: 12,
