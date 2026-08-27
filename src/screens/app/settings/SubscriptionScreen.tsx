@@ -70,7 +70,7 @@ function Row({
 export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
   const dispatch = useAppDispatch();
   const { status, isLoading, isDebugStatus, plans } = useAppSelector(s => s.billing);
-  const { iapReady, subscribe, reconcilePurchases } = useIapSubscription();
+  const { iapReady, subscribe, restore, reconcilePurchases } = useIapSubscription();
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -139,6 +139,26 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
     if (outcome === 'failed') {
       showError('Subscription failed', message ?? 'Something went wrong. Please try again.');
     }
+  };
+
+  // Required by App Store review, and the way out of "you already own this"
+  // after a reinstall or an account switch. Only meaningful for a native
+  // store purchase, so it's hidden wherever IAP isn't available.
+  const restoreStorePurchase = async () => {
+    setBusy(true);
+    const { outcome, message } = await restore();
+    setBusy(false);
+    if (outcome === 'success') {
+      await refresh();
+      setModal({
+        visible: true,
+        title: 'Restore purchases',
+        message: 'Your purchase has been restored.',
+        buttons: [{ label: 'OK' }],
+      });
+      return;
+    }
+    showError('Restore purchases', message ?? 'No previous subscription found on this account.');
   };
 
   const confirmCancel = () => {
@@ -244,14 +264,28 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
         )}
       </ScrollView>
 
-      {isActive && !status?.cancel_at_period_end && (
+      {(isActive && !status?.cancel_at_period_end || iapReady) && (
         <View style={styles.footer}>
-          <TouchableOpacity style={styles.cancelBtn} onPress={confirmCancel} activeOpacity={0.8}>
-            <Text style={styles.cancelBtnText}>Cancel Subscription</Text>
-          </TouchableOpacity>
-          <Text style={styles.cancelNote}>
-            Cancelling moves you to the free tier at the end of your billing period.
-          </Text>
+          {isActive && !status?.cancel_at_period_end && (
+            <>
+              <TouchableOpacity style={styles.cancelBtn} onPress={confirmCancel} activeOpacity={0.8}>
+                <Text style={styles.cancelBtnText}>Cancel Subscription</Text>
+              </TouchableOpacity>
+              <Text style={styles.cancelNote}>
+                Cancelling moves you to the free tier at the end of your billing period.
+              </Text>
+            </>
+          )}
+          {iapReady && (
+            <TouchableOpacity
+              style={styles.restoreBtn}
+              onPress={restoreStorePurchase}
+              activeOpacity={0.7}
+              disabled={busy}
+            >
+              <Text style={styles.restoreBtnText}>Restore purchases</Text>
+            </TouchableOpacity>
+          )}
         </View>
       )}
 
@@ -334,4 +368,7 @@ const styles = StyleSheet.create({
   },
   cancelBtnText: { fontSize: 16, fontWeight: '600', color: '#ff6464' },
   cancelNote: { fontSize: 12, color: 'rgba(255,255,255,0.35)', textAlign: 'center', lineHeight: 18 },
+
+  restoreBtn: { alignItems: 'center', marginTop: 4 },
+  restoreBtnText: { fontSize: 14, fontWeight: '600', color: 'rgba(255,255,255,0.5)' },
 });

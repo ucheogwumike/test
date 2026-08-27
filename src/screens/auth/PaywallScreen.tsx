@@ -50,7 +50,7 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
     setModal({ visible: true, title, message, buttons: [{ label: 'OK' }] });
 
   const plans = useAppSelector(s => s.billing.plans);
-  const { iapReady, subscribe, restore, redeemCode, reconcilePurchases } = useIapSubscription();
+  const { iapReady, subscribe, redeemCode, reconcilePurchases } = useIapSubscription();
   const [refreshing, setRefreshing] = useState(false);
   useEffect(() => {
     dispatch(fetchPlans());
@@ -186,14 +186,6 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
     setPaymentSuccess(true);
   };
 
-  const restoreStorePurchase = async () => {
-    setBusy(true);
-    const { outcome, message } = await restore();
-    setBusy(false);
-    if (outcome === 'success') { setPaymentSuccess(true); return; }
-    showAlert('Restore purchases', message ?? 'No previous subscription found on this account.');
-  };
-
   // Apple/Google validate the code themselves in their own sheet — this app
   // never sees it. On iOS that's the whole story (see redeemCode()'s doc
   // comment). On Android the redemption happens in the separate Play Store
@@ -287,7 +279,7 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
         <Text style={styles.cancelNote}>Cancel anytime before your regular plan begins</Text>
 
         <View style={styles.footer}>
-          <TouchableOpacity
+          {/* <TouchableOpacity
             style={[styles.primaryBtn, (busy || !defaultPlan) && { opacity: 0.6 }]}
             onPress={() => startTrial()}
             activeOpacity={0.85}
@@ -296,7 +288,7 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
             {busy
               ? <ActivityIndicator size="small" color="#1b3f6a" />
               : <Text style={styles.primaryBtnText}>Start 14 days — $1 today</Text>}
-          </TouchableOpacity>
+          </TouchableOpacity> */}
           <TouchableOpacity
             style={[styles.walletBtn, { paddingVertical: 16 }, (busy || !defaultPlan || !iapReady) && { opacity: 0.6 }]}
             onPress={subscribeWithStore}
@@ -326,24 +318,14 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
           >
             <Text style={styles.secondaryBtnText}>Choose a plan</Text>
           </TouchableOpacity>
-          {/* Required by App Store review, and the way out of "you already own
-              this" after a reinstall or an account switch. */}
-          <TouchableOpacity
-            style={styles.signOutBtn}
-            onPress={restoreStorePurchase}
-            activeOpacity={0.7}
-            disabled={busy}
-          >
-            <Text style={styles.signOutBtnText}>Restore purchases</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
+          {/* <TouchableOpacity
             style={styles.signOutBtn}
             onPress={redeemStoreCode}
             activeOpacity={0.7}
             disabled={busy}
           >
             <Text style={styles.signOutBtnText}>Redeem code</Text>
-          </TouchableOpacity>
+          </TouchableOpacity> */}
           <TouchableOpacity
             style={styles.signOutBtn}
             onPress={signOut}

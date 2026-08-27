@@ -253,7 +253,7 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + 16 }]}>
-        <TouchableOpacity
+        {/* <TouchableOpacity
           style={[styles.primaryBtn, (busy || !plan) && { opacity: 0.6 }]}
           onPress={handleSubscribe}
           activeOpacity={0.85}
@@ -262,7 +262,7 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
           {busy
             ? <ActivityIndicator size="small" color="#1b3f6a" />
             : <Text style={styles.primaryBtnText}>Start 14 days — $1 today</Text>}
-        </TouchableOpacity>
+        </TouchableOpacity> */}
         <TouchableOpacity
           style={[styles.walletBtn, (busy || !plan || !iapReady) && { opacity: 0.6 }]}
           onPress={subscribeWithStore}
