@@ -9,6 +9,7 @@ import {
   Modal,
   Dimensions,
   ScrollView,
+  ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../src/hooks/useAppDispatch';
@@ -54,6 +55,7 @@ interface Props {
 export default function EnvironmentDrawer({ visible, onClose }: Props) {
   const dispatch = useAppDispatch();
   const backgroundTheme = useAppSelector((s) => s.app.backgroundTheme);
+  const backgroundLoading = useAppSelector((s) => s.app.backgroundLoading);
   const slideAnim = useRef(new Animated.Value(DRAWER_HEIGHT)).current;
 
   useEffect(() => {
@@ -77,9 +79,24 @@ export default function EnvironmentDrawer({ visible, onClose }: Props) {
   };
 
   const handleSelect = (theme: BackgroundTheme) => {
+    if (theme === backgroundTheme) {
+      handleClose();
+      return;
+    }
     dispatch(changeBackgroundTheme(theme));
-    handleClose();
   };
+
+  // Keep the drawer open with a spinner on the chosen tile while the new
+  // background loads, then dismiss automatically once it's ready — rather
+  // than closing instantly and leaving the user guessing whether the tap
+  // registered while the video fetches in the background.
+  const wasLoadingRef = useRef(false);
+  useEffect(() => {
+    if (wasLoadingRef.current && !backgroundLoading && visible) {
+      handleClose();
+    }
+    wasLoadingRef.current = backgroundLoading;
+  }, [backgroundLoading]);
 
   return (
     <Modal
@@ -108,16 +125,22 @@ export default function EnvironmentDrawer({ visible, onClose }: Props) {
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.grid} contentContainerStyle={styles.gridContent}>
           {THEMES.map(({ id, label, preview }) => {
             const selected = backgroundTheme === id;
+            const loadingThis = selected && backgroundLoading;
             return (
               <TouchableOpacity
                 key={id}
                 onPress={() => handleSelect(id)}
                 style={styles.themeItem}
                 activeOpacity={0.8}
+                disabled={backgroundLoading}
               >
                 <View style={[styles.previewWrap, selected && styles.previewSelected]}>
                   <Image source={preview} style={styles.preview} resizeMode="cover" />
-                  {selected && (
+                  {loadingThis ? (
+                    <View style={styles.checkOverlay}>
+                      <ActivityIndicator size="small" color="#ffffff" />
+                    </View>
+                  ) : selected && (
                     <View style={styles.checkOverlay}>
                       <Ionicons name="checkmark-circle" size={26} color="#ffffff" />
                     </View>

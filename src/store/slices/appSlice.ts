@@ -10,12 +10,14 @@ interface AppState {
   isOnboarded: boolean;
   theme: 'light' | 'dark';
   backgroundTheme: BackgroundTheme;
+  backgroundLoading: boolean;
 }
 
 const initialState: AppState = {
   isOnboarded: false,
   theme: 'dark',
   backgroundTheme: 'ocean',
+  backgroundLoading: false,
 };
 
 export const hydrateBackgroundTheme = createAsyncThunk(
@@ -45,11 +47,17 @@ const appSlice = createSlice({
     setTheme: (state, action: PayloadAction<'light' | 'dark'>) => {
       state.theme = action.payload;
     },
+    setBackgroundLoading: (state, action: PayloadAction<boolean>) => {
+      state.backgroundLoading = action.payload;
+    },
   },
   extraReducers: (builder) => {
     builder
       .addCase(hydrateBackgroundTheme.fulfilled, (state, action) => {
         state.backgroundTheme = action.payload;
+      })
+      .addCase(changeBackgroundTheme.pending, (state) => {
+        state.backgroundLoading = true;
       })
       .addCase(changeBackgroundTheme.fulfilled, (state, action) => {
         state.backgroundTheme = action.payload;
@@ -57,5 +65,5 @@ const appSlice = createSlice({
   },
 });
 
-export const { setOnboarded, setTheme } = appSlice.actions;
+export const { setOnboarded, setTheme, setBackgroundLoading } = appSlice.actions;
 export default appSlice.reducer;

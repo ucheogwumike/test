@@ -2,10 +2,15 @@ import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { notificationsApi } from '../../api/account';
 import type { NotificationCategory, NotificationHistoryItem, NotificationReveal } from '../../types/api';
 
-export interface PendingNotificationDeepLink {
-  type: NotificationCategory;
-  ref_id: string;
-}
+// A push tap (or cold-start launch) routed from RootNavigator, consumed by
+// HomeScreen once it's mounted: crisis -> Connect UI, weekly_recap -> the
+// recap screen, chat -> switch to the Presence tab, fetch the reveal by
+// ref_id, and seed a chat turn from it (fallbackMessage is the plain-text
+// lock_screen_line, used only if that fetch fails).
+export type PendingNotificationDeepLink =
+  | { kind: 'crisis' }
+  | { kind: 'weekly_recap' }
+  | { kind: 'chat'; ref_id: string; category: NotificationCategory; fallbackMessage: string };
 
 interface NotificationsState {
   history: NotificationHistoryItem[];

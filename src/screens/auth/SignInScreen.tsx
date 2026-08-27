@@ -13,6 +13,8 @@ import {
 } from "react-native";
 import * as WebBrowser from "expo-web-browser";
 import * as Linking from "expo-linking";
+import * as AppleAuthentication from "expo-apple-authentication";
+import * as Crypto from "expo-crypto";
 
 WebBrowser.maybeCompleteAuthSession();
 import { Ionicons, AntDesign } from "@expo/vector-icons";
@@ -23,6 +25,7 @@ import {
   login,
   clearError,
   loginWithGoogle,
+  loginWithApple,
 } from "../../store/slices/authSlice";
 import { oauthApi } from "../../api/auth";
 import type { SignInScreenProps } from "../../types/navigation";
@@ -37,6 +40,7 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
   const [showPassword, setShowPassword] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [googleError, setGoogleError] = useState("");
+  const [appleError, setAppleError] = useState("");
 
   // const handleGoogleSignIn = async () => {
   //   setGoogleError("");
@@ -124,9 +128,9 @@ const handleGoogleSignIn = async () => {
       }
     });
 
-    await WebBrowser.openAuthSessionAsync(data.data!.auth_url, redirectUri);
+    const result = await WebBrowser.openAuthSessionAsync(data.data!.auth_url, redirectUri);
 
-    const callbackUrl = await linkingPromise;
+    const callbackUrl = result.type === "success" ? result.url : await linkingPromise;
     console.log("Callback URL:", callbackUrl);
 
     sub.remove();
@@ -153,10 +157,51 @@ const handleGoogleSignIn = async () => {
   }
 };
 
-  const handleSignIn = () => {
+  const handleAppleSignIn = async () => {
+    setAppleError("");
+    try {
+      // iOS SHA256-hashes this before sending it to Apple, so the identityToken's
+      // "nonce" claim comes back hashed — the backend must hash this same raw
+      // value the same way to verify it matches, rather than comparing it as-is.
+      const rawNonce = Crypto.randomUUID();
+
+      const credential = await AppleAuthentication.signInAsync({
+        requestedScopes: [
+          AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
+          AppleAuthentication.AppleAuthenticationScope.EMAIL,
+        ],
+        nonce: rawNonce,
+      });
+
+      if (!credential.identityToken) {
+        setAppleError("Apple sign-in failed. Please try again.");
+        return;
+      }
+
+      dispatch(
+        loginWithApple({
+          identityToken: credential.identityToken,
+          nonce: rawNonce,
+          firstName: credential.fullName?.givenName ?? undefined,
+          lastName: credential.fullName?.familyName ?? undefined,
+          appleUserId: credential.user,
+        }),
+      );
+    } catch (e: any) {
+      // User dismissed the native Apple sheet — not an error worth surfacing.
+      if (e?.code === "ERR_REQUEST_CANCELED") return;
+      setAppleError("Apple sign-in failed. Please try again.");
+    }
+  };
+
+  const handleSignIn = async () => {
     dispatch(clearError());
+    const trimmedEmail = email.trim();
     // Token is set directly in Redux on success → RootNavigator switches to AppNavigator
-    dispatch(login({ email: email.trim(), password }));
+    const result = await dispatch(login({ email: trimmedEmail, password, remember_me: true }));
+    if (login.fulfilled.match(result) && result.payload.needsVerification) {
+      navigation.navigate("VerifyEmail", { email: trimmedEmail });
+    }
   };
 
   return (
@@ -185,9 +230,9 @@ const handleGoogleSignIn = async () => {
           Please sign in to continue using Reviel
         </Text>
 
-        {error || googleError ? (
+        {error || googleError || appleError ? (
           <View style={styles.errorBox}>
-            <Text style={styles.errorText}>{error || googleError}</Text>
+            <Text style={styles.errorText}>{error || googleError || appleError}</Text>
           </View>
         ) : null}
 
@@ -279,11 +324,20 @@ const handleGoogleSignIn = async () => {
             </>
           )}
         </TouchableOpacity>
-        
+
+        {Platform.OS === "ios" && (
+          <AppleAuthentication.AppleAuthenticationButton
+            buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}
+            buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
+            cornerRadius={100}
+            style={styles.appleButton}
+            onPress={handleAppleSignIn}
+          />
+        )}
 
         {/* Create account link */}
         <TouchableOpacity
-          onPress={() => navigation.navigate("SignUp")}
+          onPress={() => navigation.navigate("SignUpChoice")}
           style={styles.createRow}
         >
           <Text style={styles.createText}>
@@ -401,6 +455,11 @@ const styles = StyleSheet.create({
     marginBottom: 32,
   },
   googleText: { fontSize: 16, fontWeight: "500", color: "#ffffff" },
+
+  appleButton: {
+    height: 54,
+    marginBottom: 32,
+  },
 
   createRow: { alignItems: "center" },
   createText: { fontSize: 15, color: "rgba(255,255,255,0.65)" },

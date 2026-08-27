@@ -1,0 +1,44 @@
+appId: com.reviel.android
+tags:
+  - auth
+  - signup
+  - validation
+---
+- clearState
+- launchApp:
+    clearState: true
+
+# Wait for splash animation
+- waitForAnimationToEnd:
+    timeout: 8000
+
+- tapOn: "Begin"
+
+# SignUpChoice screen
+- assertVisible:
+    text: "Create your Reviel account"
+
+- tapOn: "Create account with email"
+
+# SignUp form
+- assertVisible:
+    text: "Create your account"
+
+# Try to continue without filling fields
+- tapOn: "Continue"
+
+# Should show error
+- assertVisible:
+    text: "Please fill in all fields."
+
+# Fill first name only
+- tapOn:
+    point: "50%,25%"
+
+- inputText: "Test"
+
+- tapOn: "Continue"
+
+# Should still show error
+- assertVisible:
+    text: "Please fill in all fields."

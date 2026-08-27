@@ -1,9 +1,12 @@
 name: react-native-android-build-apk
 
 on:
-  push:
-    branches:
-      - main
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: 'Android versionCode — must be higher than the last one uploaded to Play'
+        required: true
+        default: '3'
 
 jobs:
   build-android:
@@ -11,6 +14,14 @@ jobs:
     timeout-minutes: 60
 
     steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /opt/ghc
+          sudo rm -rf /opt/hostedtoolcache/CodeQL
+          sudo rm -rf /usr/local/share/boost
+          df -h
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
@@ -38,27 +49,52 @@ jobs:
       - name: Grant execute permission
         run: chmod +x android/gradlew
 
+      # Guarded because release builds fall back to the *debug* keystore when
+      # KEYSTORE_PASSWORD is unset (see android/app/build.gradle). That produces
+      # an AAB Play refuses and that can never do Play Billing, so fail loudly
+      # here rather than ship a silently debug-signed build.
       - name: Decode keystore
+        env:
+          KEYSTORE_BASE64:   ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS:         ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD:      ${{ secrets.KEY_PASSWORD }}
         run: |
-          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > android/app/release.keystore
+          for var in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!var}" ]; then
+              echo "::error::$var is empty — the build would be signed with the debug keystore."
+              exit 1
+            fi
+          done
+          echo "$KEYSTORE_BASE64" | base64 --decode > android/app/release.keystore
 
-      - name: Build APK
+      - name: Build AAB and APK
         env:
           EXPO_PUBLIC_API_BASE_URL: ${{ secrets.EXPO_PUBLIC_API_BASE_URL }}
           EXPO_PUBLIC_API_KEY: ${{ secrets.EXPO_PUBLIC_API_KEY }}
+          EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${{ secrets.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY }}
           EXPO_PUBLIC_MODE: production
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          VERSION_CODE: ${{ inputs.version_code }}
         run: |
           cd android
-          ./gradlew assembleRelease --stacktrace --no-daemon
+          ./gradlew bundleRelease assembleRelease --stacktrace --no-daemon
+
+      # The .aab is what Play Store accepts; the .apk is for sideloaded testing.
+      - name: Upload AAB
+        uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: app-release-aab
+          path: android/app/build/outputs/bundle/release/app-release.aab
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: app-release
+          name: app-release-apk
           path: android/app/build/outputs/apk/release/app-release.apk
 # name: react-native-android-build-apk
 # on:

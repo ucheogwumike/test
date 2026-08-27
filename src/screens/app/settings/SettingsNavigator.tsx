@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Modal, View, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AppBackground from '../../../../components/AppBackground';
@@ -8,11 +8,13 @@ import EditProfileScreen from './EditProfileScreen';
 import ConnectedServicesScreen from './ConnectedServicesScreen';
 import ScreenTimeSettingsScreen from './ScreenTimeSettingsScreen';
 import FocusModeScreen from './FocusModeScreen';
+import CheckInSettingsScreen from './CheckInSettingsScreen';
 import IntegrationDetailScreen from './IntegrationDetailScreen';
 import IntegrationSuccessScreen from './IntegrationSuccessScreen';
 import ChooseMusicAppScreen from './ChooseMusicAppScreen';
 import SubscriptionScreen from './SubscriptionScreen';
 import ChangePasswordScreen from './ChangePasswordScreen';
+import DeleteAccountConfirmScreen from './DeleteAccountConfirmScreen';
 import DataPrivacyScreen from './DataPrivacyScreen';
 import HelpSupportScreen from './HelpSupportScreen';
 
@@ -24,11 +26,22 @@ interface StackEntry {
 interface Props {
   visible: boolean;
   onClose: () => void;
+  initialScreen?: SettingsScreenName;
 }
 
-export default function SettingsNavigator({ visible, onClose }: Props) {
+export default function SettingsNavigator({ visible, onClose, initialScreen }: Props) {
   const insets = useSafeAreaInsets();
   const [stack, setStack] = useState<StackEntry[]>([{ screen: 'main' }]);
+  const wasVisible = useRef(false);
+
+  // Jump straight to a requested screen when the modal opens (e.g. a deep
+  // link from a tab banner) instead of always landing on the settings home.
+  useEffect(() => {
+    if (visible && !wasVisible.current) {
+      setStack(initialScreen ? [{ screen: 'main' }, { screen: initialScreen }] : [{ screen: 'main' }]);
+    }
+    wasVisible.current = visible;
+  }, [visible, initialScreen]);
 
   const current = stack[stack.length - 1];
 
@@ -58,11 +71,13 @@ export default function SettingsNavigator({ visible, onClose }: Props) {
       case 'connected-services':  return <ConnectedServicesScreen {...navProps} />;
       case 'screen-time':         return <ScreenTimeSettingsScreen {...navProps} />;
       case 'focus-mode':          return <FocusModeScreen {...navProps} />;
+      case 'check-in':            return <CheckInSettingsScreen {...navProps} />;
       case 'integration-detail':  return <IntegrationDetailScreen {...navProps} />;
       case 'integration-success': return <IntegrationSuccessScreen {...navProps} />;
       case 'choose-music':        return <ChooseMusicAppScreen {...navProps} />;
       case 'subscription':        return <SubscriptionScreen {...navProps} />;
       case 'change-password':     return <ChangePasswordScreen {...navProps} />;
+      case 'delete-account-confirm': return <DeleteAccountConfirmScreen {...navProps} />;
       case 'data-privacy':        return <DataPrivacyScreen {...navProps} />;
       case 'help-support':        return <HelpSupportScreen {...navProps} />;
       default:                    return null;

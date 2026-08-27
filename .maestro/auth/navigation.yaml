@@ -1,0 +1,50 @@
+appId: com.reviel.android
+tags:
+  - auth
+  - navigation
+---
+- clearState
+- launchApp:
+    clearState: true
+
+# Wait for splash animation
+- waitForAnimationToEnd:
+    timeout: 8000
+
+# Welcome screen
+- assertVisible:
+    text: "You're"
+
+- assertVisible:
+    text: "Begin"
+
+- assertVisible:
+    text: "Sign In"
+
+# Tap Sign In
+- tapOn: "Sign In"
+
+- assertVisible:
+    text: "Welcome Back!"
+
+# Go back
+- tapOn:
+    point: "10%,5%"
+
+# Should be back on Welcome
+- assertVisible:
+    text: "You're"
+
+# Tap Begin
+- tapOn: "Begin"
+
+- assertVisible:
+    text: "Create your Reviel account"
+
+# Go back
+- tapOn:
+    point: "10%,5%"
+
+# Should be back on Welcome
+- assertVisible:
+    text: "You're"

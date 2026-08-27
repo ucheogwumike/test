@@ -91,9 +91,10 @@ export default function VerifyEmailScreen({ navigation, route }: VerifyEmailScre
   };
 
   const handleResend = async () => {
+    if (!verificationToken) return;
     setResending(true);
     try {
-      await authApi.resendCode(email);
+      await authApi.resendVerificationCode(verificationToken);
       setCountdown(RESEND_SECONDS);
       setDigits(Array(CODE_LENGTH).fill(''));
       refs.current[0]?.focus();

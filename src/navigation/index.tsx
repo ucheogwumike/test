@@ -1,16 +1,18 @@
 import React, { useEffect } from 'react';
-import { Linking } from 'react-native';
+import { Linking, Platform } from 'react-native';
+import * as AppleAuthentication from 'expo-apple-authentication';
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAppSelector } from '../hooks/useAppSelector';
 import { useAppDispatch } from '../hooks/useAppDispatch';
-import { hydrateAuth, loginWithGoogle, checkSetup } from '../store/slices/authSlice';
+import { hydrateAuth, loginWithGoogle, checkSetup, logout, syncIntegrationMeta, setPendingPasswordReset } from '../store/slices/authSlice';
+import { secureStore } from '../utils/secureStore';
 import {
   fetchGoogleHealthStatus,
   fetchCalendarStatus,
   fetchSpotifyStatus,
 } from '../store/slices/integrationsSlice';
-import { fetchSubscriptionStatus } from '../store/slices/billingSlice';
+import { fetchSubscriptionStatus, fetchUnifiedStatus } from '../store/slices/billingSlice';
 import { useFocusMode } from '../hooks/useFocusMode';
 import {
   registerForPushNotifications,
@@ -18,8 +20,10 @@ import {
   getLastNotificationResponse,
   NotificationTapData,
 } from '../services/notifications';
+import { registerPresenceTask, unregisterPresenceTask } from '../tasks/presenceTask';
 import { notificationsApi } from '../api/account';
 import { setPendingDeepLink } from '../store/slices/notificationsSlice';
+import { isWeeklyRecapNotification } from '../utils/notificationMessage';
 import type { NotificationCategory } from '../types/api';
 import AuthNavigator from './AuthNavigator';
 import AppNavigator from './AppNavigator';
@@ -34,12 +38,24 @@ const SetupStack = createNativeStackNavigator();
 function SetupNavigator() {
   return (
     <SetupStack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' }, gestureEnabled: false }}>
-      <SetupStack.Screen name="YoureIn"           component={YoureInScreen as any} />
-      <SetupStack.Screen name="OnboardingChat"    component={OnboardingChatScreen as any} />
-      <SetupStack.Screen name="OnboardingLoading" component={OnboardingLoadingScreen as any} />
-      <SetupStack.Screen name="Paywall"           component={PaywallScreen as any} />
-      <SetupStack.Screen name="PremiumPlans"      component={PremiumPlansScreen as any} />
+      <SetupStack.Screen name="YoureIn"                  component={YoureInScreen as any} />
+      <SetupStack.Screen name="OnboardingChat"           component={OnboardingChatScreen as any} />
+      <SetupStack.Screen name="OnboardingLoading"        component={OnboardingLoadingScreen as any} />
+      <SetupStack.Screen name="Paywall"                  component={PaywallScreen as any} />
+      <SetupStack.Screen name="PremiumPlans"             component={PremiumPlansScreen as any} />
     </SetupStack.Navigator>
+  );
+}
+
+// Shown instead of AppNavigator when a fully-onboarded user has no active
+// subscription (never subscribed, or a cancellation's period end has passed).
+const SubscribeStack = createNativeStackNavigator();
+function SubscribeNavigator() {
+  return (
+    <SubscribeStack.Navigator initialRouteName="Paywall" screenOptions={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' }, gestureEnabled: false }}>
+      <SubscribeStack.Screen name="Paywall"                  component={PaywallScreen as any} />
+      <SubscribeStack.Screen name="PremiumPlans"             component={PremiumPlansScreen as any} />
+    </SubscribeStack.Navigator>
   );
 }
 
@@ -57,7 +73,7 @@ const SCREEN_OPTIONS = {
 } as const;
 
 const NOTIFICATION_CATEGORIES = new Set<NotificationCategory>([
-  'behavioral', 'calendar', 'signal', 'pattern', 'inapp', 'crisis',
+  'behavioral', 'calendar', 'signal', 'pattern', 'inapp', 'checkin', 'reviel_checkin', 'crisis',
 ]);
 
 function parseOAuthCallback(url: string): { token?: string; sessionId?: string } | null {
@@ -75,7 +91,8 @@ function parseOAuthCallback(url: string): { token?: string; sessionId?: string }
 
 export default function RootNavigator() {
   const dispatch = useAppDispatch();
-  const { token, setupComplete, isHydrating } = useAppSelector((s) => s.auth);
+  const { token, setupComplete, isHydrating, authProvider } = useAppSelector((s) => s.auth);
+  const { status: billingStatus, error: billingError } = useAppSelector((s) => s.billing);
 
   // Silences other apps' notifications while Reviel is foregrounded (opt-in, Android).
   useFocusMode();
@@ -91,6 +108,34 @@ export default function RootNavigator() {
     }
   }, [isHydrating, token]);
 
+  // Apple sign-in can be revoked from outside the app (Settings > Apple ID > Sign
+  // In with Apple > Reviel > Stop Using), which leaves a locally-valid session with
+  // no way for the user to know Apple no longer recognizes it. Check once per launch
+  // and sign out locally so they're prompted to re-authenticate.
+  useEffect(() => {
+    if (Platform.OS !== 'ios' || isHydrating || !token || authProvider !== 'apple') return;
+    (async () => {
+      const appleUserId = await secureStore.getAppleUserId();
+      if (!appleUserId) return;
+      const state = await AppleAuthentication.getCredentialStateAsync(appleUserId);
+      if (state !== AppleAuthentication.AppleAuthenticationCredentialState.AUTHORIZED) {
+        dispatch(logout());
+      }
+    })();
+  }, [isHydrating, token, authProvider]);
+
+  // Once fully onboarded, gate access to the app on an active subscription —
+  // covers both "never subscribed" and "subscription lapsed after cancellation".
+  //
+  // Must be the *unified* status, not the Stripe one: a Google Play subscriber
+  // has no Stripe subscription at all, so /billing/status reports them inactive
+  // and would strand a paying user on the paywall.
+  useEffect(() => {
+    if (token && setupComplete === true && billingStatus === null && billingError === null) {
+      dispatch(fetchUnifiedStatus());
+    }
+  }, [token, setupComplete, billingStatus, billingError]);
+
   // Register for push notifications once the user is fully authenticated
   useEffect(() => {
     if (!token || setupComplete !== true) return;
@@ -99,13 +144,47 @@ export default function RootNavigator() {
     });
   }, [token, setupComplete]);
 
+  // Same gate for the background presence check-in: only once there's a real
+  // session to send under. On sign-out the task is torn down rather than left
+  // to wake up hourly and find no token (see src/tasks/presenceTask.ts).
+  useEffect(() => {
+    if (isHydrating) return;
+    if (token && setupComplete === true) registerPresenceTask();
+    else if (!token) unregisterPresenceTask();
+  }, [token, setupComplete, isHydrating]);
+
   // Route notification taps: cold-start launch (getLastNotificationResponseAsync) plus taps
   // while running (foreground/background). Both funnel into the same redux deep-link slot,
-  // which HomeScreen consumes once it's mounted (crisis -> Connect UI, else -> reveal screen).
+  // which HomeScreen consumes once it's mounted (crisis -> Connect UI, weekly-reflection
+  // INAPP -> WeeklyRecap, everything else -> Presence tab with a chat seeded from the
+  // notification's reveal, fetched by ref_id once HomeScreen picks this up).
+  //
+  // The push payload only ever carries `type` + `ref_id` (see firebase.py's payload
+  // discipline) — `data.message` is the OS alert body, i.e. the safe lock_screen_line
+  // text, which is plain text for every category. It's enough on its own to catch the
+  // weekly-reflection phrase, but the richer display_title/display_message/
+  // context_data.question (reviel_checkin only) live in the reveal, fetched post-tap.
   useEffect(() => {
     const handleTap = (data: NotificationTapData) => {
       if (!data.ref_id || !data.type || !NOTIFICATION_CATEGORIES.has(data.type as NotificationCategory)) return;
-      dispatch(setPendingDeepLink({ type: data.type as NotificationCategory, ref_id: data.ref_id }));
+      const category = data.type as NotificationCategory;
+
+      if (category === 'crisis') {
+        dispatch(setPendingDeepLink({ kind: 'crisis' }));
+        return;
+      }
+
+      if (isWeeklyRecapNotification(category, data.message)) {
+        dispatch(setPendingDeepLink({ kind: 'weekly_recap' }));
+        return;
+      }
+
+      dispatch(setPendingDeepLink({
+        kind: 'chat',
+        ref_id: data.ref_id,
+        category,
+        fallbackMessage: data.message ?? '',
+      }));
     };
 
     getLastNotificationResponse().then((data) => { if (data) handleTap(data); });
@@ -129,14 +208,27 @@ export default function RootNavigator() {
       else if (service === 'spotify')  dispatch(fetchSpotifyStatus());
       if (service === 'health' || service === 'calendar' || service === 'spotify') {
         notificationsApi.trigger('integration_connected', service).catch(() => {});
+        dispatch(syncIntegrationMeta(
+          service === 'health'
+            ? { health: { connected: true, source: 'api' } }
+            : { [service]: { connected: true } },
+        ));
       }
     };
 
-    const handleDeepLink = (url: string) => {
+    // `allowAuthCallback` gates only the OAuth token branch: WebBrowser.openAuthSessionAsync
+    // already captures and dispatches this same redirect from inside SignInScreen while the
+    // app is foregrounded, so handling it again here too would double-dispatch loginWithGoogle
+    // and race-clear the axios auth header (see call sites below for when each is true/false).
+    // The Stripe billing branch under the same URL prefix is NOT gated — that redirect only
+    // ever arrives here (no openAuthSessionAsync involved), in the foreground.
+    const handleDeepLink = (url: string, allowAuthCallback: boolean) => {
       if (url.startsWith('https://server.reviel.app/auth/bridge')) {
         const parsed = parseOAuthCallback(url);
         if (parsed?.token) {
-          dispatch(loginWithGoogle({ token: parsed.token, sessionId: parsed.sessionId }));
+          if (allowAuthCallback) {
+            dispatch(loginWithGoogle({ token: parsed.token, sessionId: parsed.sessionId }));
+          }
         } else {
           // Stripe billing redirect (?to=payment/success|cancelled) — re-sync the
           // subscription so entitlement (webhook-written) is reflected app-wide.
@@ -150,23 +242,42 @@ export default function RootNavigator() {
       } else if (url.startsWith('reviel://spotify/connected')) {
         dispatch(fetchSpotifyStatus());
         notificationsApi.trigger('integration_connected', 'spotify').catch(() => {});
+        dispatch(syncIntegrationMeta({ spotify: { connected: true } }));
+      } else if (url.startsWith('reviel://auth/reset-password')) {
+        // Signed-out flow — AuthNavigator isn't guaranteed to be mounted yet
+        // (or, if it is, we don't have a nav ref to it here), so this only
+        // stashes the token; AuthNavigator's own effect does the navigating
+        // once it's up (see navigation/AuthNavigator.tsx).
+        const query = url.split('?')[1] ?? '';
+        const params: Record<string, string> = {};
+        query.split('&').forEach(pair => {
+          const [k, v] = pair.split('=');
+          if (k) params[decodeURIComponent(k)] = decodeURIComponent(v ?? '');
+        });
+        if (params.token) {
+          dispatch(setPendingPasswordReset({ token: params.token, userId: params.user_id ?? '' }));
+        }
       }
     };
 
-    // Cold-start only — handles auth + integrations when app is opened from a dead state
-    Linking.getInitialURL().then(url => { if (url) handleDeepLink(url); });
+    // Cold-start only — the app was fully closed, so openAuthSessionAsync's promise never
+    // resolves in SignInScreen; this is the only place that redirect can be caught.
+    Linking.getInitialURL().then(url => { if (url) handleDeepLink(url, true); });
 
-    // Foreground only — integrations use Linking.openURL so they need addEventListener.
-    // Auth callbacks are NOT handled here because WebBrowser.openAuthSessionAsync already
-    // captures the redirect in SignInScreen — listening here too causes a double-dispatch
-    // that clears the axios auth header and silently signs the user out.
-    const sub = Linking.addEventListener('url', ({ url }) => handleDeepLink(url));
+    // Foreground — integrations/billing use Linking.openURL so they need addEventListener,
+    // but auth callbacks are excluded here (see comment on handleDeepLink above).
+    const sub = Linking.addEventListener('url', ({ url }) => handleDeepLink(url, false));
 
     return () => sub.remove();
   }, []);
 
-  // During hydration or profile check, show nothing (background video already visible via AppBackground)
-  if (isHydrating || (token && setupComplete === null)) return null;
+  // During hydration, profile check, or the initial subscription check for a
+  // fully-onboarded user, show nothing (background video already visible via AppBackground)
+  if (
+    isHydrating
+    || (token && setupComplete === null)
+    || (token && setupComplete === true && billingStatus === null && billingError === null)
+  ) return null;
 
   return (
     <NavigationContainer theme={TransparentTheme}>
@@ -177,8 +288,12 @@ export default function RootNavigator() {
           // Logged in but registration stats missing — gate with onboarding
           : setupComplete === false
             ? <Root.Screen name="Setup" component={SetupNavigator} />
-            // Fully set up — show the app
-            : <Root.Screen name="App" component={AppNavigator} />
+            // Fully set up but no active subscription (never subscribed, or a
+            // cancellation's period end has passed) — paywall only, no app access
+            : !billingStatus?.is_active
+              ? <Root.Screen name="Subscribe" component={SubscribeNavigator} />
+              // Fully set up and subscribed — show the app
+              : <Root.Screen name="App" component={AppNavigator} />
         }
       </Root.Navigator>
     </NavigationContainer>

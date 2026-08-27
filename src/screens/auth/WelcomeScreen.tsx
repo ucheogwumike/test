@@ -4,31 +4,76 @@ import {
   Text,
   TouchableOpacity,
   StyleSheet,
-  Dimensions,
   Animated,
+  Platform,
 } from 'react-native';
 import Svg, { Defs, Mask, Rect, Text as SvgText } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import gsap from 'gsap';
 import type { WelcomeScreenProps } from '../../types/navigation';
 import { APP_VERSION } from '../../constants';
+import { useResponsive } from '../../hooks/useResponsive';
 
-const { width: screenWidth, height: screenHeight } = Dimensions.get('window');
+// Shared by the SvgText glyph and the zoom's focal point so they can't drift
+// apart — that mismatch is why the zoom used to land between 'v' and 'i'
+// instead of on 'v' itself after the font size changed without the focal
+// point being recalculated.
+const WORDMARK_FONT_SIZE = 125;
+const WORDMARK_LETTER_SPACING = -1.5;
+
+// SvgText resolves fonts natively, bypassing expo-font's JS-side useFonts()
+// mapping. iOS looks up the font's embedded PostScript name; Android's
+// res/font linking resolves by the font file's own name instead.
+const WORDMARK_FONT_FAMILY = Platform.OS === 'ios' ? 'CanelaTrial-Bold' : 'Canela-Bold-Trial';
+
+// Horizontal offset (px) of the visual center of the 'v' glyph in "Reviel"
+// relative to the whole string's own center (where textAnchor="middle"
+// anchors it). Derived from CanelaTrial-Bold's actual advance widths via
+// fontTools — R:723 e:511 v:482 i:285 e:511 l:284 units (unitsPerEm 1000):
+//   offset = fontSize * ((a_R + a_e - a_i - a_e2 - a_l) / 2 / 1000) - letterSpacing / 2
+function vGlyphOffsetX(fontSize: number, letterSpacing: number): number {
+  return fontSize * 0.077 - letterSpacing / 2;
+}
 
 export default function WelcomeScreen({ navigation }: WelcomeScreenProps) {
   const insets = useSafeAreaInsets();
+  const { width: screenWidth, height: screenHeight, isTablet, contentMaxWidth } = useResponsive();
+  const [started, setStarted] = useState(false);
   const [animFinished, setAnimFinished] = useState(false);
-  
+
+  // useResponsive() gives the current window size, but that can still drift
+  // from the container's true edge-to-edge rendered bounds (status bar / home
+  // indicator bands) on physical devices. onLayout gives the container's
+  // actual rendered size, which the mask below must match exactly or the
+  // white fill falls short of the real edges — leaving the AppBackground
+  // video visible in a sliver there instead of just through the letter cutout.
+  const [layoutSize, setLayoutSize] = useState({ width: screenWidth, height: screenHeight });
+
   // SVG viewBox string state - animated to zoom smoothly and natively without stretching pixels
   const [viewBox, setViewBox] = useState(`0 0 ${screenWidth} ${screenHeight}`);
-  
+
   // Opacities for the transition
   const [overlayOpacity, setOverlayOpacity] = useState(1);
   const contentOpacity = useRef(new Animated.Value(0)).current;
 
+  const handleContainerLayout = (e: { nativeEvent: { layout: { width: number; height: number } } }) => {
+    const { width, height } = e.nativeEvent.layout;
+    if (width === layoutSize.width && height === layoutSize.height) return;
+    setLayoutSize({ width, height });
+    if (!started) setViewBox(`0 0 ${width} ${height}`);
+  };
+
   useEffect(() => {
-    const focalX = screenWidth / 2 - 20; // focus coordinate of the letter 'v'
-    const focalY = screenHeight / 2; // vertical center coordinate
+    const timer = setTimeout(() => setStarted(true), 1000);
+    return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!started) return;
+
+    const { width: layoutWidth, height: layoutHeight } = layoutSize;
+    const focalX = layoutWidth / 2 + vGlyphOffsetX(WORDMARK_FONT_SIZE, WORDMARK_LETTER_SPACING);
+    const focalY = layoutHeight / 2; // vertical center coordinate
 
     const animTarget = {
       scale: 1,
@@ -37,14 +82,14 @@ export default function WelcomeScreen({ navigation }: WelcomeScreenProps) {
     // GSAP drives the scale value to shrink the viewBox window (simulating infinitely sharp zoom)
     const tween = gsap.to(animTarget, {
       scale: 30, // Deeper zoom to pass completely inside the letters
-      duration: 10,
+      duration: 5,
       ease: 'power2.inOut',
       onUpdate: () => {
         const s = animTarget.scale;
 
         // The viewBox dimensions shrink as scale increases
-        const currentWidth = screenWidth / s;
-        const currentHeight = screenHeight / s;
+        const currentWidth = layoutWidth / s;
+        const currentHeight = layoutHeight / s;
 
         // Shift coordinates to keep (focalX, focalY) locked at the screen center
         const currentX = focalX - (focalX / s);
@@ -67,77 +112,78 @@ export default function WelcomeScreen({ navigation }: WelcomeScreenProps) {
     return () => {
       tween.kill();
     };
-  }, []);
+  }, [started]);
 
   return (
-    <View style={styles.container}>
+    <View style={styles.container} onLayout={handleContainerLayout}>
       {/* SVG White Masking Overlay using viewBox zoom for perfect vector sharpness */}
       {!animFinished && (
-        <View 
+        <View
           style={[
-            StyleSheet.absoluteFillObject, 
-            { 
+            StyleSheet.absoluteFillObject,
+            {
               opacity: overlayOpacity,
             }
-          ]} 
+          ]}
           pointerEvents="none"
         >
-          <Svg 
-            width="100%" 
-            height="100%" 
+          <Svg
+            width="100%"
+            height="100%"
             viewBox={viewBox}
             style={StyleSheet.absoluteFillObject}
           >
             <Defs>
-              <Mask id="welcomeMask" x="0" y="0" width={screenWidth} height={screenHeight}>
+              <Mask id="welcomeMask" x="0" y="0" width={layoutSize.width} height={layoutSize.height}>
                 {/* White background: mask canvas is fully opaque */}
-                <Rect x={0} y={0} width={screenWidth} height={screenHeight} fill="#ffffff" />
+                <Rect x={0} y={0} width={layoutSize.width} height={layoutSize.height} fill="#ffffff" />
                 {/* Black cutout text centered perfectly in absolute coordinate space */}
                 <SvgText
-                  x={screenWidth / 2}
-                  y={screenHeight / 2}
-                  fontSize="58"
-                  fontWeight="900"
-                  fontFamily="CanelaText-Bold"
+                  x={layoutSize.width / 2}
+                  y={layoutSize.height / 2}
+                  fontSize={WORDMARK_FONT_SIZE}
+                  fontWeight="bold"
+                  fontFamily={WORDMARK_FONT_FAMILY}
                   textAnchor="middle"
                   alignmentBaseline="middle"
                   fill="#000000"
-                  letterSpacing={-1.5}
+                  letterSpacing={WORDMARK_LETTER_SPACING}
                 >
                   Reviel
                 </SvgText>
               </Mask>
             </Defs>
             {/* Opaque white rect masked by our cutout welcomeMask */}
-            <Rect x={0} y={0} width={screenWidth} height={screenHeight} fill="#ffffff" mask="url(#welcomeMask)" />
+            <Rect x={0} y={0} width={layoutSize.width} height={layoutSize.height} fill="#ffffff" mask="url(#welcomeMask)" />
           </Svg>
         </View>
       )}
 
       {/* Main Content Container (fades in as zoom completes) */}
-      <Animated.View 
+      <Animated.View
         style={[
-          styles.mainContent, 
-          { 
-            opacity: animFinished ? 1 : contentOpacity 
+          styles.mainContent,
+          {
+            opacity: animFinished ? 1 : contentOpacity
           }
         ]}
+        pointerEvents={started ? 'auto' : 'none'}
       >
         {/* Header padding to respect safe areas */}
         <View style={[styles.header, { paddingTop: insets.top + 12 }]} />
 
         {/* Headline & Subtitle in dark colors */}
-        <View style={styles.textBlock}>
+        <View style={[styles.textBlock, isTablet && { maxWidth: contentMaxWidth, alignSelf: 'center', width: '100%' }]}>
           <Text style={styles.headline}>{`You're\nhere.`}</Text>
           <Text style={styles.subtitle}>Take a breath. We'll go slowly</Text>
         </View>
 
         {/* Bottom content with high contrast buttons */}
-        <View style={[styles.content, { paddingBottom: insets.bottom + 24 }]}>
+        <View style={[styles.content, { paddingBottom: insets.bottom + 24 }, isTablet && { maxWidth: contentMaxWidth, alignSelf: 'center', width: '100%' }]}>
           <View style={styles.buttons}>
             <TouchableOpacity
               style={styles.beginButton}
-              onPress={() => navigation.navigate('SignUp')}
+              onPress={() => navigation.navigate('SignUpChoice')}
               activeOpacity={0.85}
             >
               <Text style={styles.beginText}>Begin</Text>

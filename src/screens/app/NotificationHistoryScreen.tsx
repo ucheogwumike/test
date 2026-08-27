@@ -112,7 +112,10 @@ export default function NotificationHistoryScreen({ navigation }: NotificationHi
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1 },
+  // This screen is pushed straight over the app's full-screen background
+  // video with a transparent nav container, so it needs its own dark scrim
+  // (matching SettingsNavigator's overlay) or text loses contrast against it.
+  root: { flex: 1, backgroundColor: 'rgba(4, 12, 28, 0.88)' },
 
   header: {
     flexDirection: 'row',

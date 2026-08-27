@@ -107,7 +107,7 @@ const INPUT_BG = 'rgba(255,255,255,0.14)';
 const INPUT_BORDER = 'rgba(255,255,255,0.2)';
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
+  container: { flex: 1, backgroundColor: 'rgba(4, 12, 28, 0.35)' },
   inner: { flex: 1, paddingHorizontal: 24 },
 
   backButton: {

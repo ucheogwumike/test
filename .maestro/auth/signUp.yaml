@@ -1,0 +1,62 @@
+appId: com.reviel.android
+tags:
+  - auth
+  - signup
+---
+- clearState
+- launchApp:
+    clearState: true
+
+# Wait for splash animation
+- waitForAnimationToEnd:
+    timeout: 8000
+
+# Tap Begin on Welcome screen
+- tapOn: "Begin"
+
+# SignUpChoice screen
+- assertVisible:
+    text: "Create your Reviel account"
+
+- tapOn: "Create account with email"
+
+# SignUp form
+- assertVisible:
+    text: "Create your account"
+
+- tapOn:
+    point: "50%,25%"
+
+- inputText: "Test"
+
+- tapOn:
+    point: "50%,35%"
+
+- inputText: "User"
+
+- tapOn:
+    point: "50%,45%"
+
+- inputText: "${TEST_EMAIL}"
+
+- tapOn:
+    point: "50%,55%"
+
+- inputText: "${TEST_PASSWORD}"
+
+- tapOn:
+    point: "50%,65%"
+
+- inputText: "${TEST_PASSWORD}"
+
+# Accept terms
+- tapOn:
+    point: "10%,72%"
+
+# Tap Continue
+- tapOn: "Continue"
+
+# Should navigate to email verification
+- extendedWaitUntil:
+    visible: "Verify your email"
+    timeout: 10000

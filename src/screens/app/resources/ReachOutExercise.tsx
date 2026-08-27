@@ -1,12 +1,15 @@
 import React, { useState } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
-  TextInput, ActivityIndicator, Linking, Platform,
+  TextInput, Linking, Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import * as Contacts from 'expo-contacts';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
-import { completeResource } from '../../../store/slices/authSlice';
+import { useAppSelector } from '../../../hooks/useAppSelector';
+import { completeResource, saveReachOutContact } from '../../../store/slices/authSlice';
+import { logFunctionUsage } from '../../../store/slices/intelligenceSlice';
+import ContactPicker from '../../../components/ContactPicker';
+import type { ReachOutContact } from '../../../types/api';
 
 const RELATIONSHIPS = ['A Friend', 'My Partner', 'Family Member', 'A Mentor', 'Someone I Trust'];
 
@@ -51,43 +54,38 @@ interface Props {
 
 export default function ReachOutExercise({ onBack }: Props) {
   const dispatch = useAppDispatch();
+  const user = useAppSelector(s => s.auth.user);
+  // The person chosen during onboarding, if any — offered as the default here.
+  const savedContact = useAppSelector(
+    s => s.auth.user?.meta_data?.reach_out_contact,
+  ) as ReachOutContact | undefined;
+
   const [step, setStep] = useState<Step>('who');
   const [relationship, setRelationship] = useState('');
-  const [contactName, setContactName] = useState('');
-  const [contactPhone, setContactPhone] = useState('');
+  const [contactName, setContactName] = useState(savedContact?.name ?? '');
+  const [contactPhone, setContactPhone] = useState(savedContact?.phone ?? '');
   const [message, setMessage] = useState('');
   const [isEditing, setIsEditing] = useState(false);
 
-  const [allContacts, setAllContacts] = useState<Contacts.Contact[]>([]);
-  const [contactSearch, setContactSearch] = useState('');
-  const [loadingContacts, setLoadingContacts] = useState(false);
-  const [permissionDenied, setPermissionDenied] = useState(false);
+  // True while the saved contact is still the active choice (untouched).
+  const usingSaved = !!savedContact
+    && contactName === savedContact.name
+    && contactPhone === savedContact.phone;
 
   const messages = MESSAGES[relationship] ?? MESSAGES['A Friend'];
 
-  const handlePickContact = async () => {
-    setLoadingContacts(true);
-    const { status } = await Contacts.requestPermissionsAsync();
-    if (status !== 'granted') {
-      setPermissionDenied(true);
-      setLoadingContacts(false);
-      return;
-    }
-    const { data } = await Contacts.getContactsAsync({
-      fields: [Contacts.Fields.Name, Contacts.Fields.PhoneNumbers],
-      sort: Contacts.SortTypes.FirstName,
-    });
-    setAllContacts(data.filter(c => (c.phoneNumbers?.length ?? 0) > 0));
-    setContactSearch('');
-    setLoadingContacts(false);
-    setStep('picker');
+  const handleSelectContact = (contact: ReachOutContact) => {
+    setContactName(contact.name);
+    setContactPhone(contact.phone);
+    setStep('who');
+    // No saved contact yet? Remember this one so it's the default next time.
+    if (!savedContact) dispatch(saveReachOutContact(contact));
   };
 
-  const handleSelectContact = (contact: Contacts.Contact) => {
-    setContactName(contact.name ?? '');
-    setContactPhone(contact.phoneNumbers?.[0]?.number ?? '');
-    setPermissionDenied(false);
-    setStep('who');
+  const handleUseSomeoneElse = () => {
+    setContactName('');
+    setContactPhone('');
+    setStep('picker');
   };
 
   const handleFindWords = () => {
@@ -96,14 +94,27 @@ export default function ReachOutExercise({ onBack }: Props) {
     setStep('words');
   };
 
+  // Strips the leading article ("A Friend" → "Friend") so the logged
+  // relationship reads as a clean label rather than the UI's chip copy.
+  const logReachOut = () => {
+    dispatch(logFunctionUsage({
+      functions: 'reachOutContact',
+      domain: 'reachout',
+      payload: { name: contactName, relationship: relationship.replace(/^(A|An|My)\s+/, '') },
+      user_id: user?.user_id ?? 'anonymous',
+    }));
+  };
+
   const handleCall = () => {
     dispatch(completeResource('reachout'));
+    logReachOut();
     const url = contactPhone ? `tel:${contactPhone}` : 'tel:';
     Linking.openURL(url);
   };
 
   const handleWhatsApp = () => {
     dispatch(completeResource('reachout'));
+    logReachOut();
     const encoded = encodeURIComponent(message);
     const digitsOnly = contactPhone.replace(/\D/g, '');
     Linking.openURL(`whatsapp://send?phone=${digitsOnly}&text=${encoded}`);
@@ -111,6 +122,7 @@ export default function ReachOutExercise({ onBack }: Props) {
 
   const handleSMS = () => {
     dispatch(completeResource('reachout'));
+    logReachOut();
     const encoded = encodeURIComponent(message);
     const sep = Platform.OS === 'ios' ? '&' : '?';
     const url = contactPhone
@@ -119,69 +131,21 @@ export default function ReachOutExercise({ onBack }: Props) {
     Linking.openURL(url);
   };
 
-  const filteredContacts = allContacts.filter(c =>
-    (c.name ?? '').toLowerCase().includes(contactSearch.toLowerCase()),
-  );
-
   // ── Contact picker ────────────────────────────────────────────────────────
 
   if (step === 'picker') {
     return (
-      <View style={styles.container}>
-        <View style={styles.header}>
-          <TouchableOpacity style={styles.backBtn} onPress={() => setStep('who')} activeOpacity={0.7}>
-            <Ionicons name="chevron-back" size={22} color="rgba(255,255,255,0.9)" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Choose a Contact</Text>
-          <View style={styles.headerSpacer} />
-        </View>
-
-        <View style={styles.searchRow}>
-          <Ionicons name="search-outline" size={17} color="rgba(255,255,255,0.35)" />
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Search contacts…"
-            placeholderTextColor="rgba(255,255,255,0.3)"
-            value={contactSearch}
-            onChangeText={setContactSearch}
-            autoFocus
-            autoCorrect={false}
-          />
-        </View>
-
-        <ScrollView
-          style={styles.contactList}
-          contentContainerStyle={styles.contactListContent}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          {filteredContacts.length === 0 ? (
-            <Text style={styles.noResults}>No contacts found</Text>
-          ) : (
-            filteredContacts.map(contact => (
-              <TouchableOpacity
-                key={contact.id}
-                style={styles.contactRow}
-                onPress={() => handleSelectContact(contact)}
-                activeOpacity={0.7}
-              >
-                <View style={styles.contactAvatar}>
-                  <Text style={styles.contactAvatarText}>
-                    {(contact.name ?? '?')[0].toUpperCase()}
-                  </Text>
-                </View>
-                <View style={styles.contactInfo}>
-                  <Text style={styles.contactName}>{contact.name}</Text>
-                  <Text style={styles.contactPhone}>
-                    {contact.phoneNumbers?.[0]?.number ?? ''}
-                  </Text>
-                </View>
-                <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.2)" />
-              </TouchableOpacity>
-            ))
-          )}
-        </ScrollView>
-      </View>
+      <ContactPicker
+        onSelect={handleSelectContact}
+        onCancel={() => {
+          // Restore the saved contact if the user backed out without choosing.
+          if (savedContact && !contactName) {
+            setContactName(savedContact.name);
+            setContactPhone(savedContact.phone);
+          }
+          setStep('who');
+        }}
+      />
     );
   }
 
@@ -223,35 +187,39 @@ export default function ReachOutExercise({ onBack }: Props) {
             ))}
           </View>
 
-          <Text style={styles.fieldLabel}>THEIR NAME (Optional)</Text>
+          <Text style={styles.fieldLabel}>
+            {usingSaved ? 'YOUR PERSON' : 'THEIR NAME (Optional)'}
+          </Text>
 
           <TouchableOpacity
-            style={styles.contactPickerBtn}
-            onPress={handlePickContact}
+            style={[styles.contactPickerBtn, usingSaved && styles.contactPickerBtnSaved]}
+            onPress={() => setStep('picker')}
             activeOpacity={0.75}
-            disabled={loadingContacts}
           >
-            {loadingContacts ? (
-              <ActivityIndicator size="small" color="rgba(255,255,255,0.55)" />
-            ) : (
-              <>
-                <Ionicons
-                  name={contactName ? 'person-circle-outline' : 'person-add-outline'}
-                  size={18}
-                  color="rgba(255,255,255,0.55)"
-                />
-                <Text style={[styles.contactPickerText, contactName && styles.contactPickerTextFilled]}>
-                  {contactName || 'Pick from contacts'}
-                </Text>
-                {contactName
-                  ? <Ionicons name="checkmark-circle" size={18} color="rgba(100,210,120,0.9)" />
-                  : <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.2)" />
-                }
-              </>
-            )}
+            <Ionicons
+              name={contactName ? 'person-circle-outline' : 'person-add-outline'}
+              size={18}
+              color="rgba(255,255,255,0.55)"
+            />
+            <View style={styles.contactPickerBody}>
+              <Text style={[styles.contactPickerText, contactName && styles.contactPickerTextFilled]}>
+                {contactName || 'Pick from contacts'}
+              </Text>
+              {usingSaved && !!contactPhone && (
+                <Text style={styles.contactPickerPhone}>{contactPhone}</Text>
+              )}
+            </View>
+            {contactName
+              ? <Ionicons name="checkmark-circle" size={18} color="rgba(100,210,120,0.9)" />
+              : <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.2)" />
+            }
           </TouchableOpacity>
 
-          {!contactName && (
+          {usingSaved ? (
+            <TouchableOpacity onPress={handleUseSomeoneElse} activeOpacity={0.7}>
+              <Text style={styles.someoneElse}>Reach out to someone else instead</Text>
+            </TouchableOpacity>
+          ) : !contactName && (
             <TextInput
               style={styles.nameInput}
               placeholder="or type a name…"
@@ -259,18 +227,6 @@ export default function ReachOutExercise({ onBack }: Props) {
               value={contactName}
               onChangeText={text => { setContactName(text); setContactPhone(''); }}
             />
-          )}
-
-          {permissionDenied && (
-            <View style={styles.permissionRow}>
-              <Text style={styles.permissionNote}>
-                Contacts access denied — type a name above, or{' '}
-              </Text>
-              <TouchableOpacity onPress={() => Linking.openSettings()} activeOpacity={0.7}>
-                <Text style={styles.permissionLink}>open Settings</Text>
-              </TouchableOpacity>
-              <Text style={styles.permissionNote}> to allow access.</Text>
-            </View>
           )}
         </ScrollView>
 
@@ -538,14 +494,28 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     marginBottom: 10,
   },
+  contactPickerBtnSaved: {
+    borderColor: 'rgba(100,210,120,0.35)',
+    backgroundColor: 'rgba(100,210,120,0.08)',
+  },
+  contactPickerBody: { flex: 1, gap: 2 },
   contactPickerText: {
-    flex: 1,
     fontSize: 15,
     color: 'rgba(255,255,255,0.45)',
   },
   contactPickerTextFilled: {
     color: '#fff',
     fontWeight: '500',
+  },
+  contactPickerPhone: {
+    fontSize: 13,
+    color: 'rgba(255,255,255,0.45)',
+  },
+  someoneElse: {
+    fontSize: 13,
+    color: 'rgba(255,255,255,0.5)',
+    textDecorationLine: 'underline',
+    marginBottom: 10,
   },
   nameInput: {
     backgroundColor: 'rgba(255,255,255,0.07)',
@@ -558,85 +528,6 @@ const styles = StyleSheet.create({
     color: '#fff',
     marginBottom: 10,
   },
-  permissionRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    marginTop: 4,
-  },
-  permissionNote: {
-    fontSize: 13,
-    color: 'rgba(255,180,80,0.8)',
-  },
-  permissionLink: {
-    fontSize: 13,
-    color: 'rgba(255,180,80,0.8)',
-    textDecorationLine: 'underline',
-  },
-
-  // ── Contact picker screen ──
-  searchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginHorizontal: 16,
-    marginBottom: 12,
-    backgroundColor: 'rgba(255,255,255,0.07)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 15,
-    color: '#fff',
-  },
-  contactList: { flex: 1 },
-  contactListContent: {
-    paddingHorizontal: 16,
-    paddingBottom: 32,
-  },
-  contactRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255,255,255,0.06)',
-  },
-  contactAvatar: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  contactAvatarText: {
-    fontSize: 17,
-    fontWeight: '600',
-    color: '#fff',
-  },
-  contactInfo: { flex: 1 },
-  contactName: {
-    fontSize: 15,
-    fontWeight: '500',
-    color: '#fff',
-    marginBottom: 2,
-  },
-  contactPhone: {
-    fontSize: 13,
-    color: 'rgba(255,255,255,0.45)',
-  },
-  noResults: {
-    textAlign: 'center',
-    color: 'rgba(255,255,255,0.35)',
-    fontSize: 15,
-    marginTop: 48,
-  },
-
   // ── Message card ──
   messageCard: {
     backgroundColor: 'rgba(255,255,255,0.08)',

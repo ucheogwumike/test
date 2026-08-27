@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useAppDispatch } from '../../../hooks/useAppDispatch';
+import { useAppSelector } from '../../../hooks/useAppSelector';
+import { logFunctionUsage } from '../../../store/slices/intelligenceSlice';
 
 const STEPS = [
   {
@@ -22,7 +25,7 @@ const STEPS = [
     action: 'Next',
   },
   {
-    title: 'Take a slow breathe',
+    title: 'Take a slow breath',
     description:
       'Feel the weight of your body and notice 3 things you can physically touch or feel — the ground, air, or fabric against your skin.',
     action: 'Finish',
@@ -34,6 +37,8 @@ interface Props {
 }
 
 export default function GroundingExercise({ onBack }: Props) {
+  const dispatch = useAppDispatch();
+  const user = useAppSelector(s => s.auth.user);
   const [step, setStep] = useState(0);
   const current = STEPS[step];
   const isFirst = step === 0;
@@ -41,6 +46,12 @@ export default function GroundingExercise({ onBack }: Props) {
 
   const handleAction = () => {
     if (isLast) {
+      dispatch(logFunctionUsage({
+        functions: 'groundingExercise',
+        domain: 'grounding',
+        payload: {},
+        user_id: user?.user_id ?? 'anonymous',
+      }));
       onBack();
     } else {
       setStep(s => s + 1);

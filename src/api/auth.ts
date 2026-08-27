@@ -1,6 +1,13 @@
 import apiClient from './client';
 import type { ApiEnvelope, LoginData, RegisterData, VerifyData } from '../types/api';
 
+export interface ConnectApplePayload {
+  identity_token: string;
+  nonce?: string;
+  first_name?: string;
+  last_name?: string;
+}
+
 export interface LoginPayload {
   email: string;
   password: string;
@@ -15,13 +22,23 @@ export interface RegisterPayload {
   role?: 'guest' | 'user' | 'admin';
 }
 
+export interface ResetPasswordPayload {
+  token: string;
+  new_password: string;
+}
+
 export const oauthApi = {
   getGoogleAuthUrl: () =>
     apiClient.get<ApiEnvelope<{ auth_url: string; state: string }>>(
       '/api/auth/v1/connect/google',
       // { params: { redirect_uri: redirectUri } },
     ),
+
+  connectApple: (payload: ConnectApplePayload) =>
+    apiClient.post<ApiEnvelope<LoginData>>('/api/auth/v1/connect/apple', payload),
 };
+
+console.log(apiClient.defaults.baseURL, apiClient.defaults.headers);
 
 export const authApi = {
   login: (payload: LoginPayload) =>
@@ -47,9 +64,16 @@ export const authApi = {
       { headers: { Authorization: `Bearer ${token}` } },
     ),
 
-  resendCode: (email: string) =>
-    apiClient.post<ApiEnvelope>('/api/auth/v1/resend/verification/code', { email }),
+  resendVerificationCode: (verificationToken: string) =>
+    apiClient.post<ApiEnvelope>(
+      '/api/auth/v1/verify/user/authentication/code/resend',
+      {},
+      { headers: { Authorization: `Bearer ${verificationToken}` } },
+    ),
 
   forgotPassword: (email: string) =>
     apiClient.post<ApiEnvelope>('/api/auth/v1/forgot-password', { email }),
+
+  resetPassword: (payload: ResetPasswordPayload) =>
+    apiClient.post<ApiEnvelope>('/api/auth/v1/reset-password', payload),
 };

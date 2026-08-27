@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { useAppSelector } from '../../hooks/useAppSelector';
 import { fetchNotificationReveal, clearReveal } from '../../store/slices/notificationsSlice';
+import { parseNotificationReveal } from '../../utils/notificationMessage';
 import type { NotificationRevealScreenProps } from '../../types/navigation';
 import type { NotificationCategory } from '../../types/api';
 
@@ -14,6 +15,8 @@ const CATEGORY_LABEL: Record<NotificationCategory, string> = {
   signal: 'Signal',
   pattern: 'Pattern',
   inapp: 'Update',
+  checkin: 'Check-in',
+  reviel_checkin: 'Check-in',
   crisis: 'Crisis',
 };
 
@@ -58,7 +61,23 @@ export default function NotificationRevealScreen({ navigation, route }: Notifica
       ) : reveal ? (
         <ScrollView showsVerticalScrollIndicator={false}>
           {!!reveal.fired_at && <Text style={styles.timestamp}>{formatFiredAt(reveal.fired_at)}</Text>}
-          <Text style={styles.revealText}>{reveal.reveal}</Text>
+          {(() => {
+            // reveal.reveal is JSON only for reviel_checkin notifications (see
+            // utils/notificationMessage.ts) — everything else is the plain
+            // copy_bank sentence, rendered as-is via plainText.
+            const parsed = parseNotificationReveal(reveal.reveal);
+            if (!parsed.displayMessage) {
+              return <Text style={styles.revealText}>{parsed.plainText}</Text>;
+            }
+            const showQuestion = !!parsed.question && parsed.question.trim() !== parsed.displayMessage.trim();
+            return (
+              <>
+                {!!parsed.displayTitle && <Text style={styles.revealTitle}>{parsed.displayTitle}</Text>}
+                <Text style={styles.revealText}>{parsed.displayMessage}</Text>
+                {showQuestion && <Text style={styles.revealQuestion}>{parsed.question}</Text>}
+              </>
+            );
+          })()}
         </ScrollView>
       ) : null}
     </View>
@@ -66,7 +85,9 @@ export default function NotificationRevealScreen({ navigation, route }: Notifica
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, paddingHorizontal: 24 },
+  // Same fix as NotificationHistoryScreen — pushed transparently over the
+  // full-screen background video, so it needs its own dark scrim for contrast.
+  container: { flex: 1, paddingHorizontal: 24, backgroundColor: 'rgba(4, 12, 28, 0.88)' },
 
   backButton: {
     width: 36,
@@ -92,10 +113,23 @@ const styles = StyleSheet.create({
     color: 'rgba(255,255,255,0.45)',
     marginBottom: 10,
   },
+  revealTitle: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: 'rgba(255,255,255,0.7)',
+    marginBottom: 6,
+  },
   revealText: {
     fontSize: 18,
     lineHeight: 27,
     color: '#ffffff',
+  },
+  revealQuestion: {
+    fontSize: 15,
+    fontStyle: 'italic',
+    lineHeight: 22,
+    color: 'rgba(255,255,255,0.6)',
+    marginTop: 14,
   },
 
   centerWrap: {

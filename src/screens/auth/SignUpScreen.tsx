@@ -10,11 +10,7 @@ import {
   ScrollView,
   ActivityIndicator,
 } from "react-native";
-import * as WebBrowser from "expo-web-browser";
-import * as Linking from "expo-linking";
-
-WebBrowser.maybeCompleteAuthSession();
-import { Ionicons, AntDesign } from "@expo/vector-icons";
+import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppDispatch } from "../../hooks/useAppDispatch";
 import { useAppSelector } from "../../hooks/useAppSelector";
@@ -22,10 +18,9 @@ import {
   register,
   login,
   clearError,
-  loginWithGoogle,
   setVerificationToken,
 } from "../../store/slices/authSlice";
-import { oauthApi, authApi } from "../../api/auth";
+import { authApi } from "../../api/auth";
 import type { SignUpScreenProps } from "../../types/navigation";
 
 export default function SignUpScreen({ navigation }: SignUpScreenProps) {
@@ -42,7 +37,6 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
   const [showConfirm, setShowConfirm] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [localError, setLocalError] = useState("");
-  const [googleLoading, setGoogleLoading] = useState(false);
 
   const handleContinue = async () => {
     setLocalError("");
@@ -81,7 +75,7 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
       //   return;
       // }
       try {
-        const { data } = await authApi.login({ email: email.trim(), password });
+        const { data } = await authApi.login({ email: email.trim(), password, remember_me: true });
         const token = data.data!.token;
         dispatch(setVerificationToken(token));
       } catch {}
@@ -89,61 +83,6 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
     }
   };
 
-
-  const handleGoogleSignUp = async () => {
-    if (!termsAccepted) {
-      setLocalError("Please accept the Terms of Use and Privacy Policy.");
-      return;
-    }
-
-    setLocalError("");
-    setGoogleLoading(true);
-
-    let sub: { remove: () => void } | undefined;
-
-    try {
-      const redirectUri = "https://server.reviel.app/auth/bridge";
-      const { data } = await oauthApi.getGoogleAuthUrl();
-
-      let resolveLinking: ((url: string) => void) | undefined;
-      const linkingPromise = new Promise<string | undefined>((resolve) => {
-        resolveLinking = resolve;
-        setTimeout(() => resolve(undefined), 15000);
-      });
-
-      sub = Linking.addEventListener("url", ({ url }) => {
-        if (url.startsWith("https://server.reviel.app/auth/bridge")) {
-          resolveLinking?.(url);
-        }
-      });
-
-      await WebBrowser.openAuthSessionAsync(data.data!.auth_url, redirectUri);
-
-      const callbackUrl = await linkingPromise;
-
-      sub.remove();
-      sub = undefined;
-
-      if (!callbackUrl) {
-        setLocalError("Google sign-up was cancelled. Please try again.");
-        return;
-      }
-
-      const token = new URL(callbackUrl).searchParams.get("token");
-
-      if (!token) {
-        setLocalError("Invalid login response. Please try again.");
-        return;
-      }
-
-      dispatch(loginWithGoogle({ token }));
-    } catch {
-      setLocalError("Google sign-up failed. Please try again.");
-    } finally {
-      sub?.remove();
-      setGoogleLoading(false);
-    }
-  };
 
   const displayError = localError || error;
 
@@ -299,38 +238,6 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
           )}
         </TouchableOpacity>
 
-        {/* Divider */}
-        
-        <View style={styles.divider}>
-          <View style={styles.dividerLine} />
-          <Text style={styles.dividerText}>Or</Text>
-          <View style={styles.dividerLine} />
-        </View>
-       
-
-        
-        <TouchableOpacity
-          style={[styles.googleButton, googleLoading && styles.disabled]}
-          onPress={handleGoogleSignUp}
-          disabled={googleLoading}
-          activeOpacity={0.8}
-        >
-          {googleLoading ? (
-            <ActivityIndicator color="#ffffff" />
-          ) : (
-            <>
-              <AntDesign
-                name="google"
-                size={20}
-                color="#ffffff"
-                style={{ marginRight: 10 }}
-              />
-              <Text style={styles.googleText}>Sign Up with Google</Text>
-            </>
-          )}
-        </TouchableOpacity>
-       
-        
         {/* Sign in link */}
         <TouchableOpacity
           onPress={() => navigation.navigate("SignIn")}
@@ -460,27 +367,6 @@ const styles = StyleSheet.create({
   },
   disabled: { opacity: 0.5 },
   continueText: { fontSize: 17, fontWeight: "600", color: "#1b3f6a" },
-
-  divider: { flexDirection: "row", alignItems: "center", marginBottom: 16 },
-  dividerLine: { flex: 1, height: 1, backgroundColor: "rgba(255,255,255,0.2)" },
-  dividerText: {
-    color: "rgba(255,255,255,0.6)",
-    fontSize: 14,
-    marginHorizontal: 12,
-  },
-
-  googleButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(255,255,255,0.14)",
-    borderRadius: 100,
-    paddingVertical: 16,
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.2)",
-    marginBottom: 24,
-  },
-  googleText: { fontSize: 16, fontWeight: "500", color: "#ffffff" },
 
   signInLink: { alignItems: "center" },
   signInText: { fontSize: 15, color: "rgba(255,255,255,0.65)" },

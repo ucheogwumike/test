@@ -4,7 +4,9 @@ import {
   ScrollView, RefreshControl,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import type { AppStackParamList } from '../../../types/navigation';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import {
@@ -26,6 +28,7 @@ import {
 import { useScreenTime, fmtMinutes } from '../../../hooks/useScreenTime';
 import { useWeather } from '../../../hooks/useWeather';
 import { intelligenceApi } from '../../../api/intelligence';
+import type { SettingsScreenName } from '../settings/types';
 
 // ── Date helpers ──────────────────────────────────────────────────────────────
 
@@ -67,7 +70,7 @@ interface Insight {
 }
 
 interface Props {
-  onOpenSettings: () => void;
+  onOpenSettings: (screen?: SettingsScreenName) => void;
   onGoToReachOut: () => void;
 }
 
@@ -133,7 +136,7 @@ const INTEGRATION_CARDS = [
   { icon: 'musical-notes-outline'  as const, title: 'Music App',        sub: 'Spotify, Apple Music e.t.c'  },
 ];
 
-function EmptyState({ onOpenSettings }: { onOpenSettings: () => void }) {
+function EmptyState({ onOpenSettings }: { onOpenSettings: (screen?: SettingsScreenName) => void }) {
   return (
     <ScrollView contentContainerStyle={styles.emptyContainer} showsVerticalScrollIndicator={false}>
       <Text style={styles.emptyTitle}>Your patterns will appear here</Text>
@@ -151,7 +154,7 @@ function EmptyState({ onOpenSettings }: { onOpenSettings: () => void }) {
         ))}
       </View>
 
-      <TouchableOpacity style={styles.goButton} onPress={onOpenSettings} activeOpacity={0.85}>
+      <TouchableOpacity style={styles.goButton} onPress={() => onOpenSettings('connected-services')} activeOpacity={0.85}>
         <Text style={styles.goButtonText}>Go to Integrations</Text>
       </TouchableOpacity>
     </ScrollView>
@@ -177,6 +180,7 @@ const CATEGORY_ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
 
 export default function PatternsTab({ onOpenSettings, onGoToReachOut }: Props) {
   const dispatch    = useAppDispatch();
+  const navigation  = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
   const screenTime  = useScreenTime();
   const [view, setView]             = useState<'main' | 'signals'>('main');
   const [refreshing, setRefreshing] = useState(false);
@@ -448,6 +452,22 @@ Rules: max 4 insights, only include insights for signals provided, no generic we
     >
       <Text style={styles.title}>Patterns</Text>
 
+      {/* ── Weekly Recap CTA ──────────────────────────────────────────── */}
+      <TouchableOpacity
+        style={styles.recapCard}
+        onPress={() => navigation.navigate('WeeklyRecap')}
+        activeOpacity={0.85}
+      >
+        <View style={styles.recapIconWrap}>
+          <Ionicons name="sparkles-outline" size={20} color="rgba(255,255,255,0.95)" />
+        </View>
+        <View style={styles.recapBody}>
+          <Text style={styles.recapTitle}>Weekly Recap</Text>
+          <Text style={styles.recapSub}>Your week, looking back — a story in a few taps</Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color="rgba(255,255,255,0.55)" />
+      </TouchableOpacity>
+
       {/* ── This Week ─────────────────────────────────────────────────── */}
       <View style={styles.weekCard}>
         <Text style={styles.sectionLabel}>THIS WEEK</Text>
@@ -460,13 +480,15 @@ Rules: max 4 insights, only include insights for signals provided, no generic we
       {screenTime.supported && !screenTime.hasPermission && (
         <TouchableOpacity
           style={styles.permissionBanner}
-          onPress={screenTime.requestPermission}
+          onPress={() => onOpenSettings('connected-services')}
           activeOpacity={0.8}
         >
           <Ionicons name="phone-portrait-outline" size={18} color="rgba(255,255,255,0.85)" />
           <View style={styles.permissionBannerBody}>
-            <Text style={styles.permissionBannerTitle}>Enable Screen Time signals</Text>
-            <Text style={styles.permissionBannerSub}>Tap to grant Usage Access in Settings</Text>
+            <Text style={styles.permissionBannerTitle}>Screen Time signals are off</Text>
+            <Text style={styles.permissionBannerSub}>
+              Go to your phone's Settings {'>'} Apps {'>'} Special access {'>'} Usage access, then enable it for Reviel
+            </Text>
           </View>
           <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.35)" />
         </TouchableOpacity>
@@ -648,6 +670,31 @@ const styles = StyleSheet.create({
 
   // ── Main view ──
   title: { fontSize: 28, fontWeight: '700', color: '#fff', marginBottom: 18 },
+
+  // ── Weekly recap CTA ──
+  recapCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    backgroundColor: 'rgba(124,124,240,0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(124,124,240,0.3)',
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 24,
+  },
+  recapIconWrap: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(124,124,240,0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  recapBody: { flex: 1, gap: 3 },
+  recapTitle: { fontSize: 15, fontWeight: '700', color: '#fff' },
+  recapSub: { fontSize: 12, color: 'rgba(255,255,255,0.6)', lineHeight: 17 },
 
   // ── This week card ──
   weekCard: {

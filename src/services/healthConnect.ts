@@ -1,13 +1,18 @@
 import {
   initialize,
   readRecords,
+  aggregateRecord,
+  aggregateGroupByPeriod,
   getSdkStatus,
   SdkAvailabilityStatus,
   getGrantedPermissions,
   requestPermission,
   revokeAllPermissions,
 } from 'react-native-health-connect';
-import type { HRVData, StepsData, SleepData, HeartRateData, SleepStageMinutes } from '../types/api';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import type {
+  HRVData, StepsData, SleepData, HeartRateData, SleepStageMinutes, DailySteps,
+} from '../types/api';
 
 const HEALTH_CONNECT_PERMISSIONS = [
   { accessType: 'read' as const, recordType: 'Steps' as const },
@@ -41,9 +46,110 @@ export async function requestPermissions(): Promise<void> {
   console.log(`${TAG} requestPermission() -> `, JSON.stringify(result));
 }
 
-export async function revokePermissions(): Promise<void> { 
-  await revokeAllPermissions(); 
-} 
+export async function revokePermissions(): Promise<void> {
+  try {
+    // revokeAllPermissions() talks to the Health Connect client, which throws
+    // if initialize() hasn't run — on a cold start (account deletion, say)
+    // nothing else has necessarily touched the SDK yet.
+    if (await ensureInitialized()) await revokeAllPermissions();
+  } finally {
+    // The pinned writer is ours alone to forget, so it goes even when the
+    // revoke above couldn't run — otherwise a device with Health Connect
+    // uninstalled keeps scoping reads to the previous user's source.
+    await setPrimaryOrigin(null);
+  }
+}
+
+// ── Source of truth: primary data origin (approach "A" + "B") ──────────────────
+//
+// Health Connect is a shared pool that several apps write into (Fitbit, Google
+// Fit, the phone's own sensors…). To get a stable source of truth we:
+//   A. Let the user pin one "primary" writer (a package name such as
+//      "com.fitbit.FitbitMobile"); every read is then scoped to it.
+//   B. When nothing is pinned, we don't filter — so Health Connect falls back to
+//      its own cross-source reconciliation (aggregate dedup + priority order).
+// Pinning is persisted so the choice survives restarts.
+
+const PRIMARY_ORIGIN_KEY = 'reviel_health_primary_origin';
+let primaryOriginCache: string | null | undefined; // undefined = not yet loaded
+
+async function loadPrimaryOrigin(): Promise<string | null> {
+  if (primaryOriginCache === undefined) {
+    primaryOriginCache = (await AsyncStorage.getItem(PRIMARY_ORIGIN_KEY)) ?? null;
+  }
+  return primaryOriginCache;
+}
+
+export async function getPrimaryOrigin(): Promise<string | null> {
+  return loadPrimaryOrigin();
+}
+
+export async function setPrimaryOrigin(pkg: string | null): Promise<void> {
+  primaryOriginCache = pkg;
+  if (pkg) await AsyncStorage.setItem(PRIMARY_ORIGIN_KEY, pkg);
+  else await AsyncStorage.removeItem(PRIMARY_ORIGIN_KEY);
+  console.log(`${TAG} primary origin set to ${pkg ?? 'ALL (reconciled)'}`);
+}
+
+/**
+ * The A/B switch: `[primaryOrigin]` when the user has pinned a source (A),
+ * otherwise `undefined` so the platform reconciles across all sources (B).
+ */
+async function originFilter(): Promise<string[] | undefined> {
+  const origin = await loadPrimaryOrigin();
+  return origin ? [origin] : undefined;
+}
+
+/** Distinct writers that have data in the given window — powers a source picker. */
+export async function listDataOrigins(days = 30): Promise<string[]> {
+  if (!(await ensureInitialized())) return [];
+  const { startTime, endTime } = rangeFor(days);
+  const found = new Set<string>();
+  for (const recordType of ['Steps', 'SleepSession', 'HeartRate'] as const) {
+    try {
+      const { records } = await readRecords(recordType, {
+        timeRangeFilter: { operator: 'between', startTime, endTime },
+      });
+      for (const r of records) {
+        if (r.metadata?.dataOrigin) found.add(r.metadata.dataOrigin);
+      }
+    } catch (e) {
+      console.log(`${TAG} listDataOrigins ${recordType} failed`, e);
+    }
+  }
+  const origins = [...found];
+  console.log(`${TAG} listDataOrigins ->`, JSON.stringify(origins));
+  return origins;
+}
+
+/**
+ * Suggests a primary source by picking the writer that contributed the most
+ * steps recently. Returns the package name (does not pin it — the caller/UI
+ * decides whether to `setPrimaryOrigin`).
+ */
+export async function detectPrimaryOrigin(days = 14): Promise<string | null> {
+  if (!(await ensureInitialized())) return null;
+  const { startTime, endTime } = rangeFor(days);
+  const totals = new Map<string, number>();
+  try {
+    const { records } = await readRecords('Steps', {
+      timeRangeFilter: { operator: 'between', startTime, endTime },
+    });
+    for (const r of records) {
+      const origin = r.metadata?.dataOrigin;
+      if (origin) totals.set(origin, (totals.get(origin) ?? 0) + r.count);
+    }
+  } catch (e) {
+    console.log(`${TAG} detectPrimaryOrigin failed`, e);
+  }
+  let best: string | null = null;
+  let bestCount = -1;
+  for (const [origin, count] of totals) {
+    if (count > bestCount) { best = origin; bestCount = count; }
+  }
+  console.log(`${TAG} detectPrimaryOrigin -> ${best} (${bestCount} steps)`);
+  return best;
+}
 
 /**
  * Builds resilient date bounds mapping precisely to the user's local day sequence
@@ -74,10 +180,14 @@ function rollingRange(hours: number): { startTime: string; endTime: string } {
 export async function readHRV(date: string): Promise<HRVData | null> {
   if (!(await ensureInitialized())) return null;
   const { startTime, endTime } = getLocalDayBounds(date);
-  console.log(`${TAG} readHRV range=${startTime} -> ${endTime}`);
+  const dataOriginFilter = await originFilter();
+  console.log(`${TAG} readHRV range=${startTime} -> ${endTime} origin=${dataOriginFilter?.[0] ?? 'ALL'}`);
 
+  // No aggregate API exists for HRV, so we read raw records (scoped to the
+  // pinned source when set). Note: Fitbit does not export HRV to Health Connect.
   const { records } = await readRecords('HeartRateVariabilityRmssd', {
     timeRangeFilter: { operator: 'between', startTime, endTime },
+    dataOriginFilter,
   });
   console.log(`${TAG} readHRV records=${records?.length ?? 0}`, JSON.stringify(records));
 
@@ -93,59 +203,100 @@ export async function readSteps(days: number = 7): Promise<StepsData | null> {
   // "Today" (days <= 1) → the local calendar day, midnight→23:59:59.999 in the
   // device's time zone; multi-day history → midnight-anchored range.
   const { startTime, endTime } = days <= 1 ? getLocalDayBounds(new Date().toISOString()) : rangeFor(days);
-  console.log(`${TAG} readSteps range=${startTime} -> ${endTime}`);
+  const dataOriginFilter = await originFilter();
+  console.log(`${TAG} readSteps range=${startTime} -> ${endTime} origin=${dataOriginFilter?.[0] ?? 'ALL'}`);
 
-  const { records } = await readRecords('Steps', {
+  // Aggregate (B): Health Connect de-duplicates overlapping step records across
+  // sources so a single walk isn't double-counted. Scoped to the pinned source
+  // (A) when one is set.
+  const agg = await aggregateRecord({
+    recordType: 'Steps',
     timeRangeFilter: { operator: 'between', startTime, endTime },
+    dataOriginFilter,
   });
-  console.log(`${TAG} readSteps records=${records?.length ?? 0}`, JSON.stringify(records));
+  const total = agg.COUNT_TOTAL;
+  console.log(`${TAG} readSteps total=${total} sources=`, JSON.stringify(agg.dataOrigins));
 
-  if (!records || !records.length) return null;
-  const total = records.reduce((s, r) => s + r.count, 0);
-  const result = { days, total_steps: total, daily: [] };
+  // Per-day breakdown for multi-day history (bucketed by local calendar day).
+  let daily: DailySteps[] = [];
+  if (days > 1) {
+    try {
+      const groups = await aggregateGroupByPeriod({
+        recordType: 'Steps',
+        timeRangeFilter: { operator: 'between', startTime, endTime },
+        timeRangeSlicer: { period: 'DAYS', length: 1 },
+        dataOriginFilter,
+      });
+      daily = groups.map(g => ({ date: g.startTime.split('T')[0], steps: g.result.COUNT_TOTAL }));
+    } catch (e) {
+      console.log(`${TAG} readSteps group-by-period failed`, e);
+    }
+  }
+
+  if (total === 0 && daily.length === 0) return null;
+  const result = { days, total_steps: total, daily };
   console.log(`${TAG} readSteps result=`, JSON.stringify(result));
   return result;
 }
 
-const STAGE_KEY: Record<number, keyof SleepStageMinutes> = { 
-  1: 'awake', 2: 'sleep', 3: 'out_of_bed', 4: 'light', 5: 'deep', 6: 'rem', 
-}; 
+// Health Connect sleep stage constants → our buckets. 1 AWAKE, 2 SLEEPING
+// (generic), 3 OUT_OF_BED, 4 LIGHT, 5 DEEP, 6 REM, 7 AWAKE_IN_BED.
+const STAGE_KEY: Record<number, keyof SleepStageMinutes> = {
+  1: 'awake', 2: 'sleep', 3: 'out_of_bed', 4: 'light', 5: 'deep', 6: 'rem', 7: 'awake',
+};
+// Stages that count as "time asleep" (excludes awake / out-of-bed).
+const ASLEEP_STAGES: (keyof SleepStageMinutes)[] = ['sleep', 'light', 'deep', 'rem'];
 
 export async function readSleep(days: number = 1): Promise<SleepData | null> {
   if (!(await ensureInitialized())) return null;
   // "Last night" (days <= 1) → rolling last 24h; multi-day history → midnight-anchored.
   const { startTime, endTime } = days <= 1 ? rollingRange(24) : rangeFor(days);
-  console.log(`${TAG} readSleep range=${startTime} -> ${endTime}`);
+  const dataOriginFilter = await originFilter();
+  console.log(`${TAG} readSleep range=${startTime} -> ${endTime} origin=${dataOriginFilter?.[0] ?? 'ALL'}`);
 
+  // Aggregate can't return the stage breakdown, so we read raw sessions (scoped
+  // to the pinned source when set) and compute stages ourselves.
   const { records } = await readRecords('SleepSession', {
     timeRangeFilter: { operator: 'between', startTime, endTime },
+    dataOriginFilter,
   });
   console.log(`${TAG} readSleep records=${records?.length ?? 0}`, JSON.stringify(records));
 
   if (!records || !records.length) return null;
 
-  let totalMinutes = 0; 
-  const stage_minutes: SleepStageMinutes = { awake: 0, sleep: 0, out_of_bed: 0, light: 0, deep: 0, rem: 0 }; 
+  const stage_minutes: SleepStageMinutes = { awake: 0, sleep: 0, out_of_bed: 0, light: 0, deep: 0, rem: 0 };
+  const origins = new Set<string>();
 
-  for (const session of records) { 
-    totalMinutes += (new Date(session.endTime).getTime() - new Date(session.startTime).getTime()) / 60_000; 
-    
-    // Defensive check: handle embedded stages or cross-query standalone SleepStage records if empty
+  for (const session of records) {
+    if (session.metadata?.dataOrigin) origins.add(session.metadata.dataOrigin);
     const stages = session.stages ?? [];
-    for (const stage of stages) { 
-      const key = STAGE_KEY[stage.stage]; 
-      if (key) { 
-        stage_minutes[key] += (new Date(stage.endTime).getTime() - new Date(stage.startTime).getTime()) / 60_000; 
-      } 
-    } 
-  } 
+    if (stages.length) {
+      for (const stage of stages) {
+        const key = STAGE_KEY[stage.stage];
+        if (key) {
+          stage_minutes[key] += (new Date(stage.endTime).getTime() - new Date(stage.startTime).getTime()) / 60_000;
+        }
+      }
+    } else {
+      // Unstaged session (some sources only write the sleep window): count the
+      // whole session as generic sleep so its duration isn't lost.
+      stage_minutes.sleep += (new Date(session.endTime).getTime() - new Date(session.startTime).getTime()) / 60_000;
+    }
+  }
+
+  // "Time asleep" — excludes awake / out-of-bed. This is the headline sleep
+  // figure wearables (Fitbit et al.) report, not raw time in bed (B semantics).
+  const totalMinutes = ASLEEP_STAGES.reduce((sum, k) => sum + stage_minutes[k], 0);
+  for (const k of Object.keys(stage_minutes) as (keyof SleepStageMinutes)[]) {
+    stage_minutes[k] = Math.round(stage_minutes[k]);
+  }
 
   const result = {
     days,
     total_sleep_minutes: Math.round(totalMinutes),
     stage_minutes,
     segments_count: records.length,
-    sources_found: 1,
+    sources_found: origins.size,
   };
   console.log(`${TAG} readSleep result=`, JSON.stringify(result));
   return result;
@@ -155,11 +306,15 @@ export async function readHeartRate(hours: number = 24): Promise<HeartRateData |
   if (!(await ensureInitialized())) return null;
   const end = new Date();
   const start = new Date(end.getTime() - hours * 3_600_000);
-  console.log(`${TAG} readHeartRate range=${start.toISOString()} -> ${end.toISOString()}`);
+  const dataOriginFilter = await originFilter();
+  console.log(`${TAG} readHeartRate range=${start.toISOString()} -> ${end.toISOString()} origin=${dataOriginFilter?.[0] ?? 'ALL'}`);
 
+  // Raw samples power the chart, so we read records rather than aggregate,
+  // scoped to the pinned source when set.
   const { records } = await readRecords('HeartRate', {
     timeRangeFilter: { operator: 'between', startTime: start.toISOString(), endTime: end.toISOString() },
-    pageSize: 1000 // Prevents large data sizes from blocking the JS bridge threads
+    dataOriginFilter,
+    pageSize: 1000, // Prevents large data sizes from blocking the JS bridge threads
   });
   console.log(`${TAG} readHeartRate records=${records?.length ?? 0}`, JSON.stringify(records));
 

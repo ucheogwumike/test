@@ -19,6 +19,7 @@ export const fetchChatHistory = createAsyncThunk(
   async (_, { rejectWithValue }) => {
     try {
       const { data } = await accountApi.getChatHistory();
+      console.log(data.data.chats);
       return data.data.chats;
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed to load history');

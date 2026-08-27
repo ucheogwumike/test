@@ -1,9 +1,20 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
-import { authApi, LoginPayload, RegisterPayload } from '../../api/auth';
+import { authApi, oauthApi, LoginPayload, RegisterPayload } from '../../api/auth';
 import { accountApi, UpdateProfilePayload } from '../../api/account';
-import type { User, LoginData } from '../../types/api';
-import { secureStore } from '../../utils/secureStore';
+import type { User, LoginData, ReachOutContact, ConnectedIntegrationsMeta, NotificationPrefsMeta } from '../../types/api';
+import { secureStore, AuthProvider } from '../../utils/secureStore';
+import { isTokenExpired } from '../../utils/jwt';
+import { scrubDevice, type ScrubResult } from '../../lib/deviceScrub';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import apiClient from '../../api/client';
+
+/** Set once the stored token has been rewritten as AFTER_FIRST_UNLOCK. */
+const TOKEN_ACCESSIBILITY_MIGRATED_KEY = 'reviel_token_accessibility_migrated';
+
+export interface PendingPasswordReset {
+  token: string;
+  userId: string;
+}
 
 interface AuthState {
   user: User | null;
@@ -14,9 +25,14 @@ interface AuthState {
   pendingEmail: string | null;
   pendingAuth: LoginData | null;
   setupComplete: boolean | null;
+  authProvider: AuthProvider | null;
   isHydrating: boolean;
   isLoading: boolean;
   error: string | null;
+  /** Set from the reset-password deep link (reviel://auth/reset-password?token=…&user_id=…)
+   *  before AuthNavigator has necessarily mounted the target screen; consumed
+   *  and cleared once it navigates there. Mirrors notificationsSlice.pendingDeepLink. */
+  pendingPasswordReset: PendingPasswordReset | null;
 }
 
 const initialState: AuthState = {
@@ -28,14 +44,17 @@ const initialState: AuthState = {
   pendingEmail: null,
   pendingAuth: null,
   setupComplete: null,
+  authProvider: null,
   isHydrating: true,
   isLoading: false,
   error: null,
+  pendingPasswordReset: null,
 };
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 export const setAuthHeader = (token: string) => {
+  console.log('[authSlice] Setting Authorization header to token:', token);
   apiClient.defaults.headers.common['Authorization'] = `Bearer ${token}`;
 };
 
@@ -46,21 +65,81 @@ const clearAuthHeader = () => {
 const hasRegistrationStat = (profileUser: any): boolean =>
   !!profileUser?.meta_data?.user_registration_stat;
 
+// Old "delete" flow only ever flagged meta_data.deleted without actually
+// erasing data server-side (see deleteAccount below). Any account still
+// carrying that stale flag gets finished off for real the moment it
+// re-authenticates. Best-effort — never blocks the "account deleted"
+// rejection that follows it at each call site. skipAuthHandler=true because
+// this call's token is already dead by definition, so its 401 must not
+// trigger the global sign-out and stomp the rejection message just shown.
+const finishPendingDeletion = (payload: { password: string } | { confirm: true }) => {
+  accountApi.deleteSelf(payload, true).catch(() => {});
+};
+
 // ─── Thunks ───────────────────────────────────────────────────────────────────
 
-// Fast — only reads SecureStore, no network call
+// Fast — only reads SecureStore, no network call (falls back to one if the
+// cached user is missing/corrupt — see below).
+//
+// Each read is settled independently rather than via Promise.all: a single
+// field failing to read (a transient SecureStore error, a locked-device edge
+// case) must never be treated the same as "no session" when the token itself
+// came back fine — that previously signed users out without anything actually
+// being deleted.
 export const hydrateAuth = createAsyncThunk(
   'auth/hydrateAuth',
-  async (): Promise<{ token: string; user: User } | null> => {
-    const [token, user] = await Promise.all([
+  async (): Promise<{ token: string; user: User; authProvider: AuthProvider | null } | null> => {
+    const [tokenResult, userResult, authProviderResult] = await Promise.allSettled([
       secureStore.getToken(),
       secureStore.getUser(),
+      secureStore.getAuthProvider(),
     ]);
-    if (token && user) {
-      setAuthHeader(token);
-      return { token, user };
+
+    const token = tokenResult.status === 'fulfilled' ? tokenResult.value : null;
+    if (!token) return null;
+
+    // Known-dead locally — no point hydrating a session that every request
+    // is about to reject anyway.
+    if (isTokenExpired(token)) {
+      await secureStore.clearAuth().catch(() => {});
+      return null;
     }
-    return null;
+
+    const authProvider = authProviderResult.status === 'fulfilled' ? authProviderResult.value : null;
+    let user = userResult.status === 'fulfilled' ? userResult.value : null;
+
+    setAuthHeader(token);
+
+    // The cached profile is missing or failed to read (e.g. a corrupted
+    // JSON.parse) but the token is still there — refetch instead of bouncing
+    // a perfectly good session back to the sign-in screen.
+    if (!user) {
+      try {
+        const { data } = await accountApi.getProfile();
+        user = data.data?.user ?? null;
+        if (user) await secureStore.saveUser(user);
+      } catch {
+        // No network / server unreachable — nothing to hydrate with this time.
+      }
+    }
+
+    if (!user) {
+      clearAuthHeader();
+      return null;
+    }
+
+    // One-time, best-effort: re-write pre-existing tokens so the background
+    // presence check-in can still read them on a locked device. See
+    // secureStore.upgradeTokenAccessibility for why this is needed at all.
+    AsyncStorage.getItem(TOKEN_ACCESSIBILITY_MIGRATED_KEY)
+      .then(async (done: string | null) => {
+        if (done) return;
+        await secureStore.upgradeTokenAccessibility(token);
+        await AsyncStorage.setItem(TOKEN_ACCESSIBILITY_MIGRATED_KEY, '1');
+      })
+      .catch(() => {});
+
+    return { token, user, authProvider };
   },
 );
 
@@ -77,18 +156,37 @@ export const checkSetup = createAsyncThunk(
   },
 );
 
-export const login = createAsyncThunk<LoginData & { setupComplete: boolean }, LoginPayload>(
+export const login = createAsyncThunk<
+  LoginData & { setupComplete: boolean; needsVerification?: boolean },
+  LoginPayload
+>(
   'auth/login',
   async (payload, { rejectWithValue }) => {
     try {
       const { data } = await authApi.login(payload);
       const result = data.data!;
       console.log(data);
+      // Account was flagged for deletion (see deleteAccount below) — finish the
+      // hard delete now that we have a valid token + the password to confirm
+      // it with, then refuse the session locally rather than persisting it.
+      if (result.user?.meta_data?.deleted) {
+        setAuthHeader(result.token);
+        finishPendingDeletion({ password: payload.password });
+        clearAuthHeader();
+        return rejectWithValue('This account has been deleted. Contact info@reviel.app if this is a mistake.');
+      }
+      // Account exists and the password is correct, but the email was never
+      // confirmed — don't establish a session, send them through the same
+      // code-verification flow signup uses instead (see verifyCode below).
+      if (result.user?.status === 'pending') {
+        return { ...result, setupComplete: false, needsVerification: true };
+      }
       setAuthHeader(result.token);
       await Promise.all([
         secureStore.saveToken(result.token),
         secureStore.saveUser(result.user),
         secureStore.saveSession(result.session_id),
+        secureStore.saveAuthProvider('password'),
       ]);
       let setupComplete = true;
       try {
@@ -141,12 +239,22 @@ export const verifyCode = createAsyncThunk<
       console.log('[verifyCode] raw response:', JSON.stringify(data, null, 2));
       const { user, token } = data.data!;
       const authToken = token ?? verificationToken;
+      if (user?.meta_data?.deleted) {
+        // No password available in this flow (code-based verification) — best
+        // effort only, may not satisfy a password-backed account's re-confirm
+        // requirement, but it's harmless to try.
+        setAuthHeader(authToken);
+        finishPendingDeletion({ confirm: true });
+        clearAuthHeader();
+        return rejectWithValue('This account has been deleted. Contact info@reviel.app if this is a mistake.');
+      }
       console.log('[verifyCode] user_id:', user?.user_id, '| token from server:', !!token, '| using fallback login token:', !token);
       const loginData: LoginData = { token: authToken, session_id: '', expires_in: 0, user };
       setAuthHeader(authToken);
       await Promise.all([
         secureStore.saveToken(authToken),
         secureStore.saveUser(user),
+        secureStore.saveAuthProvider('password'),
       ]);
       return { user, loginData };
     } catch (error: any) {
@@ -188,6 +296,88 @@ export const completeResource = createAsyncThunk<string, string>(
   },
 );
 
+/**
+ * Marks the first-run tour as seen for the *account*, using the same meta_data
+ * merge as completeResource above.
+ *
+ * That's the whole point of it living here rather than in AsyncStorage: a
+ * device-local flag re-runs the tour when the user moves to a new phone, and
+ * suppresses it for a second person signing in on a phone where someone else
+ * already saw it. Neither is what a first-run hint should do.
+ */
+export const completeTour = createAsyncThunk<void, void>(
+  'auth/completeTour',
+  async (_, { getState, rejectWithValue }) => {
+    try {
+      const user = (getState() as { auth: AuthState }).auth.user;
+      if (user?.meta_data?.tour_completed) return;
+      const meta = { ...(user?.meta_data ?? {}), tour_completed: true };
+      await accountApi.setup({ meta_data: meta });
+    } catch (e: any) {
+      return rejectWithValue(e.response?.data?.message ?? 'Failed to save tour completion');
+    }
+  },
+);
+
+// Saves (or clears, with null) the user's go-to Reach Out person. Stored on
+// meta_data alongside completed_resources so it survives reinstalls.
+export const saveReachOutContact = createAsyncThunk<ReachOutContact | null, ReachOutContact | null>(
+  'auth/saveReachOutContact',
+  async (contact, { getState, rejectWithValue }) => {
+    try {
+      const user = (getState() as { auth: AuthState }).auth.user;
+      const meta = { ...(user?.meta_data ?? {}) };
+      if (contact) meta.reach_out_contact = contact;
+      else delete meta.reach_out_contact;
+      await accountApi.setup({ meta_data: meta });
+      return contact;
+    } catch (e: any) {
+      return rejectWithValue(e.response?.data?.message ?? 'Failed to save contact');
+    }
+  },
+);
+
+// Merges a partial connected-integrations patch into meta_data and pushes it
+// to the backend, same merge pattern as completeResource/saveReachOutContact.
+// Called from every integration connect/disconnect (health, calendar, spotify,
+// itunes) and from the screen-time master toggle, so meta_data always reflects
+// what's actually connected — not just what onboarding originally set.
+export const syncIntegrationMeta = createAsyncThunk<ConnectedIntegrationsMeta, ConnectedIntegrationsMeta>(
+  'auth/syncIntegrationMeta',
+  async (patch, { getState, rejectWithValue }) => {
+    try {
+      const user = (getState() as { auth: AuthState }).auth.user;
+      const existing = (user?.meta_data?.connected_integrations ?? {}) as ConnectedIntegrationsMeta;
+      const connected_integrations = { ...existing, ...patch };
+      const meta = { ...(user?.meta_data ?? {}), connected_integrations };
+      await accountApi.setup({ meta_data: meta });
+      return patch;
+    } catch (e: any) {
+      return rejectWithValue(e.response?.data?.message ?? 'Failed to sync integration status');
+    }
+  },
+);
+
+// Merges a partial notification-prefs patch (Weekly Report / Breathing
+// Reminders toggles) into meta_data, same merge pattern as syncIntegrationMeta.
+// These have no dedicated backend endpoint of their own — meta_data is the
+// only place they're persisted.
+export const syncNotificationPrefsMeta = createAsyncThunk<NotificationPrefsMeta, NotificationPrefsMeta>(
+  'auth/syncNotificationPrefsMeta',
+  async (patch, { getState, rejectWithValue }) => {
+    try {
+      const user = (getState() as { auth: AuthState }).auth.user;
+      const existing = (user?.meta_data?.notification_prefs ?? {}) as NotificationPrefsMeta;
+      const notification_prefs = { ...existing, ...patch };
+      const meta = { ...(user?.meta_data ?? {}), notification_prefs };
+      await accountApi.setup({ meta_data: meta });
+      return patch;
+    } catch (e: any) {
+      return rejectWithValue(e.response?.data?.message ?? 'Failed to save notification setting');
+    }
+  },
+);
+
 export const loginWithGoogle = createAsyncThunk<
   LoginData & { setupComplete: boolean },
   { token: string; sessionId?: string }
@@ -199,11 +389,21 @@ export const loginWithGoogle = createAsyncThunk<
       setAuthHeader(token);
       const { data } = await accountApi.getProfile();
       const user = data.data!.user;
+      if (user?.meta_data?.deleted) {
+        // Token header is already set to this account's token above — use it
+        // to finish the hard delete (OAuth-only, so {confirm: true}) before
+        // restoring/clearing the header and refusing the session.
+        finishPendingDeletion({ confirm: true });
+        if (existingToken) setAuthHeader(existingToken);
+        else clearAuthHeader();
+        return rejectWithValue('This account has been deleted. Contact presence@reviel.app if this is a mistake.');
+      }
       const setupComplete = hasRegistrationStat(data.data?.user);
       console.log('[Auth] User profile on Google login:', JSON.stringify(data.data?.user, null, 2));
       await Promise.all([
         secureStore.saveToken(token),
         secureStore.saveUser(user),
+        secureStore.saveAuthProvider('google'),
         ...(sessionId ? [secureStore.saveSession(sessionId)] : []),
       ]);
       return { token, session_id: sessionId ?? '', expires_in: 0, user, setupComplete };
@@ -213,6 +413,51 @@ export const loginWithGoogle = createAsyncThunk<
       if (existingToken) setAuthHeader(existingToken);
       else clearAuthHeader();
       return rejectWithValue(error.response?.data?.message ?? 'Google sign-in failed');
+    }
+  },
+);
+
+// Apple's identity token is exchanged for our own session directly (no browser
+// bridge — the native AppleAuthentication.signInAsync() call already yields a
+// signed JWT), so /connect/apple returns full LoginData in one round trip,
+// same as password login, rather than needing a follow-up getProfile() call
+// like loginWithGoogle above does.
+export const loginWithApple = createAsyncThunk<
+  LoginData & { setupComplete: boolean },
+  { identityToken: string; nonce?: string; firstName?: string; lastName?: string; appleUserId: string }
+>(
+  'auth/loginWithApple',
+  async ({ identityToken, nonce, firstName, lastName, appleUserId }, { rejectWithValue, getState }) => {
+    const existingToken = (getState() as { auth: AuthState }).auth.token;
+    try {
+      const { data } = await oauthApi.connectApple({
+        identity_token: identityToken,
+        nonce,
+        first_name: firstName,
+        last_name: lastName,
+      });
+      const result = data.data!;
+      if (result.user?.meta_data?.deleted) {
+        setAuthHeader(result.token);
+        finishPendingDeletion({ confirm: true });
+        if (existingToken) setAuthHeader(existingToken);
+        else clearAuthHeader();
+        return rejectWithValue('This account has been deleted. Contact presence@reviel.app if this is a mistake.');
+      }
+      setAuthHeader(result.token);
+      await Promise.all([
+        secureStore.saveToken(result.token),
+        secureStore.saveUser(result.user),
+        secureStore.saveAuthProvider('apple'),
+        secureStore.saveAppleUserId(appleUserId),
+        ...(result.session_id ? [secureStore.saveSession(result.session_id)] : []),
+      ]);
+      const setupComplete = hasRegistrationStat(result.user);
+      return { ...result, setupComplete };
+    } catch (error: any) {
+      if (existingToken) setAuthHeader(existingToken);
+      else clearAuthHeader();
+      return rejectWithValue(error.response?.data?.message ?? 'Apple sign-in failed');
     }
   },
 );
@@ -228,6 +473,56 @@ export const logout = createAsyncThunk(
     await secureStore.clearAuth().catch(() => {});
     // Best-effort server-side logout; don't await/block the UI on it.
     if (token) authApi.logout(token).catch(() => {});
+  },
+);
+
+// Hard delete: permanently erases the authenticated user's account + all
+// their data via DELETE /api/account/v1/account/delete. Password-backed
+// accounts must re-confirm with their password; OAuth-only accounts send
+// {confirm: true} instead (see SettingsScreen for which one is chosen).
+// Resolves with the server's confirmation message so the caller can show it —
+// note this deliberately does NOT clear auth.user/auth.token itself: doing so
+// here would flip RootNavigator back to the Welcome screen (see navigation/index.tsx)
+// and unmount the screen before the confirmation message could be shown.
+// Callers must dispatch accountDeleted() once the user has seen the message.
+export const deleteAccount = createAsyncThunk<string, { password: string } | { confirm: true }>(
+  'auth/deleteAccount',
+  async (payload, { rejectWithValue }) => {
+    try {
+      console.log('payload',payload)
+      const { data } = await accountApi.deleteSelf(payload);
+      console.log('[Auth] deleteAccount response:', JSON.stringify(data, null, 2));
+      clearAuthHeader();
+      await secureStore.clearAuth().catch(() => {});
+      return data.message ?? 'Your account and all associated data have been permanently deleted.';
+    } catch (e: any) {
+      console.log('[Auth] deleteAccount error response:', JSON.stringify(e.response?.data, null, 2));
+      return rejectWithValue(e.response?.data?.message ?? 'Failed to delete account');
+    }
+  },
+);
+
+/**
+ * The second half of deletion, dispatched once the user has seen the message
+ * deleteAccount resolved with. Returns the device to its pre-account state —
+ * background check-in stopped, push token invalidated, Health Connect access
+ * handed back, every local pref reset to its default and every stored byte
+ * dropped (see lib/deviceScrub) — and only then clears the session.
+ *
+ * The scrub deliberately runs *before* accountDeleted rather than after: the
+ * moment the session clears, RootNavigator shows Welcome, and a user who signs
+ * straight into another account would have that new token wiped by a scrub
+ * still finishing in the background.
+ *
+ * scrubDevice() never throws, so this always reaches accountDeleted() — a
+ * device that fails to scrub must still end up signed out.
+ */
+export const finalizeAccountDeletion = createAsyncThunk<ScrubResult, void>(
+  'auth/finalizeAccountDeletion',
+  async (_, { dispatch }) => {
+    const result = await scrubDevice();
+    dispatch(accountDeleted());
+    return result;
   },
 );
 
@@ -258,6 +553,28 @@ const authSlice = createSlice({
     markSetupComplete: (state) => {
       state.setupComplete = true;
     },
+
+    setPendingPasswordReset: (state, action: PayloadAction<PendingPasswordReset>) => {
+      state.pendingPasswordReset = action.payload;
+    },
+    clearPendingPasswordReset: (state) => {
+      state.pendingPasswordReset = null;
+    },
+
+    // Dispatched once the caller has shown the deleteAccount success message
+    // to the user — clears the session, which flips RootNavigator to the
+    // Welcome screen (see navigation/index.tsx).
+    accountDeleted: (state) => {
+      state.user              = null;
+      state.token             = null;
+      state.sessionId         = null;
+      state.pendingEmail      = null;
+      state.pendingAuth       = null;
+      state.verificationToken = null;
+      state.devCode           = null;
+      state.setupComplete     = null;
+      state.authProvider      = null;
+    },
   },
   extraReducers: (builder) => {
     builder
@@ -265,8 +582,9 @@ const authSlice = createSlice({
       .addCase(hydrateAuth.fulfilled, (state, action) => {
         state.isHydrating = false;
         if (action.payload) {
-          state.token = action.payload.token;
-          state.user  = action.payload.user;
+          state.token        = action.payload.token;
+          state.user         = action.payload.user;
+          state.authProvider = action.payload.authProvider;
           // setupComplete stays null until checkSetup resolves
         }
       })
@@ -280,11 +598,20 @@ const authSlice = createSlice({
       // ── Login ───────────────────────────────────────────────────────────────
       .addCase(login.pending,   (state) => { state.isLoading = true;  state.error = null; })
       .addCase(login.fulfilled, (state, action) => {
-        state.isLoading    = false;
+        state.isLoading = false;
+        if (action.payload.needsVerification) {
+          // Same shape as the register flow's pending state — VerifyEmailScreen
+          // doesn't care whether it got here from signup or an unverified login.
+          state.pendingEmail      = action.meta.arg.email;
+          state.verificationToken = action.payload.token;
+          state.devCode           = null;
+          return;
+        }
         state.token        = action.payload.token;
         state.sessionId    = action.payload.session_id;
         state.user         = action.payload.user;
         state.setupComplete = action.payload.setupComplete;
+        state.authProvider = 'password';
       })
       .addCase(login.rejected,  (state, action) => {
         state.isLoading = false;
@@ -313,6 +640,7 @@ const authSlice = createSlice({
         if (action.payload.loginData) {
           state.pendingAuth   = action.payload.loginData;
           state.setupComplete = false; // new signup — always needs onboarding
+          state.authProvider  = 'password';
         }
       })
       .addCase(verifyCode.rejected,  (state, action) => {
@@ -328,8 +656,24 @@ const authSlice = createSlice({
         state.sessionId    = action.payload.session_id;
         state.user         = action.payload.user;
         state.setupComplete = action.payload.setupComplete;
+        state.authProvider = 'google';
       })
       .addCase(loginWithGoogle.rejected,  (state, action) => {
+        state.isLoading = false;
+        state.error = action.payload as string;
+      })
+
+      // ── Apple Sign In ───────────────────────────────────────────────────────
+      .addCase(loginWithApple.pending,   (state) => { state.isLoading = true;  state.error = null; })
+      .addCase(loginWithApple.fulfilled, (state, action) => {
+        state.isLoading    = false;
+        state.token        = action.payload.token;
+        state.sessionId    = action.payload.session_id;
+        state.user         = action.payload.user;
+        state.setupComplete = action.payload.setupComplete;
+        state.authProvider = 'apple';
+      })
+      .addCase(loginWithApple.rejected,  (state, action) => {
         state.isLoading = false;
         state.error = action.payload as string;
       })
@@ -351,6 +695,40 @@ const authSlice = createSlice({
         }
       })
 
+      // ── First-run tour ───────────────────────────────────────────────────────
+      .addCase(completeTour.fulfilled, (state) => {
+        if (!state.user) return;
+        state.user = {
+          ...state.user,
+          meta_data: { ...(state.user.meta_data ?? {}), tour_completed: true },
+        };
+      })
+
+      // ── Reach Out contact ────────────────────────────────────────────────────
+      .addCase(saveReachOutContact.fulfilled, (state, action) => {
+        if (!state.user) return;
+        const meta = { ...(state.user.meta_data ?? {}) };
+        if (action.payload) meta.reach_out_contact = action.payload;
+        else delete meta.reach_out_contact;
+        state.user = { ...state.user, meta_data: meta };
+      })
+
+      // ── Integration status sync ─────────────────────────────────────────────
+      .addCase(syncIntegrationMeta.fulfilled, (state, action) => {
+        if (!state.user) return;
+        const existing = (state.user.meta_data?.connected_integrations ?? {}) as ConnectedIntegrationsMeta;
+        const connected_integrations = { ...existing, ...action.payload };
+        state.user = { ...state.user, meta_data: { ...(state.user.meta_data ?? {}), connected_integrations } };
+      })
+
+      // ── Notification prefs sync ─────────────────────────────────────────────
+      .addCase(syncNotificationPrefsMeta.fulfilled, (state, action) => {
+        if (!state.user) return;
+        const existing = (state.user.meta_data?.notification_prefs ?? {}) as NotificationPrefsMeta;
+        const notification_prefs = { ...existing, ...action.payload };
+        state.user = { ...state.user, meta_data: { ...(state.user.meta_data ?? {}), notification_prefs } };
+      })
+
       // ── Logout ──────────────────────────────────────────────────────────────
       .addCase(logout.fulfilled, (state) => {
         state.user              = null;
@@ -361,10 +739,25 @@ const authSlice = createSlice({
         state.verificationToken = null;
         state.devCode           = null;
         state.setupComplete     = null;
+        state.authProvider      = null;
         state.isHydrating       = false;
+      })
+
+      // ── Delete account ──────────────────────────────────────────────────────
+      // Session is intentionally left intact here — see accountDeleted above
+      // for the reducer that actually clears it, once the caller has shown
+      // the success message returned as this thunk's payload.
+      .addCase(deleteAccount.pending,   (state) => { state.isLoading = true;  state.error = null; })
+      .addCase(deleteAccount.fulfilled, (state) => { state.isLoading = false; })
+      .addCase(deleteAccount.rejected,  (state, action) => {
+        state.isLoading = false;
+        state.error = action.payload as string;
       });
   },
 });
 
-export const { clearError, confirmAuth, markSetupComplete, setVerificationToken } = authSlice.actions;
+export const {
+  clearError, confirmAuth, markSetupComplete, setVerificationToken, accountDeleted,
+  setPendingPasswordReset, clearPendingPasswordReset,
+} = authSlice.actions;
 export default authSlice.reducer;

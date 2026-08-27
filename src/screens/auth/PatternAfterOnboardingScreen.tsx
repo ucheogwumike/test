@@ -1,320 +1,440 @@
 import React from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import {
+  View,
+  Text,
+  ScrollView,
+  TouchableOpacity,
+  StyleSheet,
+  StatusBar,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
+import { useAppSelector } from '../../hooks/useAppSelector';
 import { confirmAuth, markSetupComplete } from '../../store/slices/authSlice';
-import AppBackground from '../../../components/AppBackground';
-import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import type { AuthStackParamList } from '../../types/navigation';
+import type { PatternAfterOnboardingScreenProps } from '../../types/navigation';
 
-type Props = NativeStackScreenProps<AuthStackParamList, 'PatternAfterOnboarding'>;
+import { Canela } from '../../constants/fonts';
 
-export default function PatternAfterOnboardingScreen({ route }: Props) {
-  const insets = useSafeAreaInsets();
-  const dispatch = useAppDispatch();
-  const {
-    preferredName,
-    currentState,
-    energyLevel,
-    sleepState,
-    heaviestOn,
-    hardestHours,
-  } = route.params;
+interface InsightItem {
+  icon: string;
+  iconFamily?: 'Ionicons' | 'MaterialCommunityIcons';
+  title: string;
+  body: string;
+  cta: string;
+}
 
-  const enterAppWithTab = async (tab: 'Presence' | 'Resources') => {
-    try {
-      await AsyncStorage.setItem('@reviel:initial_tab_on_start', tab);
-    } catch (e) {
-      // Safe fallback
-    }
-    dispatch(confirmAuth());
-    dispatch(markSetupComplete());
-  };
+function buildInsights(stat: Record<string, any>): InsightItem[] {
+  const insights: InsightItem[] = [];
 
-  const handleConnectInSettings = async () => {
-    try {
-      await AsyncStorage.setItem('@reviel:open_settings_on_start', 'true');
-    } catch (e) {
-      // Safe fallback
-    }
-    dispatch(confirmAuth());
-    dispatch(markSetupComplete());
-  };
+  const state: string  = stat.user_current_state ?? '';
+  const energy: number = stat.user_energy_level  ?? 50;
+  const sleep: string  = stat.user_sleep_state   ?? '';
+  const heaviest: string[] = stat.user_heaviest_on ?? [];
+  const hardestHours: string = stat.user_hardest_hours ?? '';
 
-  // Determine which cards to show based on onboarding details
-  const cards = [];
-
-  // Mood/State Card
-  if (currentState) {
-    const isOverwhelmed = currentState.toLowerCase().includes('overwhelmed');
-    const isAnxious = currentState.toLowerCase().includes('anxious');
-    const isTired = currentState.toLowerCase().includes('tired');
-    
-    let title = `You're Feeling ${currentState}`;
-    let desc = `You told me life feels like ${currentState.toLowerCase()} right now. Come share more whenever you're ready — at your own pace.`;
-    
-    if (isOverwhelmed) {
-      title = "You're Feeling Overwhelmed";
-      desc = "You told me life feels like a lot right now. Come share more whenever you're ready — at your own pace.";
-    } else if (isAnxious) {
-      title = "You're Feeling Anxious";
-      desc = "You told me you are feeling anxious. We can practice some grounding together to find some calm.";
-    } else if (isTired) {
-      title = "You're Feeling Tired";
-      desc = "You mentioned feeling tired. Let's work on restoring your rest and finding space to recharge.";
-    }
-
-    cards.push({
-      icon: 'brain-outline' as const,
-      title,
-      description: desc,
-      actionText: 'Go to Presence',
-      onPress: () => enterAppWithTab('Presence'),
+  // Current emotional state
+  if (state) {
+    insights.push({
+      icon: 'brain',
+      iconFamily: 'MaterialCommunityIcons',
+      title: "You're Feeling " + capitalize(state),
+      body: `You told me life feels like a lot right now. Come share more whenever you're ready — at your own pace.`,
+      cta: 'Go to Presence →',
     });
   }
 
-  // Energy Level Card
-  if (energyLevel !== undefined) {
-    const desc = energyLevel <= 50 
-      ? "You said you're feeling drained, and that can make everything harder to carry."
-      : "You're starting with some charge, let's work on protecting and budgeting that energy.";
-    
-    cards.push({
-      icon: 'flash-outline' as const,
-      title: energyLevel <= 50 ? "Your energy is running low." : "Protecting your energy.",
-      description: desc,
-      actionText: 'Find your footing',
-      onPress: () => enterAppWithTab('Resources'),
+  // Energy
+  if (energy <= 50) {
+    insights.push({
+      icon: 'flash-outline',
+      iconFamily: 'Ionicons',
+      title: 'Your energy is running low.',
+      body: `You said you're feeling drained, and that can make everything harder to carry.`,
+      cta: 'Find your footing →',
     });
   }
 
-  // Sleep State Card
-  if (sleepState) {
-    const isPoor = sleepState === 'poor' || sleepState === 'barely';
-    if (isPoor) {
-      cards.push({
-        icon: 'moon-outline' as const,
-        title: "Sleep hasn't come easy.",
-        description: "You've been struggling to get the rest your body actually needs.",
-        actionText: 'Sleep Support',
-        onPress: () => enterAppWithTab('Resources'),
-      });
-    }
-  }
-
-  // Heaviest Weight Card
-  if (heaviestOn && heaviestOn.length > 0) {
-    const primaryWeight = heaviestOn[0];
-    const isWork = primaryWeight.toLowerCase() === 'work';
-    
-    cards.push({
-      icon: isWork ? 'briefcase-outline' as const : 'fitness-outline' as const,
-      title: `${primaryWeight} has been sitting heavy.`,
-      description: `You told me it stays on your mind, even when you're not actively dealing with it.`,
-      actionText: 'Take a breath',
-      onPress: () => enterAppWithTab('Resources'),
+  // Sleep
+  if (sleep === 'poor' || sleep === 'barely') {
+    insights.push({
+      icon: 'moon-outline',
+      iconFamily: 'Ionicons',
+      title: "Sleep hasn't come easy.",
+      body: `You've been struggling to get the rest your body actually needs.`,
+      cta: 'Sleep Support →',
     });
   }
 
-  // Hardest Hours Card
+  // Heaviest weight
+  if (heaviest.length > 0) {
+    const top = heaviest[0];
+    insights.push({
+      icon: 'barbell-outline',
+      iconFamily: 'Ionicons',
+      title: `${capitalize(top)} has been sitting heavy.`,
+      body: `You told me it stays on your mind, even when you're not working.`,
+      cta: 'Take a breath →',
+    });
+  }
+
+  // Hardest hours
   if (hardestHours) {
-    const isMidday = hardestHours.toLowerCase().includes('midday') || hardestHours.toLowerCase().includes('11am');
-    
-    cards.push({
-      icon: 'time-outline' as const,
-      title: `${hardestHours} are hardest for you.`,
-      description: `You said that's usually when things feel the heaviest.`,
-      actionText: 'Go to Presence',
-      onPress: () => enterAppWithTab('Presence'),
+    insights.push({
+      icon: 'time-outline',
+      iconFamily: 'Ionicons',
+      title: `${capitalize(hardestHours)} are hardest for you.`,
+      body: `You said that's usually when things feel the heaviest.`,
+      cta: 'Go to Presence →',
     });
   }
+
+  return insights;
+}
+
+function capitalize(s: string): string {
+  if (!s) return s;
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+interface PatternTile {
+  icon: string;
+  iconFamily?: 'Ionicons' | 'MaterialCommunityIcons';
+  label: string;
+  value: string;
+  valueColor?: string;
+}
+
+function energyTileColor(value: number): string {
+  if (value <= 33) return '#ff6b6b';
+  if (value <= 66) return '#f2b84b';
+  return '#5fe08c';
+}
+
+function buildPatternTiles(stat: Record<string, any>): PatternTile[] {
+  const tiles: PatternTile[] = [];
+
+  const state: string  = stat.user_current_state ?? '';
+  const energy: number | undefined = stat.user_energy_level;
+  const sleep: string  = stat.user_sleep_state   ?? '';
+  const heaviest: string[] = stat.user_heaviest_on ?? [];
+  const hardestHours: string = stat.user_hardest_hours ?? '';
+  const supportCircle: string[] = stat.user_support_circle ?? [];
+
+  if (state) {
+    tiles.push({ icon: 'happy-outline', label: 'Feeling', value: capitalize(state) });
+  }
+  if (typeof energy === 'number') {
+    tiles.push({ icon: 'flash-outline', label: 'Energy', value: `${energy}`, valueColor: energyTileColor(energy) });
+  }
+  if (sleep) {
+    tiles.push({ icon: 'moon-outline', label: 'Sleep', value: capitalize(sleep) });
+  }
+  if (heaviest.length > 0) {
+    tiles.push({ icon: 'barbell-outline', label: 'Heaviest', value: capitalize(heaviest[0]) });
+  }
+  if (hardestHours) {
+    tiles.push({ icon: 'time-outline', label: 'Hardest hours', value: capitalize(hardestHours) });
+  }
+  if (supportCircle.length > 0) {
+    tiles.push({ icon: 'people-outline', label: 'Support circle', value: capitalize(supportCircle[0]) });
+  }
+
+  return tiles;
+}
+
+// ─── Component ────────────────────────────────────────────────────────────────
+
+export default function PatternAfterOnboardingScreen({ navigation }: PatternAfterOnboardingScreenProps) {
+  const insets   = useSafeAreaInsets();
+  const dispatch = useAppDispatch();
+
+  const authState  = useAppSelector(s => s.auth);
+  const rawUser    = authState.pendingAuth?.user ?? authState.user;
+  const stat: Record<string, any> = rawUser?.meta_data?.user_registration_stat ?? {};
+
+  const preferredName: string = stat.user_preferred_name ?? rawUser?.first_name ?? 'there';
+  const insights = buildInsights(stat);
+  const patternTiles = buildPatternTiles(stat);
+
+  const enterApp = () => {
+    dispatch(confirmAuth());
+    dispatch(markSetupComplete());
+  };
+
+  const buildSummary = () => {
+    const parts: string[] = [
+      'Thank you for being open with me.',
+      'From what you shared, I can already see a few things that might be weighing on you.',
+      "There's no rush here — we'll take it as slowly as you need.",
+    ];
+    return parts.join(' ');
+  };
 
   return (
     <View style={styles.container}>
-      <AppBackground />
-      <View style={styles.overlay} pointerEvents="none" />
-
-      {/* Header Title */}
-      <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
-        <Text style={styles.headerText}>Patterns</Text>
-      </View>
+      <StatusBar barStyle="light-content" />
 
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 40 }]}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 100 },
+        ]}
         showsVerticalScrollIndicator={false}
       >
+        {/* Screen label */}
+        <Text style={styles.screenLabel}>Patterns</Text>
+
+        {/* Header section */}
         <Text style={styles.eyebrow}>WHAT YOU SHARED WITH ME</Text>
-        <Text style={styles.heading}>Here's what{"\n"}I see, {preferredName}</Text>
+        <Text style={styles.heading}>Here's what{'\n'}I see, {preferredName}</Text>
+        <Text style={styles.summary}>{buildSummary()}</Text>
 
-        <Text style={styles.description}>
-          Thank you for being open with me. From what you shared, I can already see a few things that might be weighing on you. There's no rush here — we'll take it as slowly as you need.
-        </Text>
+        {/* Your patterns */}
+        {patternTiles.length > 0 && (
+          <>
+            <Text style={styles.sectionLabel}>YOUR PATTERNS</Text>
+            <View style={styles.tileGrid}>
+              {patternTiles.map(tile => (
+                <View key={tile.label} style={styles.tile}>
+                  <View style={styles.tileIconWrap}>
+                    {tile.iconFamily === 'MaterialCommunityIcons' ? (
+                      <MaterialCommunityIcons name={tile.icon as any} size={16} color="rgba(255,255,255,0.75)" />
+                    ) : (
+                      <Ionicons name={tile.icon as any} size={16} color="rgba(255,255,255,0.75)" />
+                    )}
+                    <Text style={styles.tileLabel}>{tile.label}</Text>
+                  </View>
+                  <Text style={[styles.tileValue, tile.valueColor && { color: tile.valueColor }]} numberOfLines={1}>
+                    {tile.value}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </>
+        )}
 
+        {/* What I've noticed */}
         <Text style={styles.sectionLabel}>WHAT I'VE NOTICED</Text>
 
-        {/* Dynamic Cards */}
-        {cards.map((c, i) => (
-          <View key={i} style={styles.card}>
-            <View style={styles.cardHeader}>
-              <View style={styles.iconContainer}>
-                <Ionicons name={c.icon} size={22} color="#38bdf8" />
+        <View style={styles.insightsList}>
+          {insights.map((item, index) => (
+            <View key={index} style={styles.insightCard}>
+              <View style={styles.insightIconWrap}>
+                {item.iconFamily === 'MaterialCommunityIcons' ? (
+                  <MaterialCommunityIcons name={item.icon as any} size={20} color="#38bdf8" />
+                ) : (
+                  <Ionicons name={item.icon as any} size={20} color="#38bdf8" />
+                )}
               </View>
-              <View style={styles.cardContent}>
-                <Text style={styles.cardTitle}>{c.title}</Text>
-                <Text style={styles.cardDesc}>{c.description}</Text>
-                <TouchableOpacity onPress={c.onPress} style={styles.actionLink} activeOpacity={0.7}>
-                  <Text style={styles.actionText}>{c.actionText}  →</Text>
-                </TouchableOpacity>
+              <View style={styles.insightBody}>
+                <Text style={styles.insightTitle}>{item.title}</Text>
+                <Text style={styles.insightBodyText}>{item.body}</Text>
+                <Text style={styles.insightCta}>{item.cta}</Text>
               </View>
             </View>
-          </View>
-        ))}
+          ))}
 
-        {/* Go Deeper Card */}
-        <View style={[styles.card, styles.goDeeperCard]}>
-          <View style={styles.cardHeader}>
-            <View style={styles.goDeeperIconContainer}>
-              <Ionicons name="link-outline" size={22} color="#0284c7" />
+          {/* Connect integrations card */}
+          <View style={[styles.insightCard, styles.connectCard]}>
+            <View style={[styles.insightIconWrap, styles.connectCardIconWrap]}>
+              <Ionicons name="link-outline" size={20} color="#38bdf8" />
             </View>
-            <View style={styles.cardContent}>
-              <Text style={styles.cardTitle}>Go deeper, when you're ready.</Text>
-              <Text style={styles.cardDesc}>
+            <View style={styles.insightBody}>
+              <Text style={styles.insightTitle}>Go deeper, when you're ready.</Text>
+              <Text style={styles.insightBodyText}>
                 Connect your apps and devices, and I can notice patterns across your days that you might not see yourself.
               </Text>
             </View>
           </View>
         </View>
+      </ScrollView>
 
-        {/* Connect Button */}
-        <TouchableOpacity 
-          style={styles.connectButton} 
-          onPress={handleConnectInSettings} 
+      {/* Fixed bottom button */}
+      <View style={[styles.bottomBar, { paddingBottom: insets.bottom + 20 }]}>
+        <TouchableOpacity
+          style={styles.connectBtn}
+          onPress={enterApp}
           activeOpacity={0.85}
         >
-          <Text style={styles.connectButtonText}>Connect in Settings</Text>
+          <Text style={styles.connectBtnText}>Connect in Settings</Text>
         </TouchableOpacity>
-      </ScrollView>
+      </View>
     </View>
   );
 }
 
+// ─── Styles ───────────────────────────────────────────────────────────────────
+
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#040C1C',
   },
-  overlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(4, 12, 28, 0.72)',
-  },
-  header: {
-    paddingHorizontal: 24,
-    paddingBottom: 12,
-  },
-  headerText: {
-    fontSize: 22,
-    fontWeight: '700',
-    color: '#ffffff',
-  },
+
   scroll: {
     flex: 1,
   },
   scrollContent: {
-    paddingHorizontal: 24,
+    paddingHorizontal: 20,
   },
-  eyebrow: {
-    fontSize: 12,
-    fontWeight: '600',
-    letterSpacing: 1.5,
-    color: 'rgba(255, 255, 255, 0.6)',
-    marginTop: 20,
-    marginBottom: 8,
-  },
-  heading: {
-    fontSize: 36,
-    fontWeight: '800',
-    color: '#ffffff',
-    lineHeight: 44,
-    marginBottom: 16,
-  },
-  description: {
-    fontSize: 16,
-    lineHeight: 24,
-    color: 'rgba(255, 255, 255, 0.7)',
-    marginBottom: 32,
-  },
-  sectionLabel: {
-    fontSize: 12,
+
+  screenLabel: {
+    fontSize: 22,
     fontWeight: '700',
-    letterSpacing: 1.2,
-    color: 'rgba(255, 255, 255, 0.6)',
+    color: '#ffffff',
+    marginBottom: 20,
+  },
+
+  eyebrow: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 1.8,
+    color: 'rgba(255,255,255,0.55)',
+    marginBottom: 10,
+  },
+
+  heading: {
+    fontFamily: 'Canela-Regular',
+    fontSize: 36,
+    color: '#ffffff',
+    lineHeight: 42,
+    letterSpacing: -0.5,
     marginBottom: 16,
   },
-  card: {
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
-    borderRadius: 16,
-    padding: 20,
-    marginBottom: 16,
+
+  summary: {
+    fontSize: 15,
+    lineHeight: 23,
+    color: 'rgba(255,255,255,0.72)',
+    marginBottom: 28,
   },
-  goDeeperCard: {
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+
+  sectionLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 1.8,
+    color: 'rgba(255,255,255,0.55)',
+    marginBottom: 14,
   },
-  cardHeader: {
+
+  // ── Pattern tiles ─────────────────────────────────────────────────────────────
+  tileGrid: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginBottom: 28,
   },
-  iconContainer: {
-    marginRight: 16,
-    marginTop: 2,
+
+  tile: {
+    width: '47.5%',
+    backgroundColor: 'rgba(255,255,255,0.07)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 14,
+    padding: 14,
+    gap: 8,
   },
-  goDeeperIconContainer: {
-    width: 36,
-    height: 36,
-    borderRadius: 8,
-    backgroundColor: '#ffffff',
+
+  tileIconWrap: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 16,
+    gap: 6,
   },
-  cardContent: {
-    flex: 1,
+
+  tileLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    letterSpacing: 0.4,
+    color: 'rgba(255,255,255,0.55)',
   },
-  cardTitle: {
+
+  tileValue: {
     fontSize: 17,
     fontWeight: '700',
     color: '#ffffff',
-    marginBottom: 6,
   },
-  cardDesc: {
-    fontSize: 14,
-    lineHeight: 20,
-    color: 'rgba(255, 255, 255, 0.65)',
-    marginBottom: 12,
+
+  // ── Insight cards ────────────────────────────────────────────────────────────
+  insightsList: {
+    gap: 12,
   },
-  actionLink: {
-    alignSelf: 'flex-start',
+
+  insightCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    backgroundColor: 'rgba(255,255,255,0.07)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 16,
+    padding: 16,
+    gap: 14,
   },
-  actionText: {
-    fontSize: 14,
-    fontWeight: '600',
+
+  connectCard: {
+    marginTop: 4,
+  },
+
+  insightIconWrap: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+
+  connectCardIconWrap: {
+    backgroundColor: '#ffffff',
+  },
+
+  insightBody: {
+    flex: 1,
+    gap: 5,
+  },
+
+  insightTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#ffffff',
+    lineHeight: 21,
+  },
+
+  insightBodyText: {
+    fontSize: 13,
+    color: 'rgba(255,255,255,0.62)',
+    lineHeight: 19,
+  },
+
+  insightCta: {
+    fontSize: 13,
+    fontWeight: '500',
     color: '#38bdf8',
+    marginTop: 2,
   },
-  connectButton: {
+
+  // ── Bottom bar ───────────────────────────────────────────────────────────────
+  bottomBar: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    backgroundColor: 'rgba(4,12,28,0.7)',
+  },
+
+  connectBtn: {
     backgroundColor: '#ffffff',
     borderRadius: 100,
-    paddingVertical: 16,
+    paddingVertical: 18,
     alignItems: 'center',
-    marginTop: 16,
   },
-  connectButtonText: {
+
+  connectBtnText: {
     fontSize: 16,
-    fontWeight: '600',
-    color: '#040C1C',
+    fontWeight: '700',
+    color: '#123d60',
   },
 });

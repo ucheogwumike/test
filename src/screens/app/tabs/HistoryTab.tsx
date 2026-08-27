@@ -9,7 +9,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import { fetchChatHistory, removeSession, clearHistory } from '../../../store/slices/chatHistorySlice';
+import { seedHistoryMessages, endChatSession } from '../../../store/slices/intelligenceSlice';
+import type { ChatMessage } from '../../../store/slices/intelligenceSlice';
 import type { ChatSession } from '../../../api/account';
+import type { IntelligenceResponse } from '../../../types/api';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -38,6 +41,14 @@ function getMetaPreview(meta: Record<string, unknown>): string {
   const response = meta?.response as Record<string, unknown> | undefined;
   const msg = response?.message;
   return typeof msg === 'string' ? stripHtml(msg) : '';
+}
+
+// Internal/system-generated turns are tagged with a bracketed prefix, e.g.
+// "[System] ...", and should never surface in the user-facing history.
+const SYSTEM_QUERY_PATTERN = /^\[[^\]]+\]/;
+
+function isSystemQuery(query: string): boolean {
+  return SYSTEM_QUERY_PATTERN.test(query.trim());
 }
 
 // ─── Interfaces ───────────────────────────────────────────────────────────────
@@ -141,9 +152,10 @@ function SessionCard({
 interface HistoryTabProps {
   onOpenTheme?: () => void;
   onOpenSettings?: () => void;
+  onContinueChat?: () => void;
 }
 
-export default function HistoryTab({ onOpenTheme, onOpenSettings }: HistoryTabProps) {
+export default function HistoryTab({ onOpenTheme, onOpenSettings, onContinueChat }: HistoryTabProps) {
   const insets   = useSafeAreaInsets();
   const dispatch = useAppDispatch();
   const { sessions, isLoading, error } = useAppSelector((s) => s.chatHistory);
@@ -158,9 +170,12 @@ export default function HistoryTab({ onOpenTheme, onOpenSettings }: HistoryTabPr
 
   // 1. Group consecutive message turns dynamically based on time proximity (10 mins)
   const groupedSessions = useMemo(() => {
-    const sorted = [...sessions].sort(
-      (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
-    );
+    const sorted = sessions
+      .filter((item) => {
+        const query = typeof item.meta_data?.query === 'string' ? item.meta_data.query : '';
+        return !isSystemQuery(query);
+      })
+      .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
 
     const groups: GroupedSession[] = [];
     const threshold = 10 * 60 * 1000; // 10 minutes
@@ -216,6 +231,26 @@ export default function HistoryTab({ onOpenTheme, onOpenSettings }: HistoryTabPr
   const confirmClearAll = () => {
     dispatch(clearHistory());
     setClearConfirmVisible(false);
+  };
+
+  // Loads this past thread into the live Presence chat and hands off navigation.
+  // There's no real backend chat_session_id carried on each turn (grouping here
+  // is a local time-proximity heuristic, not a server-tracked thread), so we
+  // drop any active session and let PresenceTab mint a fresh one on the next
+  // send — only the visible transcript carries over.
+  const handleContinueChat = () => {
+    if (!selectedSession) return;
+    const seeded: ChatMessage[] = selectedSession.turns
+      .filter((turn) => !!turn.meta_data?.response)
+      .map((turn) => ({
+        id: turn.chat_id,
+        userText: typeof turn.meta_data?.query === 'string' ? turn.meta_data.query : '',
+        response: turn.meta_data.response as IntelligenceResponse,
+      }));
+    dispatch(endChatSession());
+    dispatch(seedHistoryMessages(seeded));
+    setSelectedSession(null);
+    onContinueChat?.();
   };
 
   // ─── Detail View Render ─────────────────────────────────────────────────────
@@ -293,15 +328,19 @@ export default function HistoryTab({ onOpenTheme, onOpenSettings }: HistoryTabPr
           })}
         </ScrollView>
 
-        {/* Mock Input Box */}
+        {/* Input Box — not a real composer here, tapping it resumes this
+             conversation on the Presence tab instead */}
         <View style={[styles.inputBarContainer, { paddingBottom: insets.bottom + 12 }]}>
           <View style={styles.inputWrapper}>
-            <TextInput
-              style={styles.textInputMock}
-              placeholder="Take your time..."
-              placeholderTextColor="rgba(255,255,255,0.4)"
-              editable={false}
-            />
+            <TouchableOpacity style={styles.textInputTap} activeOpacity={0.7} onPress={handleContinueChat}>
+              <TextInput
+                style={styles.textInputMock}
+                placeholder="Take your time..."
+                placeholderTextColor="rgba(255,255,255,0.4)"
+                editable={false}
+                pointerEvents="none"
+              />
+            </TouchableOpacity>
             <View style={styles.inputButtons}>
               <TouchableOpacity style={styles.inputActionBtn} activeOpacity={0.7}>
                 <Ionicons name="mic-outline" size={20} color="rgba(255,255,255,0.7)" />
@@ -599,6 +638,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     justifyContent: 'space-between',
   },
+  textInputTap: {
+    flex: 1,
+  },
   textInputMock: {
     flex: 1,
     color: '#ffffff',
@@ -631,6 +673,7 @@ const styles = StyleSheet.create({
   },
   modalCard: {
     width: '100%',
+    maxWidth: 420,
     backgroundColor: '#ffffff',
     borderRadius: 20,
     padding: 24,

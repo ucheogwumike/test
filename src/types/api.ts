@@ -14,8 +14,40 @@ export interface User {
   meta_data?: {
     completed_resources?: string[];
     user_registration_stat?: Record<string, unknown>;
+    /** The person the user chose during onboarding as their go-to for Reach Out. */
+    reach_out_contact?: ReachOutContact;
+    connected_integrations?: ConnectedIntegrationsMeta;
+    notification_prefs?: NotificationPrefsMeta;
+    /** First-run tour seen. On the account rather than the device so it follows
+     * the user to a new phone, and isn't skipped for a second account signing
+     * in on a phone where someone else already saw it. */
+    tour_completed?: boolean;
     [key: string]: unknown;
   };
+}
+
+/** A saved "reach out" person. Phone may be empty when typed by hand. */
+export interface ReachOutContact {
+  name: string;
+  phone: string;
+}
+
+/** Mirrors integrationsSlice's connect/disconnect state server-side, kept in meta_data. */
+export interface ConnectedIntegrationsMeta {
+  health?: { connected: boolean; source?: 'api' | 'health_connect' | 'healthkit' | null };
+  calendar?: { connected: boolean };
+  spotify?: { connected: boolean };
+  itunes?: { connected: boolean };
+  screen_time?: { connected: boolean };
+}
+
+/** Toggle state for feature-level notification switches, kept in meta_data (there is
+ * no dedicated backend endpoint for these — see NotificationPreferences below, which
+ * is keyed by a different, category-based enum). */
+export interface NotificationPrefsMeta {
+  weekly_report?: boolean;
+  breathing_reminders?: boolean;
+  screen_time_alerts?: boolean;
 }
 
 // ─── Common API envelope ──────────────────────────────────────────────────────
@@ -43,6 +75,128 @@ export interface SubscriptionStatus {
 export interface CheckoutSession {
   checkout_url: string;
   session_id: string;
+}
+
+// ─── Subscriptions: unified (cross-provider) ─────────────────────────────────
+
+/**
+ * The Google Play block of the unified status. Every field is optional because
+ * a provider the user has never used comes back as `{}`, and the unified
+ * endpoint returns a thinner block (`plan_key`, `is_active`) than
+ * GET /google-play/status does.
+ */
+export interface GooglePlayBlock {
+  /** Backend plan key. The unified endpoint names it `plan_key`; the dedicated
+   *  Google Play status endpoint names the same thing `plan`. */
+  plan_key?: string;
+  plan?: string;
+  plan_name?: string;
+  tier?: number;
+  is_active?: boolean;
+  subscription_state?: string;
+  expiry_time?: string | null;
+  start_time?: string | null;
+  auto_renew_enabled?: boolean;
+  product_id?: string;
+  purchase_token?: string;
+  acknowledgement_state?: string;
+}
+
+/**
+ * GET /api/account/v1/subscription/status — the cross-provider truth, and the
+ * gate every purchase entry point must check first.
+ *
+ * A user may hold at most one active subscription across all providers, so
+ * `subscription_status` is the single boolean that decides whether to offer a
+ * purchase at all. Starting a flow anyway earns a 409 from the backend.
+ */
+export interface UnifiedSubscriptionStatus {
+  /** Stripe detail. Deliberately untyped — the app reads Stripe through
+   *  SubscriptionStatus and only needs `is_active` from here. */
+  stripe?: Record<string, unknown>;
+  googlePlay?: GooglePlayBlock;
+  applePay?: Record<string, unknown>;
+  /** True when the user is active on *any* provider. */
+  subscription_status: boolean;
+}
+
+// ─── Subscriptions: Google Play ──────────────────────────────────────────────
+
+/** GET /api/account/v1/google-play/status — the full Play-side entitlement. */
+export interface GooglePlayStatus {
+  provider: 'google_play';
+  plan: string;
+  plan_name: string;
+  tier: number;
+  is_active: boolean;
+  /** Play's own state, e.g. SUBSCRIPTION_STATE_ACTIVE / _IN_GRACE_PERIOD. */
+  subscription_state: string;
+  expiry_time: string | null;
+  start_time: string | null;
+  auto_renew_enabled: boolean;
+  product_id: string;
+  purchase_token: string;
+  acknowledgement_state: string;
+}
+
+/**
+ * One entry from GET /api/account/v1/google-play/plans — the backend's mapping
+ * of Play product IDs to plan keys and tiers.
+ *
+ * Note this keys a plan on `product_id` alone, which cannot distinguish two
+ * base plans inside one Play subscription. See src/constants/iap.ts.
+ */
+export interface GooglePlayPlan {
+  key: string;
+  name: string;
+  tier: number;
+  product_id: string;
+}
+
+/**
+ * Body of POST /api/account/v1/google-play/verify. The token is the entire
+ * request — the backend re-reads product, plan, expiry and renewal state from
+ * the Play Developer API, so nothing the client could claim is trusted or even
+ * accepted. It also acknowledges the purchase server-side, which is what stops
+ * Google auto-refunding it after three days.
+ */
+export interface GooglePlayVerifyPayload {
+  purchase_token: string;
+}
+
+export interface CouponInfo {
+  code: string;
+  couponId: string | null;
+  name: string | null;
+  amountOff: number | null;
+  amountOffDisplay: string | null;
+  percentOff: number | null;
+  currency: string | null;
+  duration: string | null;
+  durationInMonths: number | null;
+  valid?: boolean;
+}
+
+/** One entry from GET /billing/plans — the live, env-driven plan catalogue (includes "free"). */
+export interface BillingPlan {
+  key: string;
+  name: string;
+  tier: number;
+  price_id: string | null;
+  price: {
+    cents: number;
+    amount: number;
+    currency: string;
+    interval: string | null;
+    interval_count?: number;
+  };
+  trial_days: number;
+}
+
+export interface BillingPlansCatalogue {
+  currency: string;
+  trial_days: number;
+  plans: BillingPlan[];
 }
 
 // ─── Auth ─────────────────────────────────────────────────────────────────────
@@ -192,6 +346,113 @@ export interface SpotifyListeningData {
   top_artists: SpotifyArtist[];
 }
 
+// ─── Presence ─────────────────────────────────────────────────────────────────
+
+/** Signal ids the backend recognizes and composes. Anything else is still
+ * stored in the raw 3-day device buffer, but never makes it into `latest`. */
+export type PresenceSignalId =
+  // composed into the `integrations` store
+  | 'hrv' | 'hr' | 'sleep' | 'steps' | 'weather' | 'meetings' | 'spotify' | 'spotify2'
+  // composed into the `profile` store
+  | 'screentime' | 'latenight' | 'doomscroll' | 'doomscrolltime' | 'afterhours';
+
+/** One reading in a check-in snapshot. `value` is deliberately loose — the
+ * backend passes it through verbatim (number, boolean, string or object,
+ * depending on the signal). */
+export interface PresenceSignal {
+  id: PresenceSignalId;
+  label?: string;
+  value: unknown;
+  unit?: string;
+  /** Whether the device considers this signal's source connected. */
+  connected?: boolean;
+}
+
+/** A meeting as sent up with a check-in — the app's own list, not Google's. */
+export interface PresenceMeeting {
+  id: string;
+  title: string;
+  start: string;
+  after_hours: boolean;
+}
+
+/** Body of POST /save/presence. `captured_at` is the only required field. */
+export interface PresenceCheckInPayload {
+  /** ISO-8601. Drives the rolling 3-day window. */
+  captured_at: string;
+  /** Free-form label, e.g. "hourly". Stored as-is. */
+  interval?: string;
+  /** Free-form label, e.g. "background_check_in". Stored as-is. */
+  source?: string;
+  screen?: {
+    signals?: PresenceSignal[];
+    today_meetings?: PresenceMeeting[];
+    work_details?: WorkDetails;
+  };
+}
+
+/** Response of POST /save/presence. */
+export interface PresenceSaveResult {
+  /** The snapshot as stored, plus the server-added `recorded_at`. */
+  saved: PresenceCheckInPayload & { recorded_at: string };
+  /** Snapshots now in the rolling 3-day device buffer. */
+  count: number;
+}
+
+/** Every composed signal carries its origin, so the UI never has to guess
+ * whether a value came from Google or from this device. */
+export type PresenceSource = 'google' | 'device';
+
+export interface PresenceComposedField<T = unknown> {
+  value: T | null;
+  unit: string | null;
+  source: PresenceSource;
+  connected: boolean;
+}
+
+/** The `integrations` half of a composed snapshot. */
+export interface PresenceIntegrationsSnapshot {
+  captured_at: string;
+  hrv:      PresenceComposedField<number>;
+  hr:       PresenceComposedField<number>;
+  sleep:    PresenceComposedField<number>;
+  steps:    PresenceComposedField<number>;
+  weather:  PresenceComposedField<Record<string, unknown>>;
+  meetings: PresenceComposedField;
+  spotify:  PresenceComposedField;
+  spotify2: PresenceComposedField;
+  /** List wrapper — carries a source tag but no unit/connected. */
+  today_meetings: { value: PresenceMeeting[]; source: PresenceSource };
+}
+
+/** The `profile` half of a composed snapshot. These only ever come from the device. */
+export interface PresenceProfileSnapshot {
+  captured_at: string;
+  screentime:     PresenceComposedField<number>;
+  latenight:      PresenceComposedField<number>;
+  doomscroll:     PresenceComposedField<boolean>;
+  doomscrolltime: PresenceComposedField<number>;
+  afterhours:     PresenceComposedField<boolean>;
+  /** Object wrapper — carries a source tag but no unit/connected. */
+  work_details: { value: WorkDetails | null; source: PresenceSource };
+}
+
+export interface PresenceStore<T> {
+  /** Composed snapshots, oldest → newest, ≤ 3 days. */
+  history: T[];
+  /** Most recent composed snapshot — null if never composed. */
+  latest: T | null;
+  updated_at: string | null;
+}
+
+/** Response of GET /retrieve/presence — both stores merged back together. */
+export interface MergedPresence {
+  integrations: PresenceStore<PresenceIntegrationsSnapshot>;
+  profile: PresenceStore<PresenceProfileSnapshot>;
+  /** Always 3. */
+  window_days: number;
+}
+
 // ─── Intelligence ─────────────────────────────────────────────────────────────
 
 export type IntelligenceStateValue = 'NEUTRAL' | 'SUPPORT' | 'CONTAINMENT' | 'CRISIS';
@@ -220,7 +481,7 @@ export interface CompletionStatus {
 
 // ─── Notifications ────────────────────────────────────────────────────────────
 
-export type NotificationCategory = 'behavioral' | 'calendar' | 'signal' | 'pattern' | 'inapp' | 'crisis';
+export type NotificationCategory = 'behavioral' | 'calendar' | 'signal' | 'pattern' | 'inapp' | 'checkin' | 'reviel_checkin' | 'crisis';
 
 export interface NotificationReveal {
   ref_id: string;
@@ -239,6 +500,70 @@ export interface NotificationHistoryItem {
   is_crisis: boolean;
   fired_at: string | null;
   expires_at: string | null;
+}
+
+// ─── Check-in timers ──────────────────────────────────────────────────────────
+
+export type CheckinRoutine = 'daily' | 'weekly' | 'monthly';
+export type CheckinPriority = 'Urgent' | 'Important' | 'Mild';
+/** "snooze" is set by the backend's hourly evaluator, never by the client. */
+export type CheckinStatus = 'active' | 'snooze' | 'cancelled' | 'deleted';
+
+/** One configured check-in time (max 6 active per user). Time is a 12-hour
+ * clock label like "9 AM" or "11 PM" — no minutes, validated server-side. */
+export interface CheckinTimer {
+  timer_id: string;
+  time: string;
+  routine: CheckinRoutine;
+  priority: CheckinPriority;
+  status: CheckinStatus;
+  created_at: string;
+  last_fired_at: string | null;
+}
+
+// ─── Weekly reflection ────────────────────────────────────────────────────────
+
+export type WeeklyReflectionDayName =
+  'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday' | 'Sunday';
+
+export type WeeklyReflectionEnergyLevel =
+  'Drained' | 'Low' | 'Getting by' | 'Neutral' | 'Fully Charged';
+
+export type WeeklyReflectionOutcome = 'helped' | 'did_not_help' | 'unclear';
+
+export interface WeeklyReflectionDay {
+  day: WeeklyReflectionDayName;
+  date: string;
+  available: boolean;
+  emotional_report: string;
+  energy_level: WeeklyReflectionEnergyLevel | null;
+  coping_techniques: { technique: string; outcome: WeeklyReflectionOutcome }[];
+  reach_outs: { name: string; relationship: string; outcome: WeeklyReflectionOutcome }[];
+}
+
+/** One of the week's top (up to 3) regulation techniques, aggregated server-side. */
+export interface WeeklyReflectionRegulator {
+  technique: string;
+  label: string;
+  sessions: number;
+  helped_percentage: number | null;
+}
+
+/** A person the user reached out to during the week, deduplicated server-side. */
+export interface WeeklyReflectionReachOut {
+  name: string;
+  relationship: string;
+  times: number;
+  days: string[];
+}
+
+export interface WeeklyReflection {
+  user_id: string | null;
+  week_start: string;
+  week_end: string;
+  days: WeeklyReflectionDay[];
+  top_regulators: WeeklyReflectionRegulator[];
+  reach_outs: WeeklyReflectionReachOut[];
 }
 
 export type NotificationPreferences = Record<NotificationCategory, boolean>;

@@ -1,27 +1,24 @@
 import React, { useEffect, useState } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, ActivityIndicator,
+  View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, ScrollView, RefreshControl, Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import {
-  fetchSubscriptionStatus,
+  fetchUnifiedStatus,
   openBillingPortal,
   cancelSubscription,
-  startCheckout,
+  fetchPlans,
 } from '../../../store/slices/billingSlice';
 import { openBillingUrl } from '../../../lib/billingCheckout';
+import { googlePlayApi } from '../../../api/account';
+import { useIapSubscription } from '../../../hooks/useIapSubscription';
 import AppModal, { ModalButton } from '../../../components/AppModal';
 import SettingsHeader from './SettingsHeader';
 import type { SettingsNavProps } from './types';
-import type { SubscriptionPlan } from '../../../types/api';
 
-const PLAN_META: Record<SubscriptionPlan, { name: string; price: string }> = {
-  free:       { name: 'Free',       price: '$0' },
-  elite:      { name: 'Elite',      price: '$19.99 / month' },
-  elite_plus: { name: 'Elite Plus', price: '$29.99 / month' },
-};
+const STORE_ICON = Platform.OS === 'ios' ? 'logo-apple' : 'logo-google-playstore';
 
 const STATUS_LABEL: Record<string, string> = {
   trialing: 'Free trial',
@@ -37,12 +34,13 @@ function formatDate(iso: string | null): string {
 }
 
 function Row({
-  icon, label, value, action,
+  icon, label, value, action, wallet,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
   label: string;
   value: string;
   action?: { label: string; onPress: () => void; loading?: boolean };
+  wallet?: { onPress: () => void; disabled?: boolean };
 }) {
   return (
     <View style={styles.billingRow}>
@@ -53,6 +51,11 @@ function Row({
         <Text style={styles.billingLabel}>{label}</Text>
         <Text style={styles.billingValue}>{value}</Text>
       </View>
+      {wallet && (
+        <TouchableOpacity style={styles.walletIconBtn} onPress={wallet.onPress} activeOpacity={0.8} disabled={wallet.disabled}>
+          <Ionicons name={STORE_ICON as any} size={18} color="#ffffff" />
+        </TouchableOpacity>
+      )}
       {action && (
         <TouchableOpacity style={styles.updateBtn} onPress={action.onPress} activeOpacity={0.7} disabled={action.loading}>
           {action.loading
@@ -66,17 +69,44 @@ function Row({
 
 export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
   const dispatch = useAppDispatch();
-  const { status, isLoading } = useAppSelector(s => s.billing);
+  const { status, isLoading, isDebugStatus, plans } = useAppSelector(s => s.billing);
+  const { iapReady, subscribe, restore, reconcilePurchases } = useIapSubscription();
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   const [modal, setModal] = useState<{
     visible: boolean; title: string; message: string; buttons: ModalButton[];
   }>({ visible: false, title: '', message: '', buttons: [] });
   const closeModal = () => setModal(m => ({ ...m, visible: false }));
 
-  const refresh = () => dispatch(fetchSubscriptionStatus(true));
+  // Must be the *unified* status, not the Stripe-only one: a Google Play
+  // subscriber has no Stripe subscription at all, so the Stripe endpoint
+  // would report them inactive and — since RootNavigator reads this same
+  // state.billing.status — bounce them straight back out to the paywall.
+  const refresh = () => dispatch(fetchUnifiedStatus());
 
-  useEffect(() => { refresh(); }, []);
+  // DEBUG: log both status endpoints to compare what the unified view and the
+  // raw Google Play record report for this user.
+  const logDebugStatus = async () => {
+    await dispatch(fetchUnifiedStatus())
+      .then(res => console.log('[Subscription] GET /subscription/status ->', JSON.stringify(res.payload ?? (res as any).error)))
+      .catch(e => console.log('[Subscription] GET /subscription/status error', e));
+    await googlePlayApi.getStatus(true)
+      .then(res => console.log('[Subscription] GET /google-play/status?refresh=true ->', JSON.stringify(res.data)))
+      .catch(e => console.log('[Subscription] GET /google-play/status error', e?.response?.data ?? e?.message ?? e));
+  };
+
+  // Skip a real refetch on mount while showing the dev "Skip" fake status —
+  // otherwise it's immediately overwritten by the server's real (unsubscribed)
+  // answer. Pull-to-refresh still always fetches the real one (see below).
+  useEffect(() => { if (!isDebugStatus) refresh(); logDebugStatus(); reconcilePurchases(); }, []);
+  useEffect(() => { dispatch(fetchPlans()); }, [dispatch]);
+
+  const onPullToRefresh = async () => {
+    setRefreshing(true);
+    await Promise.all([refresh(), logDebugStatus(), reconcilePurchases()]);
+    setRefreshing(false);
+  };
 
   const showError = (title: string, message: string) =>
     setModal({ visible: true, title, message, buttons: [{ label: 'OK' }] });
@@ -94,29 +124,41 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
     setBusy(false);
   };
 
-  const subscribe = async (plan: 'elite' | 'elite_plus') => {
+  // Re-subscribe through the store after a cancellation that hasn't lapsed yet.
+  // Entitlement is written by the backend during receipt verification, so the
+  // status in Redux is already refreshed once this resolves.
+  const resubscribeWithStore = async (plan: string) => {
     setBusy(true);
-    const res = await dispatch(startCheckout({ plan }));
-    if ((res as any).meta?.requestStatus === 'rejected') {
-      setBusy(false);
-      showError('Subscribe', (res.payload as string) ?? 'Could not start checkout.');
+    const { outcome, message } = await subscribe(plan);
+    setBusy(false);
+    if (outcome === 'cancelled') return;
+    if (outcome === 'pending') {
+      showError('Payment pending', "Your payment is still being processed. We'll update this as soon as it clears.");
       return;
     }
-    const outcome = await openBillingUrl(res.payload as string);
-    if (outcome === 'cancelled') { setBusy(false); return; }
+    if (outcome === 'failed') {
+      showError('Subscription failed', message ?? 'Something went wrong. Please try again.');
+    }
+  };
 
-    // Confirm via /status regardless of whether the redirect was captured
-    // (webhook-written, so retry). The screen re-renders to the active plan on success.
-    let active = false;
-    for (let attempt = 0; attempt < 5 && !active; attempt++) {
-      const st = await dispatch(fetchSubscriptionStatus(true));
-      if ((st.payload as any)?.is_active) active = true;
-      else await new Promise(r => setTimeout(r, 2000));
-    }
+  // Required by App Store review, and the way out of "you already own this"
+  // after a reinstall or an account switch. Only meaningful for a native
+  // store purchase, so it's hidden wherever IAP isn't available.
+  const restoreStorePurchase = async () => {
+    setBusy(true);
+    const { outcome, message } = await restore();
     setBusy(false);
-    if (!active) {
-      showError('Payment not confirmed', "We couldn't confirm your subscription yet. If you completed checkout, give it a moment and reopen this screen.");
+    if (outcome === 'success') {
+      await refresh();
+      setModal({
+        visible: true,
+        title: 'Restore purchases',
+        message: 'Your purchase has been restored.',
+        buttons: [{ label: 'OK' }],
+      });
+      return;
     }
+    showError('Restore purchases', message ?? 'No previous subscription found on this account.');
   };
 
   const confirmCancel = () => {
@@ -147,21 +189,44 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
   };
 
   const isActive = status?.is_active === true;
-  const plan = (status?.plan ?? 'free') as SubscriptionPlan;
-  const meta = PLAN_META[plan] ?? PLAN_META.free;
+  const plan = status?.plan ?? 'free';
+  const planInfo = plans.find(p => p.key === plan);
+  const meta = {
+    name: planInfo?.name ?? plan,
+    price: planInfo
+      ? (planInfo.price.amount === 0 ? '$0' : `$${planInfo.price.amount.toFixed(2)}${planInfo.price.interval ? ` / ${planInfo.price.interval}` : ''}`)
+      : '—',
+  };
 
   return (
     <View style={styles.container}>
       <SettingsHeader title="Subscription Management" onBack={goBack} />
 
-      <View style={styles.body}>
+      <ScrollView
+        style={styles.body}
+        contentContainerStyle={styles.bodyContent}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onPullToRefresh}
+            tintColor="rgba(255,255,255,0.6)"
+          />
+        }
+      >
         {isLoading && !status ? (
           <ActivityIndicator style={{ marginTop: 40 }} color="rgba(255,255,255,0.6)" />
         ) : isActive ? (
           <>
             <View style={styles.planHeader}>
               <View>
-                <Text style={styles.planName}>{meta.name}</Text>
+                <View style={styles.planNameRow}>
+                  <Text style={styles.planName}>{meta.name}</Text>
+                  {isDebugStatus && (
+                    <View style={styles.devBadge}>
+                      <Text style={styles.devBadgeText}>DEV · SIMULATED</Text>
+                    </View>
+                  )}
+                </View>
                 <Text style={styles.planStatus}>
                   {STATUS_LABEL[status!.status] ?? status!.status}
                   {status!.cancel_at_period_end ? ' · cancels at period end' : ''}
@@ -187,30 +252,40 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
                 label="Plan"
                 value="Change plan or payment method"
                 action={{ label: 'Manage', onPress: openPortal, loading: busy }}
+                wallet={status!.cancel_at_period_end ? { onPress: () => resubscribeWithStore(plan), disabled: busy || !iapReady } : undefined}
               />
             </View>
           </>
         ) : (
           <>
-            <Text style={styles.freeHeading}>You're on the Free plan</Text>
-            <Text style={styles.freeSub}>Upgrade to unlock deeper patterns and a presence that reaches for you.</Text>
-            <View style={styles.card}>
-              <PlanUpsellRow name="Elite"      price="$19.99 / month" onPress={() => subscribe('elite')}      loading={busy} />
-              <View style={styles.divider} />
-              <PlanUpsellRow name="Elite Plus" price="$29.99 / month" onPress={() => subscribe('elite_plus')} loading={busy} />
-            </View>
+            <Text style={styles.freeHeading}>No subscription found</Text>
+            <Text style={styles.freeSub}>You don't have an active subscription right now.</Text>
           </>
         )}
-      </View>
+      </ScrollView>
 
-      {isActive && !status?.cancel_at_period_end && (
+      {(isActive && !status?.cancel_at_period_end || iapReady) && (
         <View style={styles.footer}>
-          <TouchableOpacity style={styles.cancelBtn} onPress={confirmCancel} activeOpacity={0.8}>
-            <Text style={styles.cancelBtnText}>Cancel Subscription</Text>
-          </TouchableOpacity>
-          <Text style={styles.cancelNote}>
-            Cancelling moves you to the free tier at the end of your billing period.
-          </Text>
+          {isActive && !status?.cancel_at_period_end && (
+            <>
+              <TouchableOpacity style={styles.cancelBtn} onPress={confirmCancel} activeOpacity={0.8}>
+                <Text style={styles.cancelBtnText}>Cancel Subscription</Text>
+              </TouchableOpacity>
+              <Text style={styles.cancelNote}>
+                Cancelling moves you to the free tier at the end of your billing period.
+              </Text>
+            </>
+          )}
+          {iapReady && (
+            <TouchableOpacity
+              style={styles.restoreBtn}
+              onPress={restoreStorePurchase}
+              activeOpacity={0.7}
+              disabled={busy}
+            >
+              <Text style={styles.restoreBtnText}>Restore purchases</Text>
+            </TouchableOpacity>
+          )}
         </View>
       )}
 
@@ -225,30 +300,10 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
   );
 }
 
-function PlanUpsellRow({
-  name, price, onPress, loading,
-}: { name: string; price: string; onPress: () => void; loading?: boolean }) {
-  return (
-    <View style={styles.billingRow}>
-      <View style={styles.billingIcon}>
-        <Ionicons name="sparkles-outline" size={18} color="rgba(255,255,255,0.6)" />
-      </View>
-      <View style={styles.billingBody}>
-        <Text style={styles.billingValue}>{name}</Text>
-        <Text style={styles.billingLabel}>{price}</Text>
-      </View>
-      <TouchableOpacity style={styles.subscribeBtn} onPress={onPress} activeOpacity={0.8} disabled={loading}>
-        {loading
-          ? <ActivityIndicator size="small" color="#08162A" />
-          : <Text style={styles.subscribeBtnText}>Subscribe</Text>}
-      </TouchableOpacity>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  body: { flex: 1, paddingHorizontal: 20, paddingTop: 8 },
+  body: { flex: 1 },
+  bodyContent: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 8 },
   footer: { paddingHorizontal: 20, paddingBottom: 40, gap: 12 },
 
   planHeader: {
@@ -257,8 +312,15 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: 16,
   },
+  planNameRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   planName: { fontSize: 26, fontWeight: '800', color: '#ffffff' },
   planStatus: { fontSize: 13, color: '#4ade80', marginTop: 4, fontWeight: '500' },
+  devBadge: {
+    backgroundColor: 'rgba(255,184,0,0.16)',
+    borderWidth: 1, borderColor: 'rgba(255,184,0,0.4)',
+    borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3,
+  },
+  devBadgeText: { fontSize: 10, fontWeight: '700', color: '#ffb800', letterSpacing: 0.4 },
 
   freeHeading: { fontSize: 22, fontWeight: '700', color: '#fff', marginTop: 8, marginBottom: 6 },
   freeSub: { fontSize: 14, color: 'rgba(255,255,255,0.55)', lineHeight: 21, marginBottom: 20 },
@@ -292,12 +354,12 @@ const styles = StyleSheet.create({
     minWidth: 74, alignItems: 'center',
   },
   updateBtnText: { fontSize: 13, fontWeight: '600', color: '#ffffff' },
-  subscribeBtn: {
-    paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.92)',
-    minWidth: 92, alignItems: 'center',
+  walletIconBtn: {
+    width: 36, height: 36, borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)',
+    alignItems: 'center', justifyContent: 'center',
   },
-  subscribeBtnText: { fontSize: 13, fontWeight: '700', color: '#08162A' },
   divider: { height: 1, backgroundColor: 'rgba(255,255,255,0.07)', marginHorizontal: 16 },
 
   cancelBtn: {
@@ -306,4 +368,7 @@ const styles = StyleSheet.create({
   },
   cancelBtnText: { fontSize: 16, fontWeight: '600', color: '#ff6464' },
   cancelNote: { fontSize: 12, color: 'rgba(255,255,255,0.35)', textAlign: 'center', lineHeight: 18 },
+
+  restoreBtn: { alignItems: 'center', marginTop: 4 },
+  restoreBtnText: { fontSize: 14, fontWeight: '600', color: 'rgba(255,255,255,0.5)' },
 });

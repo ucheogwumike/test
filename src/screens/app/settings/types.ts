@@ -4,11 +4,13 @@ export type SettingsScreenName =
   | 'connected-services'
   | 'screen-time'
   | 'focus-mode'
+  | 'check-in'
   | 'integration-detail'
   | 'integration-success'
   | 'choose-music'
   | 'subscription'
   | 'change-password'
+  | 'delete-account-confirm'
   | 'data-privacy'
   | 'help-support';
 

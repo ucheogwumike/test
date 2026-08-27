@@ -11,6 +11,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.util.Base64
@@ -58,10 +59,21 @@ class ScreenTimeModule : Module() {
     Function("hasPermission") { hasUsagePermission() }
 
     Function("requestPermission") {
-      val intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
+      // Most OEMs honor a package: URI here and open Reviel's own toggle row
+      // directly, skipping the full app list — there's no way to make the app
+      // sort higher in that list itself, so jump past it instead.
+      val deepLink = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
+        data = Uri.parse("package:${context.packageName}")
         flags = Intent.FLAG_ACTIVITY_NEW_TASK
       }
-      context.startActivity(intent)
+      try {
+        context.startActivity(deepLink)
+      } catch (_: Exception) {
+        val fallback = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
+          flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        context.startActivity(fallback)
+      }
     }
 
     // Raw foreground app sessions reconstructed from usage events.

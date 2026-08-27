@@ -1,0 +1,44 @@
+appId: com.reviel.android
+tags:
+  - auth
+  - signin
+  - validation
+---
+- clearState
+- launchApp:
+    clearState: true
+
+# Wait for splash animation
+- waitForAnimationToEnd:
+    timeout: 8000
+
+- tapOn: "Sign In"
+
+# Sign In screen
+- assertVisible:
+    text: "Welcome Back!"
+
+# Try to sign in with empty fields
+- tapOn: "Sign In"
+
+# Should remain on the same screen (no navigation)
+- assertVisible:
+    text: "Welcome Back!"
+
+# Try with invalid email
+- tapOn:
+    point: "50%,40%"
+
+- inputText: "invalid@email.com"
+
+- tapOn:
+    point: "50%,55%"
+
+- inputText: "wrongpassword"
+
+- tapOn: "Sign In"
+
+# Should show error or remain on sign in
+- extendedWaitUntil:
+    visible: "Welcome Back!"
+    timeout: 5000

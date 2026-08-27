@@ -1,9 +1,10 @@
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity, Image,
   Switch, ActivityIndicator, AppState, Platform, StyleSheet,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import AppModal, { ModalButton } from '../../../components/AppModal';
 import SettingsHeader from './SettingsHeader';
 import type { SettingsNavProps } from './types';
 import {
@@ -12,6 +13,8 @@ import {
   saveScreenTimePrefs,
   DEFAULT_TRACKED_APPS,
 } from '../../../lib/screenTimePrefs';
+import { useAppDispatch } from '../../../hooks/useAppDispatch';
+import { syncIntegrationMeta } from '../../../store/slices/authSlice';
 
 interface AppInfo {
   packageName: string;
@@ -20,13 +23,22 @@ interface AppInfo {
 }
 
 export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
+  const dispatch = useAppDispatch();
   const [prefs, setPrefs]           = useState<ScreenTimePrefs | null>(null);
   const [hasPermission, setHasPerm] = useState(false);
   const [apps, setApps]             = useState<AppInfo[]>([]);
   const [loadingApps, setLoading]   = useState(false);
   const awaitingPerm                = useRef(false);
+  const [modal, setModal] = useState<{
+    visible: boolean; title: string; message: string; buttons: ModalButton[];
+  }>({ visible: false, title: '', message: '', buttons: [] });
+  const closeModal = () => setModal(m => ({ ...m, visible: false }));
 
   const isAndroid = Platform.OS === 'android';
+  // Samsung's Settings app ignores the package: deep-link data we pass and
+  // always opens the full Usage access app list instead of jumping straight
+  // to Reviel's toggle — warn the user so they know to look for it.
+  const isSamsung = Platform.OS === 'android' && Platform.constants.Manufacturer?.toLowerCase() === 'samsung';
 
   // ── Load persisted prefs once ──────────────────────────────────────────────
   useEffect(() => { loadScreenTimePrefs().then(setPrefs); }, []);
@@ -73,10 +85,11 @@ export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
   const toggleEnabled = (value: boolean) => {
     if (!prefs) return;
     update({ ...prefs, enabled: value });
+    dispatch(syncIntegrationMeta({ screen_time: { connected: value } }));
     if (value && !hasPermission) requestPermission();
   };
 
-  const requestPermission = async () => {
+  const openUsageAccessSettings = async () => {
     try {
       const ScreenTime = (await import('expo-screen-time')).default;
       awaitingPerm.current = true;
@@ -84,6 +97,24 @@ export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
     } catch {
       awaitingPerm.current = false;
     }
+  };
+
+  const requestPermission = () => {
+    if (!isSamsung) {
+      openUsageAccessSettings();
+      return;
+    }
+    // Give Samsung users a heads-up before dropping them into the full app
+    // list instead of Reviel's toggle directly.
+    setModal({
+      visible: true,
+      title: 'One more step on Samsung',
+      message: 'Samsung opens the full app list here instead of jumping straight to Reviel — find "Reviel" in the list and turn on Usage access.',
+      buttons: [
+        { label: 'Cancel', cancel: true },
+        { label: 'Open Settings', onPress: openUsageAccessSettings },
+      ],
+    });
   };
 
   const toggleApp = (pkg: string) => {
@@ -97,6 +128,19 @@ export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
     if (!prefs) return;
     update({ ...prefs, trackedApps: [...DEFAULT_TRACKED_APPS] });
   };
+
+  // Pre-selected (tracked) apps float to the top so the user's doomscrolling
+  // list is visible without scrolling past every other installed app.
+  const trackedApps = prefs?.trackedApps;
+  const sortedApps = useMemo(() => {
+    const tracked = new Set(trackedApps ?? []);
+    return [...apps].sort((a, b) => {
+      const aOn = tracked.has(a.packageName);
+      const bOn = tracked.has(b.packageName);
+      if (aOn !== bOn) return aOn ? -1 : 1;
+      return a.appName.localeCompare(b.appName);
+    });
+  }, [apps, trackedApps]);
 
   // ── Render ─────────────────────────────────────────────────────────────────
   if (!prefs) {
@@ -177,7 +221,7 @@ export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
                   <ActivityIndicator style={{ marginTop: 24 }} color="rgba(255,255,255,0.6)" />
                 ) : (
                   <View style={styles.appList}>
-                    {apps.map((app, i) => {
+                    {sortedApps.map((app, i) => {
                       const on = prefs.trackedApps.includes(app.packageName);
                       return (
                         <TouchableOpacity
@@ -195,7 +239,7 @@ export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
                           <View style={[styles.check, on && styles.checkOn]}>
                             {on && <Ionicons name="checkmark" size={15} color="#fff" />}
                           </View>
-                          {i < apps.length - 1 && <View style={styles.divider} />}
+                          {i < sortedApps.length - 1 && <View style={styles.divider} />}
                         </TouchableOpacity>
                       );
                     })}
@@ -206,6 +250,14 @@ export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
           </>
         )}
       </ScrollView>
+
+      <AppModal
+        visible={modal.visible}
+        title={modal.title}
+        message={modal.message}
+        buttons={modal.buttons}
+        onDismiss={closeModal}
+      />
     </View>
   );
 }

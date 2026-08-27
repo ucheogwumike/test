@@ -1,7 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity,
-  StyleSheet, ActivityIndicator, AppState, Modal, Pressable,
+  StyleSheet, ActivityIndicator, AppState, Modal, Pressable, RefreshControl, Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
@@ -13,6 +13,8 @@ import {
   disconnectCalendar,
   fetchGoogleHealthStatus,
   fetchCalendarStatus,
+  fetchHealthDataOrigins,
+  setHealthPrimaryOrigin,
 } from '../../../store/slices/integrationsSlice';
 import type { HealthSource } from '../../../store/slices/integrationsSlice';
 import SettingsHeader from './SettingsHeader';
@@ -36,7 +38,7 @@ interface ServiceConfig {
 
 const SERVICE_CONFIG: Record<ServiceKey, ServiceConfig> = {
   health: {
-    subtitle: 'GOOGLE HEALTH',
+    subtitle: 'HEALTH',
     title: 'Track your physical resilience',
     description: 'Reviel uses anonymised biometric data to understand your energy and recovery cycles — never to judge, only to support.',
     icon: 'fitness-outline',
@@ -76,20 +78,84 @@ interface SourceOption {
   desc: string;
 }
 
-const SOURCE_OPTIONS: SourceOption[] = [
-  // {
-  //   source: 'api',
-  //   icon: 'cloud-outline',
-  //   title: 'Google Health API',
-  //   desc: 'Connect via your Google account. Reads data synced to Google Fit from wearables and apps.',
-  // },
-  {
-    source: 'health_connect',
-    icon: 'phone-portrait-outline',
-    title: 'Android Health Connect',
-    desc: 'Read directly from this device. Works offline — no Google account needed after setup.',
-  },
-];
+// Health Connect is an Android-only on-device API — it doesn't exist on iOS.
+// iOS instead reads on-device via Apple HealthKit, or via the Google account
+// REST API for wearables (Fitbit, Garmin, etc.) that sync to Google Fit's cloud
+// rather than writing into Apple Health.
+const SOURCE_OPTIONS: SourceOption[] = Platform.OS === 'ios'
+  ? [
+      {
+        source: 'healthkit',
+        icon: 'heart-outline',
+        title: 'Apple Health',
+        desc: 'Read directly from this device. Works offline — no Google account needed after setup.',
+      },
+      {
+        source: 'api',
+        icon: 'cloud-outline',
+        title: 'Google Health API',
+        desc: 'Connect via your Google account. Reads data synced to Google Fit from wearables and apps.',
+      },
+    ]
+  : [
+      {
+        source: 'health_connect',
+        icon: 'phone-portrait-outline',
+        title: 'Android Health Connect',
+        desc: 'Read directly from this device. Works offline — no Google account needed after setup.',
+      },
+    ];
+
+// ── Data-origin (source of truth) picker ───────────────────────────────────────
+
+// Friendly labels for known Health Connect writers; unknown packages fall back
+// to the raw package name.
+const ORIGIN_META: Record<string, { label: string; icon: string }> = {
+  'com.fitbit.FitbitMobile':               { label: 'Fitbit',              icon: 'watch-outline' },
+  'com.google.android.apps.fitness':       { label: 'Google Fit',          icon: 'fitness-outline' },
+  'com.google.android.apps.healthdata':    { label: 'Health Connect',      icon: 'phone-portrait-outline' },
+  'com.sec.android.app.shealth':           { label: 'Samsung Health',      icon: 'heart-outline' },
+  'com.garmin.android.apps.connectmobile': { label: 'Garmin Connect',      icon: 'watch-outline' },
+  'com.google.android.gms':                { label: 'Google Play services', icon: 'phone-portrait-outline' },
+};
+
+function originMeta(pkg: string): { label: string; icon: string } {
+  if (ORIGIN_META[pkg]) return ORIGIN_META[pkg];
+  // Health Connect tags data it attributes directly to the phone (no
+  // originating app) with a synthetic com.android.healthconnect.phone.<hash>
+  // id rather than a real package name — show it as "This phone" instead of
+  // the raw hash.
+  if (pkg.startsWith('com.android.healthconnect.phone')) {
+    return { label: 'This phone', icon: 'phone-portrait-outline' };
+  }
+  return { label: pkg, icon: 'ellipse-outline' };
+}
+
+function SourceRadio({ selected, icon, title, desc, badge, onPress }: {
+  selected: boolean; icon: string; title: string; desc: string; badge?: string; onPress: () => void;
+}) {
+  return (
+    <TouchableOpacity style={styles.radioRow} onPress={onPress} activeOpacity={0.75}>
+      <View style={styles.readIcon}>
+        <Ionicons name={icon as any} size={18} color="rgba(255,255,255,0.8)" />
+      </View>
+      <View style={styles.radioBody}>
+        <View style={styles.radioTitleRow}>
+          <Text style={styles.readTitle} numberOfLines={1} ellipsizeMode="middle">{title}</Text>
+          {badge && (
+            <View style={styles.badge}><Text style={styles.badgeText}>{badge}</Text></View>
+          )}
+        </View>
+        <Text style={styles.readDesc} numberOfLines={1}>{desc}</Text>
+      </View>
+      <Ionicons
+        name={selected ? 'radio-button-on' : 'radio-button-off'}
+        size={20}
+        color={selected ? '#4ade80' : 'rgba(255,255,255,0.3)'}
+      />
+    </TouchableOpacity>
+  );
+}
 
 export default function IntegrationDetailScreen({ navigate, goBack, params }: SettingsNavProps) {
   const dispatch = useAppDispatch();
@@ -106,6 +172,30 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
   const [disconnecting,      setDisconnecting]      = useState(false);
   const [confirmVisible,     setConfirmVisible]     = useState(false);
   const [sourcePickerVisible, setSourcePickerVisible] = useState(false);
+  const [sourceExplainerVisible, setSourceExplainerVisible] = useState(false);
+  const [originsLoading,     setOriginsLoading]     = useState(false);
+  const [suggestedOrigin,    setSuggestedOrigin]    = useState<string | null>(null);
+
+  // Health Connect "source of truth" is only relevant once connected on-device.
+  const showSourceOfTruth =
+    service === 'health' && isConnected && googleHealth.source === 'health_connect';
+
+  const loadOrigins = useCallback(async () => {
+    setOriginsLoading(true);
+    const res = await dispatch(fetchHealthDataOrigins());
+    if ((res as any).meta?.requestStatus === 'fulfilled') {
+      setSuggestedOrigin((res.payload as any)?.suggested ?? null);
+    }
+    setOriginsLoading(false);
+  }, [dispatch]);
+
+  useEffect(() => {
+    if (showSourceOfTruth) loadOrigins();
+  }, [showSourceOfTruth, loadOrigins]);
+
+  const selectPrimary = (pkg: string | null) => {
+    dispatch(setHealthPrimaryOrigin(pkg));
+  };
 
   const wasConnecting      = useRef(false);
   const connectingSourceRef = useRef<HealthSource | null>(null);
@@ -121,15 +211,27 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
     ? dispatch(fetchGoogleHealthStatus())
     : dispatch(fetchCalendarStatus());
 
-  // AppState listener — handles OAuth ('api') and Health Connect ('health_connect') returns
+  const [refreshing, setRefreshing] = useState(false);
+  const handlePullToRefresh = async () => {
+    setRefreshing(true);
+    await fetchStatus();
+    setRefreshing(false);
+  };
+
+  // AppState listener — handles OAuth ('api') returns. On-device sources
+  // (Health Connect, HealthKit) and calendar finish elsewhere/inline.
   useEffect(() => {
     const sub = AppState.addEventListener('change', async (state) => {
       if (state === 'active' && wasConnecting.current) {
-        // Health Connect completes inline in handleHealthConnect (its permission
-        // request may resolve without an app background→foreground round-trip, e.g.
-        // when re-connecting after a revoke). Only OAuth-style flows (calendar, or
-        // Google Health 'api') finish via this AppState return.
-        if (service === 'health' && connectingSourceRef.current === 'health_connect') return;
+        // Health Connect and HealthKit complete inline in handleHealthConnect
+        // (their permission request may resolve without an app background→
+        // foreground round-trip, e.g. when re-connecting after a revoke). Only
+        // OAuth-style flows (calendar, or Google Health 'api') finish via this
+        // AppState return.
+        if (
+          service === 'health'
+          && (connectingSourceRef.current === 'health_connect' || connectingSourceRef.current === 'healthkit')
+        ) return;
         wasConnecting.current = false;
         setConnecting(false);
         const result = await fetchStatus();
@@ -158,16 +260,24 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
       return;
     }
 
-    if (source === 'health_connect') {
-      // Health Connect's requestPermission has already resolved here, so completion
-      // is deterministic — don't wait on an AppState round-trip that may never come
-      // (that's what left the spinner rolling when re-connecting after a disconnect).
+    if (source === 'health_connect' || source === 'healthkit') {
+      // Both Health Connect's and HealthKit's permission request have already
+      // resolved here, so completion is deterministic — don't wait on an
+      // AppState round-trip that may never come (that's what left the spinner
+      // rolling when re-connecting after a disconnect).
       wasConnecting.current = false;
       connectingSourceRef.current = null;
       setConnecting(false);
       const statusResult = await fetchStatus();
-      if ((statusResult.payload as any)?.connected === true) {
-        navigate('integration-success', { title: config.successTitle, desc: config.successDesc });
+      if ((statusResult.payload as any)?.connected === true && source === 'health_connect') {
+        // Health Connect can have multiple writers (Fitbit, Samsung Health, etc.) —
+        // explain the source-of-truth picker below before sending the user onward.
+        setSourceExplainerVisible(true);
+      } else if ((statusResult.payload as any)?.connected === true) {
+        navigate('integration-success', {
+          title: config.successTitle,
+          desc:  config.successDesc,
+        });
       }
       return;
     }
@@ -205,6 +315,13 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
         style={styles.scroll}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handlePullToRefresh}
+            tintColor="rgba(255,255,255,0.6)"
+          />
+        }
       >
         <View style={[styles.heroIcon, { backgroundColor: config.iconColor }]}>
           <Ionicons name={config.icon as any} size={36} color="#ffffff" />
@@ -242,6 +359,55 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
               <Ionicons name="checkmark-circle" size={20} color="#4ade80" />
               <Text style={styles.connectedText}>Connected</Text>
             </View>
+
+            {showSourceOfTruth && (
+              <>
+                <Text style={styles.sectionLabel}>SOURCE OF TRUTH</Text>
+                <Text style={styles.sourceHint}>
+                  Pick which device Reviel should trust. Choose one to match its app exactly,
+                  or let Health Connect combine every source.
+                </Text>
+                <View style={styles.card}>
+                  <SourceRadio
+                    selected={!googleHealth.primaryOrigin}
+                    icon="git-merge-outline"
+                    title="All sources"
+                    desc="Health Connect reconciles every connected app."
+                    onPress={() => selectPrimary(null)}
+                  />
+                  {googleHealth.dataOrigins.map(pkg => {
+                    const meta = originMeta(pkg);
+                    return (
+                      <React.Fragment key={pkg}>
+                        <View style={styles.divider} />
+                        <SourceRadio
+                          selected={googleHealth.primaryOrigin === pkg}
+                          icon={meta.icon}
+                          title={meta.label}
+                          desc={pkg === suggestedOrigin ? 'Most active on this device' : pkg}
+                          badge={pkg === suggestedOrigin ? 'Suggested' : undefined}
+                          onPress={() => selectPrimary(pkg)}
+                        />
+                      </React.Fragment>
+                    );
+                  })}
+                  {originsLoading && (
+                    <View style={styles.originsStatus}>
+                      <ActivityIndicator size="small" color="rgba(255,255,255,0.5)" />
+                    </View>
+                  )}
+                  {!originsLoading && googleHealth.dataOrigins.length === 0 && (
+                    <>
+                      <View style={styles.divider} />
+                      <Text style={styles.originsEmpty}>
+                        No wearable data found on this device yet.
+                      </Text>
+                    </>
+                  )}
+                </View>
+              </>
+            )}
+
             <TouchableOpacity
               style={[styles.disconnectBtn, disconnecting && { opacity: 0.5 }]}
               onPress={() => setConfirmVisible(true)}
@@ -283,6 +449,15 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
           { label: 'Cancel', cancel: true },
           { label: 'Disconnect', destructive: true, onPress: confirmDisconnect },
         ]}
+      />
+
+      {/* ── Health Connect source-of-truth explainer ────────────────────────── */}
+      <AppModal
+        visible={sourceExplainerVisible}
+        title="Choose your data source"
+        message="Health Connect can receive data from more than one app on this device, like Fitbit or Samsung Health. Pick which one you want Reviel to read from below."
+        onDismiss={() => setSourceExplainerVisible(false)}
+        buttons={[{ label: 'Got it' }]}
       />
 
       {/* ── Health source picker ──────────────────────────────────────────── */}
@@ -337,6 +512,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingBottom: 48,
     alignItems: 'center',
+    width: '100%',
+    maxWidth: 560,
+    alignSelf: 'center',
   },
 
   heroIcon: {
@@ -397,9 +575,41 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   readBody: { flex: 1, gap: 3 },
-  readTitle: { fontSize: 14, fontWeight: '600', color: '#ffffff' },
+  readTitle: { fontSize: 14, fontWeight: '600', color: '#ffffff', flexShrink: 1 },
   readDesc:  { fontSize: 12, color: 'rgba(255,255,255,0.5)', lineHeight: 18 },
   divider: { height: 1, backgroundColor: 'rgba(255,255,255,0.07)', marginHorizontal: 14 },
+
+  // ── Source of truth (data-origin picker) ──
+  sourceHint: {
+    width: '100%',
+    fontSize: 12,
+    color: 'rgba(255,255,255,0.5)',
+    lineHeight: 18,
+    marginBottom: 10,
+  },
+  radioRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 14,
+    gap: 12,
+  },
+  radioBody: { flex: 1, gap: 3 },
+  radioTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  badge: {
+    flexShrink: 0,
+    backgroundColor: 'rgba(74,222,128,0.15)',
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  badgeText: { fontSize: 10, fontWeight: '700', color: '#4ade80', letterSpacing: 0.4 },
+  originsStatus: { padding: 16, alignItems: 'center' },
+  originsEmpty: {
+    fontSize: 12,
+    color: 'rgba(255,255,255,0.4)',
+    padding: 14,
+    lineHeight: 18,
+  },
 
   privacyNote: {
     width: '100%',
@@ -483,6 +693,7 @@ const styles = StyleSheet.create({
   },
   pickerCard: {
     width: '100%',
+    maxWidth: 420,
     backgroundColor: '#111d35',
     borderRadius: 24,
     borderWidth: 1,

@@ -1,6 +1,8 @@
 require('dotenv').config();
+const fs = require('fs');
+const path = require('path');
 
-const { withAndroidManifest, withMainActivity, withAppBuildGradle } = require('@expo/config-plugins');
+const { withAndroidManifest, withMainActivity, withAppBuildGradle, withDangerousMod } = require('@expo/config-plugins');
 
 // Permissions that plugins inject but Reviel does not use.
 const BLOCKED_PERMISSIONS = new Set([
@@ -212,6 +214,30 @@ const withReleaseSigning = (config) => {
   });
 };
 
+// Firebase's Swift pods (e.g. FirebaseCoreInternal) depend on GoogleUtilities,
+// which doesn't define modules. Without this, `pod install` fails with
+// "cannot yet be integrated as static libraries". Podfile is regenerated on
+// every prebuild, so this has to be injected via plugin rather than hand-edited.
+const withPodfileModularHeaders = (config) => {
+  return withDangerousMod(config, [
+    'ios',
+    async (mod) => {
+      const podfilePath = path.join(mod.modRequest.platformProjectRoot, 'Podfile');
+      let contents = fs.readFileSync(podfilePath, 'utf-8');
+
+      if (!contents.includes('use_modular_headers!')) {
+        contents = contents.replace(
+          /(platform :ios[^\n]*\n)/,
+          '$1use_modular_headers!\n'
+        );
+        fs.writeFileSync(podfilePath, contents);
+      }
+
+      return mod;
+    },
+  ]);
+};
+
 const withMinSdkVersion26 = (config) => {
   return withAppBuildGradle(config, (mod) => {
     // expo-root-project Gradle plugin defaults minSdkVersion to 24.
@@ -229,20 +255,33 @@ module.exports = {
     name: 'reviel',
     slug: 'reviel',
     scheme: 'reviel',
-    version: '1.0.0',
-    orientation: 'portrait',
+    version: '1.0.5',
+    orientation: 'default',
     icon: './assets/icon.png',
     userInterfaceStyle: 'light',
     ios: {
       supportsTablet: true,
-      bundleIdentifier: 'com.reviel.app',
+      bundleIdentifier: 'com.reviel.ios',
+      googleServicesFile: './GoogleService-Info.plist',
+      usesAppleSignIn: true,
+      associatedDomains: [
+        'applinks:server.reviel.app',
+        'applinks:development.reviel.app',
+      ],
     },
     android: {
+      versionCode: 13,
       minSdkVersion: 26,
+      // minSdk 26 means every device uses the adaptive icon, so this block —
+      // not `icon` — is what actually shows in the launcher.
+      adaptiveIcon: {
+        foregroundImage: './assets/icon.png',
+        backgroundColor: '#2A6288',
+      },
       googleServicesFile: './google-services.json',
       predictiveBackGestureEnabled: false,
       softwareKeyboardLayoutMode: 'resize',
-      package: 'com.reviel.app',
+      package: 'com.reviel.android',
       permissions: [
         'android.permission.INTERNET',
         'android.permission.READ_CONTACTS',
@@ -257,7 +296,10 @@ module.exports = {
         {
           action: 'VIEW',
           autoVerify: true,
-          data: [{ scheme: 'https', host: 'server.reviel.app', pathPrefix: '/auth/bridge' }],
+          data: [
+            { scheme: 'https', host: 'server.reviel.app', pathPrefix: '/auth/bridge' },
+            { scheme: 'https', host: 'development.reviel.app', pathPrefix: '/auth/bridge' },
+          ],
           category: ['BROWSABLE', 'DEFAULT'],
         },
       ],
@@ -267,10 +309,24 @@ module.exports = {
     },
     plugins: [
       'expo-notifications',
+      // Adds UIBackgroundModes:processing + the BGTaskScheduler identifier to
+      // Info.plist. Required for the hourly presence check-in (see
+      // src/tasks/presenceTask.ts) — without it iOS refuses to schedule it.
+      'expo-background-task',
       // 'react-native-health-connect',
-      'expo-font',
+      // SvgText on WelcomeScreen renders natively and needs the font linked
+      // into the native project (Info.plist/UIAppFonts, Android assets) —
+      // it doesn't get this from expo-font's JS-side useFonts() loading.
+      [
+        'expo-font',
+        {
+          fonts: ['./assets/fonts/Canela-Bold-Trial.otf'],
+        },
+      ],
+      'expo-iap',
       'expo-secure-store',
       'expo-web-browser',
+      'expo-speech-recognition',
       [
         'react-native-health-connect',
         {
@@ -282,6 +338,14 @@ module.exports = {
           ],
           "writePermissions": []
         }
+      ],
+      [
+        '@kingstinct/react-native-healthkit',
+        {
+          NSHealthShareUsageDescription: 'Reviel reads your steps, heart rate, HRV, and sleep to understand your energy and recovery cycles.',
+          NSHealthUpdateUsageDescription: false,
+          background: false,
+        },
       ],
       [
         'expo-contacts',
@@ -300,6 +364,7 @@ module.exports = {
       withOnNewIntent,
       withMinSdkVersion26,
       withReleaseSigning,
+      withPodfileModularHeaders,
     ],
     extra: {
       apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://server.reviel.app',

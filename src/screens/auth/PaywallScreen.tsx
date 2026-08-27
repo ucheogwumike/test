@@ -1,16 +1,26 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, Alert } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, Platform, Modal, TextInput, Pressable, RefreshControl } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
-import { confirmAuth, markSetupComplete } from '../../store/slices/authSlice';
-import { startCheckout, fetchSubscriptionStatus } from '../../store/slices/billingSlice';
+import { useAppSelector } from '../../hooks/useAppSelector';
+import { confirmAuth, markSetupComplete, logout } from '../../store/slices/authSlice';
+import {
+  startCheckout, validateCoupon, confirmSubscriptionActive,
+  fetchPlans, debugForceActiveSubscription, fetchUnifiedStatus,
+} from '../../store/slices/billingSlice';
 import { openBillingUrl } from '../../lib/billingCheckout';
+import { googlePlayApi } from '../../api/account';
+import { useIapSubscription } from '../../hooks/useIapSubscription';
+import AppModal, { ModalButton } from '../../components/AppModal';
+import PaymentSuccessScreen from './PaymentSuccessScreen';
 import type { PaywallScreenProps } from '../../types/navigation';
 
+const STORE_LABEL = Platform.OS === 'ios' ? 'App Store' : 'Google Play';
+
 const REMINDERS: { icon: string; title: string; body: string }[] = [
-  { icon: 'notifications-outline', title: "We'll remind you first", body: 'A note 2 days before your trial ends. Never a surprise charge.' },
-  { icon: 'calendar-outline',      title: 'Cancel in one tap',       body: "Anytime, right from settings. If you cancel, you're never charged." },
+  { icon: 'notifications-outline', title: "We'll remind you first", body: 'A note 2 days before your 14 days end. Never a surprise charge.' },
+  { icon: 'calendar-outline',      title: 'Cancel in one tap',       body: 'Anytime, right from settings, before your regular plan begins.' },
   { icon: 'lock-closed-outline',   title: 'Privacy',                 body: 'What you share always stays yours.' },
 ];
 
@@ -26,43 +36,176 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
   const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
   const [busy, setBusy] = useState(false);
+  const [paymentSuccess, setPaymentSuccess] = useState(false);
+
+  const [couponModalVisible, setCouponModalVisible] = useState(false);
+  const [couponCode, setCouponCode] = useState('');
+  const [couponBusy, setCouponBusy] = useState(false);
+
+  const [modal, setModal] = useState<{
+    visible: boolean; title: string; message: string; buttons: ModalButton[];
+  }>({ visible: false, title: '', message: '', buttons: [] });
+  const closeModal = () => setModal(m => ({ ...m, visible: false }));
+  const showAlert = (title: string, message: string) =>
+    setModal({ visible: true, title, message, buttons: [{ label: 'OK' }] });
+
+  const plans = useAppSelector(s => s.billing.plans);
+  const { iapReady, subscribe, redeemCode, reconcilePurchases } = useIapSubscription();
+  const [refreshing, setRefreshing] = useState(false);
+  useEffect(() => {
+    dispatch(fetchPlans());
+  }, [dispatch]);
+
+  // DEBUG: log both status endpoints to compare what the unified view and the
+  // raw Google Play record report for this user. Runs on load and again on
+  // pull-to-refresh, so you can drag-to-reload right after a purchase/redeem
+  // attempt and see fresh log lines without leaving the screen.
+  const logDebugStatus = async () => {
+    await dispatch(fetchUnifiedStatus())
+      .then(res => console.log('[Paywall] GET /subscription/status ->', JSON.stringify(res.payload ?? (res as any).error)))
+      .catch(e => console.log('[Paywall] GET /subscription/status error', e));
+    await googlePlayApi.getStatus(true)
+      .then(res => console.log('[Paywall] GET /google-play/status?refresh=true ->', JSON.stringify(res.data)))
+      .catch(e => console.log('[Paywall] GET /google-play/status error', e?.response?.data ?? e?.message ?? e));
+  };
+  useEffect(() => { logDebugStatus(); reconcilePurchases(); }, [dispatch]);
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await Promise.all([logDebugStatus(), reconcilePurchases()]);
+    setRefreshing(false);
+  };
+
+  // Entry-level paid plan (lowest tier above "free") — this screen's quick-start
+  // CTA always offers that one; "Choose a plan" is where the user picks another.
+  const defaultPlan = useMemo(
+    () => plans.filter(p => p.key !== 'free').sort((a, b) => a.tier - b.tier)[0],
+    [plans],
+  );
 
   const enterApp = () => {
     dispatch(confirmAuth());
     dispatch(markSetupComplete());
   };
 
-  const startTrial = async () => {
+  const goToPatterns = () => {
+    // Redux billing state disagreed with the server (it said "already active") —
+    // re-sync so the root navigator doesn't route back here as "not subscribed".
+    // Must be the *unified* status, not the Stripe-only one: a Google Play
+    // subscriber has no Stripe subscription at all, so the Stripe endpoint
+    // would report them inactive and strand them right back on the paywall.
+    dispatch(fetchUnifiedStatus());
+    enterApp();
+  };
+
+  const signOut = () => {
+    setModal({
+      visible: true,
+      title: 'Sign Out',
+      message: 'Are you sure you want to sign out?',
+      buttons: [
+        { label: 'Cancel', cancel: true },
+        { label: 'Sign Out', destructive: true, onPress: () => dispatch(logout()) },
+      ],
+    });
+  };
+
+  const startTrial = async (coupon?: string) => {
+    if (!defaultPlan) { showAlert('Checkout', 'Plans are still loading — try again in a moment.'); return; }
     setBusy(true);
-    const res = await dispatch(startCheckout({ plan: 'elite' }));
+    const res = await dispatch(startCheckout({ plan: defaultPlan.key, coupon }));
     if ((res as any).meta?.requestStatus === 'rejected') {
       setBusy(false);
       const msg = (res.payload as string) ?? 'Could not start checkout';
-      if (/already have an active subscription/i.test(msg)) { enterApp(); return; }
-      Alert.alert('Checkout', msg);
+      if (/already have an active subscription/i.test(msg)) { goToPatterns(); return; }
+      showAlert('Checkout', msg);
       return;
     }
     // Open Stripe checkout in an in-app session (same bridge redirect as Google sign-in).
     const outcome = await openBillingUrl(res.payload as string);
-    if (outcome === 'cancelled') { setBusy(false); return; }
 
-    // 'success' OR 'dismissed': the redirect isn't always captured (depends on the
-    // backend BASE_URL matching the app's deep-link host), and payment may still have
-    // gone through — so confirm via /status either way (webhook-written, so retry).
-    let active = false;
-    for (let attempt = 0; attempt < 5 && !active; attempt++) {
-      const st = await dispatch(fetchSubscriptionStatus(true));
-      if ((st.payload as any)?.is_active) active = true;
-      else await new Promise(r => setTimeout(r, 2000));
-    }
+    // Never conclude "no payment" from the redirect alone — on Android the bridge
+    // callback often isn't captured, so a completed checkout can come back as
+    // 'cancelled'/'dismissed'. Always confirm against the server; when it did look
+    // like a deliberate cancel we just check once instead of polling.
+    const confirmed = await dispatch(
+      confirmSubscriptionActive({ attempts: outcome === 'cancelled' ? 1 : 8 }),
+    );
     setBusy(false);
-    if (active) enterApp();
-    else Alert.alert(
+    if (confirmed.payload === true) { setPaymentSuccess(true); return; }
+    if (outcome === 'cancelled') return; // genuine cancellation — no error to show
+    showAlert(
       'Payment not confirmed',
       "We couldn't confirm your subscription yet. If you completed checkout, give it a moment and try again.",
-      [{ text: 'OK' }],
     );
   };
+
+  const closeCouponModal = () => {
+    if (couponBusy) return;
+    setCouponModalVisible(false);
+    setCouponCode('');
+  };
+
+  const applyCoupon = async () => {
+    const code = couponCode.trim();
+    if (!code) return;
+    setCouponBusy(true);
+    const res = await dispatch(validateCoupon(code));
+    if ((res as any).meta?.requestStatus === 'rejected') {
+      setCouponBusy(false);
+      showAlert('Invalid coupon', (res.payload as string) ?? "That coupon code doesn't look right.");
+      return;
+    }
+    setCouponBusy(false);
+    setCouponModalVisible(false);
+    setCouponCode('');
+    await startTrial(code);
+  };
+
+  // Store-native subscription (StoreKit / Play Billing). Unlike the Stripe flow
+  // there's no browser round-trip and no webhook to wait for: the hook only
+  // resolves 'success' after the backend has validated the receipt, so the
+  // status in Redux is already correct by the time we get here.
+  const subscribeWithStore = async () => {
+    if (!defaultPlan) { showAlert('Subscribe', 'Plans are still loading — try again in a moment.'); return; }
+    setBusy(true);
+    const { outcome, message } = await subscribe(defaultPlan.key);
+    setBusy(false);
+
+    if (outcome === 'cancelled') return;
+    if (outcome === 'pending') {
+      showAlert(
+        'Payment pending',
+        "Your payment is still being processed. We'll unlock everything as soon as it clears.",
+      );
+      return;
+    }
+    if (outcome === 'failed') {
+      showAlert('Subscription failed', message ?? 'Something went wrong. Please try again.');
+      return;
+    }
+    setPaymentSuccess(true);
+  };
+
+  // Apple/Google validate the code themselves in their own sheet — this app
+  // never sees it. On iOS that's the whole story (see redeemCode()'s doc
+  // comment). On Android the redemption happens in the separate Play Store
+  // app, so the result comes back later via onRedeemed once restore() has
+  // actually verified the purchase — that's what flips paymentSuccess here,
+  // since nothing else on this screen is watching billingStatus.
+  const redeemStoreCode = async () => {
+    setBusy(true);
+    const { outcome, message } = await redeemCode((result) => {
+      if (result.outcome === 'success') { setPaymentSuccess(true); return; }
+      if (result.outcome === 'failed') { showAlert('Redeem code', result.message ?? 'Something went wrong.'); }
+    });
+    setBusy(false);
+    if (outcome === 'failed') { showAlert('Redeem code', message ?? 'Something went wrong.'); return; }
+    showAlert('Redeem code', "If your code was valid, you'll be unlocked automatically in a moment.");
+  };
+
+  if (paymentSuccess) {
+    return <PaymentSuccessScreen onContinue={enterApp} />;
+  }
 
   return (
     <View style={styles.container}>
@@ -72,17 +215,18 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
         style={styles.scroll}
         contentContainerStyle={{ paddingTop: insets.top + 20, paddingBottom: insets.bottom + 20 }}
         showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#ffffff" />}
       >
         <Text style={styles.eyebrow}>BEFORE YOU START</Text>
 
-        <View style={styles.freeBadge}>
-          <Text style={styles.freeBadgeText}>$0 Today</Text>
+        <View style={styles.priceBadge}>
+          <Text style={styles.priceBadgeText}>$1 Today</Text>
         </View>
 
-        <Text style={styles.heading}>14 days Free</Text>
+        <Text style={styles.heading}>14 days for $1</Text>
         <Text style={styles.subtitle}>
-          Reviel isn't free forever — but there's no charge to begin, and nothing happens until you decide it
-          should. Add a card to start, and take your time.
+          Pay $1 today to use Reviel for 14 days. Your regular plan begins after that period, and you can cancel
+          anytime before then.
         </Text>
 
         <View style={styles.reminderGroup}>
@@ -121,27 +265,51 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
               $14.99<Text style={styles.priceCardUnit}> / month</Text>
             </Text>
           </View>
-          <View style={styles.priceCard}>
+          <View style={[styles.priceCard, styles.priceCardHighlighted]}>
+            <View style={styles.bestValueBadge}>
+              <Text style={styles.bestValueText}>Best value</Text>
+            </View>
             <Text style={styles.priceCardLabel}>Yearly</Text>
             <Text style={styles.priceCardValue}>
-              $129<Text style={styles.priceCardUnit}> / year</Text>
+              $89.99<Text style={styles.priceCardUnit}> / year</Text>
             </Text>
           </View>
         </View>
 
-        <Text style={styles.cancelNote}>Cancel anytime</Text>
+        <Text style={styles.cancelNote}>Cancel anytime before your regular plan begins</Text>
 
         <View style={styles.footer}>
-          <TouchableOpacity
-            style={[styles.primaryBtn, busy && { opacity: 0.6 }]}
-            onPress={startTrial}
+          {/* <TouchableOpacity
+            style={[styles.primaryBtn, (busy || !defaultPlan) && { opacity: 0.6 }]}
+            onPress={() => startTrial()}
             activeOpacity={0.85}
-            disabled={busy}
+            disabled={busy || !defaultPlan}
           >
             {busy
               ? <ActivityIndicator size="small" color="#1b3f6a" />
-              : <Text style={styles.primaryBtnText}>Start my 14 days Trial - free</Text>}
+              : <Text style={styles.primaryBtnText}>Start 14 days — $1 today</Text>}
+          </TouchableOpacity> */}
+          <TouchableOpacity
+            style={[styles.walletBtn, { paddingVertical: 16 }, (busy || !defaultPlan || !iapReady) && { opacity: 0.6 }]}
+            onPress={subscribeWithStore}
+            activeOpacity={0.85}
+            disabled={busy || !defaultPlan || !iapReady}
+          >
+            <View style={styles.walletBtnRow}>
+              {Platform.OS === 'ios'
+                ? <Ionicons name="logo-apple" size={18} color="#ffffff" />
+                : <Ionicons name="logo-google-playstore" size={18} color="#ffffff" />}
+              <Text style={styles.walletBtnText}>Subscribe with {STORE_LABEL}</Text>
+            </View>
           </TouchableOpacity>
+          {/* <TouchableOpacity
+            style={[styles.walletBtn, { paddingVertical: 16 }, busy && { opacity: 0.6 }]}
+            onPress={() => setCouponModalVisible(true)}
+            activeOpacity={0.85}
+            disabled={busy}
+          >
+            <Text style={styles.walletBtnText}>Pay with Coupon</Text>
+          </TouchableOpacity> */}
           <TouchableOpacity
             style={styles.secondaryBtn}
             onPress={() => navigation.navigate('PremiumPlans')}
@@ -150,8 +318,85 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
           >
             <Text style={styles.secondaryBtnText}>Choose a plan</Text>
           </TouchableOpacity>
+          {/* <TouchableOpacity
+            style={styles.signOutBtn}
+            onPress={redeemStoreCode}
+            activeOpacity={0.7}
+            disabled={busy}
+          >
+            <Text style={styles.signOutBtnText}>Redeem code</Text>
+          </TouchableOpacity> */}
+          <TouchableOpacity
+            style={styles.signOutBtn}
+            onPress={signOut}
+            activeOpacity={0.7}
+            disabled={busy}
+          >
+            <Text style={styles.signOutBtnText}>Sign Out</Text>
+          </TouchableOpacity>
+          {__DEV__ && (
+            <TouchableOpacity
+              style={styles.signOutBtn}
+              onPress={() => {
+                if (!defaultPlan) return; // plans still loading — button is disabled below
+                dispatch(debugForceActiveSubscription(defaultPlan));
+                enterApp();
+              }}
+              activeOpacity={0.7}
+              disabled={busy || !defaultPlan}
+            >
+              <Text style={styles.signOutBtnText}>Skip for now (dev only)</Text>
+            </TouchableOpacity>
+          )}
         </View>
       </ScrollView>
+
+      <AppModal
+        visible={modal.visible}
+        title={modal.title}
+        message={modal.message}
+        buttons={modal.buttons}
+        onDismiss={closeModal}
+      />
+
+      <Modal transparent animationType="fade" visible={couponModalVisible} onRequestClose={closeCouponModal}>
+        <Pressable style={styles.couponBackdrop} onPress={closeCouponModal}>
+          <Pressable style={styles.couponCard}>
+            <Text style={styles.couponTitle}>Have a coupon?</Text>
+            <Text style={styles.couponSubtitle}>Enter your code to apply it before checkout.</Text>
+            <TextInput
+              style={styles.couponInput}
+              value={couponCode}
+              onChangeText={setCouponCode}
+              placeholder="Coupon code"
+              placeholderTextColor="rgba(255,255,255,0.35)"
+              autoCapitalize="characters"
+              autoCorrect={false}
+              editable={!couponBusy}
+            />
+            <View style={styles.couponBtnRow}>
+              <TouchableOpacity
+                style={[styles.couponBtn, styles.couponBtnDivider]}
+                onPress={closeCouponModal}
+                activeOpacity={0.7}
+                disabled={couponBusy}
+              >
+                <Text style={styles.couponBtnTextCancel}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.couponBtn}
+                onPress={applyCoupon}
+                activeOpacity={0.7}
+                disabled={couponBusy || !couponCode.trim()}
+              >
+                {couponBusy
+                  ? <ActivityIndicator size="small" color="#ffffff" />
+                  : <Text style={styles.couponBtnText}>Apply</Text>}
+              </TouchableOpacity>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -171,17 +416,17 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: 16,
   },
-  freeBadge: {
+  priceBadge: {
     alignSelf: 'center',
-    backgroundColor: 'rgba(143, 227, 179, 0.16)',
+    backgroundColor: 'rgba(255,255,255,0.08)',
     borderWidth: 1,
-    borderColor: 'rgba(143, 227, 179, 0.4)',
+    borderColor: 'rgba(255,255,255,0.35)',
     borderRadius: 100,
     paddingHorizontal: 16,
     paddingVertical: 6,
     marginBottom: 18,
   },
-  freeBadgeText: { color: '#8fe3b3', fontSize: 13, fontWeight: '600' },
+  priceBadgeText: { color: '#ffffff', fontSize: 13, fontWeight: '700' },
   heading: {
     fontSize: 44,
     fontWeight: '800',
@@ -246,7 +491,19 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 18,
     gap: 10,
+    overflow: 'hidden',
   },
+  priceCardHighlighted: { borderColor: GOLD },
+  bestValueBadge: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    backgroundColor: GOLD,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderBottomLeftRadius: 10,
+  },
+  bestValueText: { fontSize: 10, fontWeight: '700', color: '#1b3f6a' },
   priceCardLabel: { fontSize: 15, fontWeight: '700', color: '#ffffff' },
   priceCardValue: { fontSize: 24, fontWeight: '800', color: '#ffffff' },
   priceCardUnit: { fontSize: 13, fontWeight: '500', color: 'rgba(255,255,255,0.55)' },
@@ -261,6 +518,82 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   primaryBtnText: { fontSize: 16, fontWeight: '700', color: '#1b3f6a' },
+  walletBtn: {
+    // backgroundColor: '#000000',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.3)',
+    borderRadius: 100,
+    alignItems: 'center',
+     paddingVertical: 8,
+  },
+  walletBtnRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  walletBtnText: { fontSize: 15, fontWeight: '700', color: '#ffffff' },
   secondaryBtn: { alignItems: 'center' },
   secondaryBtnText: { fontSize: 16, fontWeight: '700', color: '#ffffff' },
+  signOutBtn: { alignItems: 'center', marginTop: 4 },
+  signOutBtnText: { fontSize: 14, fontWeight: '600', color: 'rgba(255,255,255,0.5)' },
+
+  couponBackdrop: {
+    flex: 1,
+    // backgroundColor: 'rgba(0,0,0,0.65)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 32,
+  },
+  couponCard: {
+    width: '100%',
+    maxWidth: 420,
+    backgroundColor: '#111d35',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+    overflow: 'hidden',
+  },
+  couponTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: '#ffffff',
+    textAlign: 'center',
+    paddingTop: 24,
+    paddingHorizontal: 20,
+  },
+  couponSubtitle: {
+    fontSize: 14,
+    color: 'rgba(255,255,255,0.6)',
+    textAlign: 'center',
+    paddingHorizontal: 20,
+    paddingTop: 6,
+    lineHeight: 20,
+  },
+  couponInput: {
+    marginTop: 18,
+    marginHorizontal: 20,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 16,
+    color: '#ffffff',
+    letterSpacing: 1,
+  },
+  couponBtnRow: {
+    flexDirection: 'row',
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.1)',
+    marginTop: 22,
+  },
+  couponBtn: {
+    flex: 1,
+    paddingVertical: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  couponBtnDivider: {
+    borderRightWidth: 1,
+    borderRightColor: 'rgba(255,255,255,0.1)',
+  },
+  couponBtnText: { fontSize: 16, fontWeight: '600', color: '#ffffff' },
+  couponBtnTextCancel: { fontSize: 16, fontWeight: '400', color: 'rgba(255,255,255,0.5)' },
 });

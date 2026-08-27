@@ -1,0 +1,39 @@
+appId: com.reviel.android
+tags:
+  - auth
+  - signin
+---
+- clearState
+- launchApp:
+    clearState: true
+
+# Wait for splash animation to finish
+- waitForAnimationToEnd:
+    timeout: 8000
+
+# Welcome screen should be visible
+- assertVisible:
+    text: "You're"
+
+- tapOn: "Sign In"
+
+# Sign In screen
+- assertVisible:
+    text: "Welcome Back!"
+
+- tapOn:
+    point: "50%,40%"
+
+- inputText: "${TEST_EMAIL}"
+
+- tapOn:
+    point: "50%,55%"
+
+- inputText: "${TEST_PASSWORD}"
+
+- tapOn: "Sign In"
+
+# Should navigate to main app
+- extendedWaitUntil:
+    visible: "Presence"
+    timeout: 10000

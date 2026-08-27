@@ -1,0 +1,341 @@
+import { useCallback, useEffect, useRef } from 'react';
+import { AppState, Platform } from 'react-native';
+import {
+  useIAP,
+  finishTransaction,
+  getAvailablePurchases,
+  openRedeemOfferCodeAndroid,
+  presentCodeRedemptionSheetIOS,
+  ErrorCode,
+  type Purchase,
+  type ProductSubscription,
+} from 'expo-iap';
+import { useAppDispatch } from './useAppDispatch';
+import { useAppSelector } from './useAppSelector';
+import { fetchUnifiedStatus, verifyGooglePlayPurchase } from '../store/slices/billingSlice';
+import { ALL_IAP_SKUS, ANDROID_SUBSCRIPTION_ID, planForPlanId, planIdForPlan } from '../constants/iap';
+import type { UnifiedSubscriptionStatus } from '../types/api';
+
+export type IapOutcome = 'success' | 'cancelled' | 'pending' | 'failed';
+export interface IapResult {
+  outcome: IapOutcome;
+  message?: string;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Android subscriptions are bought through a specific *offer* on a base plan, so
+ * requestPurchase needs an offerToken. Both plans live under one Play
+ * subscription, so the offers must be narrowed to the requested base plan first
+ * — every offer on the product comes back in the same list, and picking blindly
+ * would sell the yearly plan to someone who tapped monthly.
+ *
+ * Within a base plan, prefer an offer that starts free (the intro/trial offer)
+ * and fall back to the first remaining offer (Play Console's priority order,
+ * or the plain base plan if nothing else qualifies) — Play only returns offers
+ * this user actually qualifies for. Base plans can carry more than one offer
+ * (e.g. a free trial alongside a separate percentage-off offer), so this must
+ * be the single source of truth for "which offer" — both the purchase (via
+ * offerTokenAndroid) and the displayed price need to agree on the same one.
+ */
+function selectOfferAndroid(product: ProductSubscription, basePlanId: string) {
+  if (product.platform !== 'android') return undefined;
+  const offers = product.subscriptionOffers.filter(
+    o => o.basePlanIdAndroid === basePlanId && o.offerTokenAndroid,
+  );
+  const free = offers.find(o => o.pricingPhasesAndroid?.pricingPhaseList[0]?.priceAmountMicros === '0');
+  return free ?? offers[0];
+}
+
+function pickOfferToken(product: ProductSubscription, basePlanId: string): string | undefined {
+  return selectOfferAndroid(product, basePlanId)?.offerTokenAndroid ?? undefined;
+}
+
+/**
+ * Store-native subscription purchases via expo-iap — this replaces the old
+ * Stripe Apple Pay / Google Pay wallet sheet.
+ *
+ * **Android only.** The backend verifies against the Play Developer API and has
+ * no App Store counterpart, so iOS purchases are refused at finalise() rather
+ * than sent somewhere that can't check them.
+ *
+ * Entitlement comes from the server, never from the store client: the
+ * purchaseToken is POSTed to /google-play/verify, and only once the backend
+ * confirms it do we call finishTransaction(). The backend also *acknowledges*
+ * the purchase with Google, which is the step that stops the 3-day auto-refund
+ * — finishTransaction() here only clears it from the local queue. Leaving a
+ * purchase unfinished is safe: Play re-delivers it on the next launch, which is
+ * why verification failures deliberately skip it.
+ *
+ * `subscribe()` resolves the same shape the old payWithWallet() did, so callers
+ * keep their existing "start → await → confirm" flow.
+ */
+export function useIapSubscription() {
+  const dispatch = useAppDispatch();
+  const userId = useAppSelector(s => s.auth.user?.user_id);
+
+  // Purchases arrive on an event, not from requestPurchase()'s promise, so the
+  // in-flight subscribe() call parks its resolver here for the listener to settle.
+  const pending = useRef<((r: IapResult) => void) | null>(null);
+  const settle = (result: IapResult) => {
+    const resolve = pending.current;
+    pending.current = null;
+    resolve?.(result);
+  };
+
+  // Verify with the backend, then acknowledge with the store. Also runs for
+  // purchases that arrive unsolicited — a restore, a deferred Android payment
+  // that finally cleared, or a transaction the app never finished because it was
+  // killed mid-flow — in which case `pending` is empty and settle() is a no-op.
+  const finalise = useCallback(async (purchase: Purchase) => {
+    // Android slow payment methods (bank transfer, cash) land here before money
+    // moves. Nothing to verify yet; the store re-delivers once it clears.
+    if (purchase.purchaseState === 'pending') {
+      settle({ outcome: 'pending' });
+      return;
+    }
+
+    // The backend verifies against the Play Developer API only — there is no
+    // App Store equivalent yet, so an iOS receipt has nowhere to go. Fail
+    // rather than post a StoreKit JWS to the Google endpoint, and leave the
+    // transaction unfinished so it can be verified once Apple support lands.
+    if (Platform.OS !== 'android') {
+      console.log('[IAP] ios purchase with no backend verification endpoint', purchase.productId);
+      settle({ outcome: 'failed', message: 'Purchases aren\'t supported on this device yet.' });
+      return;
+    }
+
+    const token = purchase.purchaseToken;
+    if (!token) {
+      console.log('[IAP] purchase with no token', purchase.productId);
+      settle({ outcome: 'failed', message: "We couldn't read that purchase. Please contact support." });
+      return;
+    }
+
+    // The token is the entire request: the backend re-reads product, plan,
+    // expiry and renewal state from Google, so there is nothing else to send
+    // and nothing the client could claim that would be trusted.
+    const res = await dispatch(verifyGooglePlayPurchase(token));
+    console.log('[IAP] verifyGooglePlayPurchase ->', JSON.stringify(res.payload ?? (res as any).error));
+
+    if ((res as any).meta?.requestStatus === 'rejected') {
+      // Deliberately NOT finished — we retry on the next launch when the store
+      // re-delivers it, rather than acknowledging something the server rejected.
+      settle({ outcome: 'failed', message: (res.payload as string) ?? 'Could not verify your purchase' });
+      return;
+    }
+
+    try {
+      await finishTransaction({ purchase, isConsumable: false });
+    } catch (e) {
+      // Entitlement is already granted server-side; an unfinished transaction
+      // just gets re-delivered and re-verified (the backend must be idempotent).
+      console.log('[IAP] finishTransaction failed', e);
+    }
+    settle({ outcome: 'success' });
+  }, [dispatch]);
+
+  const { connected, subscriptions, fetchProducts, requestPurchase } = useIAP({
+    onPurchaseSuccess: finalise,
+    onPurchaseError: (error) => {
+      if (error.code === ErrorCode.UserCancelled) { settle({ outcome: 'cancelled' }); return; }
+      console.log('[IAP] purchase error', error.code, error.message);
+      settle({
+        outcome: 'failed',
+        message: error.code === ErrorCode.AlreadyOwned
+          ? 'You already own this subscription — try "Restore purchases".'
+          : error.message,
+      });
+    },
+    onError: (error) => console.log('[IAP] store error', error.message),
+  });
+
+  // Load the catalogue as soon as the store connection is up; `subscriptions`
+  // then holds the products (and, on Android, the offer tokens) we need to buy.
+  useEffect(() => {
+    if (!connected || ALL_IAP_SKUS.length === 0) return;
+    fetchProducts({ skus: ALL_IAP_SKUS, type: 'subs' })
+      .catch(e => console.log('[IAP] fetchProducts failed', e));
+  }, [connected, fetchProducts]);
+
+  useEffect(() => () => { pending.current = null; }, []);
+
+  /** True once the store is reachable and has returned at least one product. */
+  const iapReady = connected && subscriptions.length > 0;
+
+  /** Store-formatted price for a plan ("$14.99"), or undefined before the catalogue loads. */
+  const displayPriceForPlan = useCallback((planKey: string): string | undefined => {
+    const planId = planIdForPlan(planKey);
+    if (!planId) return undefined;
+
+    // iOS prices the product itself; on Android both plans share one product, so
+    // the price lives on the base plan's offer instead.
+    if (Platform.OS === 'ios') return subscriptions.find(s => s.id === planId)?.displayPrice;
+
+    const product = subscriptions.find(s => s.id === ANDROID_SUBSCRIPTION_ID);
+    if (product?.platform !== 'android') return undefined;
+    const offer = product.subscriptionOffers.find(o => o.basePlanIdAndroid === planId);
+    // The recurring price is the *last* phase — earlier phases are the free
+    // trial or intro rate, and showing $0.00 as the plan price would be a lie.
+    const phases = offer?.pricingPhasesAndroid?.pricingPhaseList;
+    return phases?.[phases.length - 1]?.formattedPrice ?? offer?.displayPrice;
+  }, [subscriptions]);
+
+  const subscribe = useCallback(async (planKey: string): Promise<IapResult> => {
+    const planId = planIdForPlan(planKey);
+    if (!planId) return { outcome: 'failed', message: 'That plan isn\'t available in the app store.' };
+    if (!connected) return { outcome: 'failed', message: 'The store isn\'t available right now. Please try again.' };
+
+    // iOS buys the product for the plan; Android buys an offer on a base plan of
+    // the one shared subscription, so the product to look up isn't the plan ID.
+    const productId = Platform.OS === 'ios' ? planId : ANDROID_SUBSCRIPTION_ID;
+    const product = subscriptions.find(s => s.id === productId);
+    if (!product) return { outcome: 'failed', message: 'That plan isn\'t available in the app store yet.' };
+
+    // No offer for this base plan means Play won't sell it to this user. Bail
+    // rather than purchase without a token, which would charge them for
+    // whichever plan Play picks by default.
+    const offerToken = pickOfferToken(product, planId);
+    if (product.platform === 'android' && !offerToken) {
+      return { outcome: 'failed', message: 'That plan isn\'t available on your account right now.' };
+    }
+
+    // A user may hold at most one active subscription across all providers, so
+    // check before opening the store sheet. The backend's 409 is the backstop,
+    // but by then the user has already been through Google's purchase UI.
+    // A failed check is not treated as a block — the 409 still covers us, and
+    // refusing to sell on a flaky network would be worse.
+    const existing = await dispatch(fetchUnifiedStatus());
+    if (existing.meta.requestStatus === 'fulfilled'
+      && (existing.payload as UnifiedSubscriptionStatus).subscription_status) {
+      return { outcome: 'failed', message: 'You already have an active subscription on this account.' };
+    }
+
+    const result = new Promise<IapResult>(resolve => { pending.current = resolve; });
+    try {
+      await requestPurchase({
+        type: 'subs',
+        request: {
+          // appAccountToken must be a UUID; skip it rather than have StoreKit reject the purchase.
+          apple: { sku: productId, appAccountToken: userId && UUID_RE.test(userId) ? userId : undefined },
+          google: {
+            skus: [productId],
+            obfuscatedAccountId: userId,
+            subscriptionOffers: offerToken ? [{ sku: productId, offerToken }] : undefined,
+          },
+        },
+      });
+    } catch (e: any) {
+      // Thrown synchronously (bad params, store unreachable) — the error event
+      // never fires in that case, so settle here or the caller waits forever.
+      console.log('[IAP] requestPurchase threw', e);
+      settle({ outcome: 'failed', message: e?.message ?? 'Could not start the purchase.' });
+    }
+    return result;
+  }, [connected, subscriptions, requestPurchase, userId, dispatch]);
+
+  /**
+   * Re-delivers anything this Apple ID / Google account already owns and pushes
+   * it back through verification. Required by App Store review, and the way out
+   * of "you already own this" after a reinstall or account switch.
+   */
+  const restore = useCallback(async (): Promise<IapResult> => {
+    let purchases: Purchase[] = [];
+    try {
+      purchases = (await getAvailablePurchases({ onlyIncludeActiveItemsIOS: true })) ?? [];
+    } catch (e: any) {
+      return { outcome: 'failed', message: e?.message ?? 'Could not reach the store.' };
+    }
+
+    const owned = purchases.filter(p => planForPlanId(p.currentPlanId ?? p.productId));
+    if (owned.length === 0) {
+      return { outcome: 'failed', message: 'No previous subscription found on this account.' };
+    }
+
+    // Newest first — if several are owned, the latest one decides the plan.
+    for (const purchase of owned.sort((a, b) => b.transactionDate - a.transactionDate)) {
+      const result = new Promise<IapResult>(resolve => { pending.current = resolve; });
+      await finalise(purchase);
+      const { outcome, message } = await result;
+      if (outcome === 'success') return { outcome };
+      if (outcome === 'failed') return { outcome, message };
+    }
+    return { outcome: 'failed', message: 'No previous subscription found on this account.' };
+  }, [finalise]);
+
+  /**
+   * Silent background reconciliation — unlike restore(), this is not a user
+   * action and never surfaces an alert. Re-delivers anything Google Play
+   * still considers unfinished (e.g. a purchase that charged the card but
+   * never reached /google-play/verify, whether from a dropped network call
+   * or a killed app) and pushes it through finalise() again, which is safe
+   * to call repeatedly since the backend's verify endpoint is idempotent.
+   * Call this on screen mount/refresh rather than only at purchase time.
+   */
+  const reconcilePurchases = useCallback(async () => {
+    if (Platform.OS !== 'android') return; // no backend verification endpoint for iOS yet
+
+    let purchases: Purchase[] = [];
+    try {
+      purchases = (await getAvailablePurchases()) ?? [];
+    } catch (e: any) {
+      console.log('[IAP] reconcile getAvailablePurchases failed', e?.message ?? e);
+      return;
+    }
+    console.log('[IAP] reconcile getAvailablePurchases ->', JSON.stringify(purchases));
+
+    for (const purchase of purchases) {
+      await finalise(purchase);
+    }
+  }, [finalise]);
+
+  /**
+   * Opens the store's own code-redemption UI — Apple's redemption sheet on
+   * iOS, the Play Store's promo/offer-code page on Android. Apple/Google own
+   * code entry and validation entirely; this app never sees the code. Any
+   * resulting purchase arrives through the same onPurchaseSuccess listener as
+   * an ordinary buy, and Redux updates on its own once finalise() verifies it
+   * — but the *screen* doesn't necessarily re-render off that alone (e.g. the
+   * first-run onboarding stack only advances past Paywall when told to, it
+   * doesn't watch billingStatus), so the Android path below reports back via
+   * `onRedeemed` once restore() actually settles.
+   *
+   * Android redeems in the separate Play Store app, so this can be
+   * backgrounded long enough to miss that listener event entirely — expo-iap
+   * itself recommends reconciling with getAvailablePurchases() on resume, so
+   * that's what the AppState listener below does via restore().
+   */
+  const redeemCode = useCallback(async (onRedeemed?: (result: IapResult) => void): Promise<IapResult> => {
+    if (Platform.OS === 'ios') {
+      try {
+        await presentCodeRedemptionSheetIOS();
+      } catch (e: any) {
+        return { outcome: 'failed', message: e?.message ?? 'Could not open the redeem code screen.' };
+      }
+      return { outcome: 'pending' };
+    }
+
+    let launched = false;
+    try {
+      launched = await openRedeemOfferCodeAndroid();
+    } catch (e: any) {
+      return { outcome: 'failed', message: e?.message ?? 'Could not open Google Play redeem.' };
+    }
+    if (!launched) {
+      return { outcome: 'failed', message: "Redeeming codes isn't available on this device." };
+    }
+
+    const sub = AppState.addEventListener('change', state => {
+      if (state !== 'active') return;
+      sub.remove();
+      restore().then(result => onRedeemed?.(result));
+    });
+    return { outcome: 'pending' };
+  }, [restore]);
+
+  return {
+    iapReady, connected, subscriptions, displayPriceForPlan, subscribe, restore, redeemCode,
+    reconcilePurchases,
+  };
+}
