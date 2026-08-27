@@ -81,7 +81,7 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
       name: p.name,
       price: `$${p.price.amount.toFixed(2)}`,
       unit: p.price.interval ? ` / ${p.price.interval}` : '',
-      sub: p.trial_days > 0 ? `${p.trial_days}-day free trial` : 'No trial',
+      sub: p.trial_days > 0 ? `${p.trial_days} days for $1` : 'No trial',
       badge: i === paid.length - 1 && paid.length > 1 ? 'Most Popular' : undefined,
     }));
   }, [billingPlans]);
@@ -194,10 +194,14 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
           <Text style={styles.premiumPillText}>Reviel</Text>
         </View>
 
+        <View style={styles.priceBadge}>
+          <Text style={styles.priceBadgeText}>$1 Today</Text>
+        </View>
+
         <Text style={styles.heading}>These 14 days were just the beginning.</Text>
         <Text style={styles.subtitle}>
-          Deeper patterns, clearer sight, and a presence that reaches for you before the next hard moment — so
-          you can keep finding your way back to yourself.
+          Pay $1 today to unlock full access for 14 days. Your selected plan begins after that period, and you
+          can cancel anytime before then.
         </Text>
 
         {planOptions.length === 0 ? (
@@ -249,7 +253,7 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + 16 }]}>
-        {/* <TouchableOpacity
+        <TouchableOpacity
           style={[styles.primaryBtn, (busy || !plan) && { opacity: 0.6 }]}
           onPress={handleSubscribe}
           activeOpacity={0.85}
@@ -257,8 +261,8 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
         >
           {busy
             ? <ActivityIndicator size="small" color="#1b3f6a" />
-            : <Text style={styles.primaryBtnText}>Start 14-day free trial</Text>}
-        </TouchableOpacity> */}
+            : <Text style={styles.primaryBtnText}>Start 14 days — $1 today</Text>}
+        </TouchableOpacity>
         <TouchableOpacity
           style={[styles.walletBtn, (busy || !plan || !iapReady) && { opacity: 0.6 }]}
           onPress={subscribeWithStore}
@@ -316,6 +320,18 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   premiumPillText: { color: GOLD, fontSize: 13, fontWeight: '700' },
+
+  priceBadge: {
+    alignSelf: 'center',
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.35)',
+    borderRadius: 100,
+    paddingHorizontal: 16,
+    paddingVertical: 6,
+    marginBottom: 18,
+  },
+  priceBadgeText: { color: '#ffffff', fontSize: 13, fontWeight: '700' },
 
   heading: {
     fontSize: 28,

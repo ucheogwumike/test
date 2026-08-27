@@ -337,7 +337,7 @@ const handleGoogleSignIn = async () => {
 
         {/* Create account link */}
         <TouchableOpacity
-          onPress={() => navigation.navigate("SignUp")}
+          onPress={() => navigation.navigate("SignUpChoice")}
           style={styles.createRow}
         >
           <Text style={styles.createText}>

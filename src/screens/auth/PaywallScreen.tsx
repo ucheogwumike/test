@@ -19,8 +19,8 @@ import type { PaywallScreenProps } from '../../types/navigation';
 const STORE_LABEL = Platform.OS === 'ios' ? 'App Store' : 'Google Play';
 
 const REMINDERS: { icon: string; title: string; body: string }[] = [
-  { icon: 'notifications-outline', title: "We'll remind you first", body: 'A note 2 days before your trial ends. Never a surprise charge.' },
-  { icon: 'calendar-outline',      title: 'Cancel in one tap',       body: "Anytime, right from settings. If you cancel, you're never charged." },
+  { icon: 'notifications-outline', title: "We'll remind you first", body: 'A note 2 days before your 14 days end. Never a surprise charge.' },
+  { icon: 'calendar-outline',      title: 'Cancel in one tap',       body: 'Anytime, right from settings, before your regular plan begins.' },
   { icon: 'lock-closed-outline',   title: 'Privacy',                 body: 'What you share always stays yours.' },
 ];
 
@@ -227,14 +227,14 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
       >
         <Text style={styles.eyebrow}>BEFORE YOU START</Text>
 
-        <View style={styles.freeBadge}>
-          <Text style={styles.freeBadgeText}>$0 Today</Text>
+        <View style={styles.priceBadge}>
+          <Text style={styles.priceBadgeText}>$1 Today</Text>
         </View>
 
-        <Text style={styles.heading}>14 days Free</Text>
+        <Text style={styles.heading}>14 days for $1</Text>
         <Text style={styles.subtitle}>
-          Reviel isn't free forever — but there's no charge to begin, and nothing happens until you decide it
-          should. Add a card to start, and take your time.
+          Pay $1 today to use Reviel for 14 days. Your regular plan begins after that period, and you can cancel
+          anytime before then.
         </Text>
 
         <View style={styles.reminderGroup}>
@@ -254,7 +254,7 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
           ))}
         </View>
 
-        <Text style={styles.sectionLabel}>WHAT'S INCLUDED IN REVIEL</Text>
+        <Text style={styles.sectionLabel}>WHAT'S INCLUDED IN PREMIUM</Text>
         <View style={styles.featureList}>
           {FEATURES.map(f => (
             <View key={f} style={styles.featureRow}>
@@ -273,7 +273,10 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
               $14.99<Text style={styles.priceCardUnit}> / month</Text>
             </Text>
           </View>
-          <View style={styles.priceCard}>
+          <View style={[styles.priceCard, styles.priceCardHighlighted]}>
+            <View style={styles.bestValueBadge}>
+              <Text style={styles.bestValueText}>Best value</Text>
+            </View>
             <Text style={styles.priceCardLabel}>Yearly</Text>
             <Text style={styles.priceCardValue}>
               $89.99<Text style={styles.priceCardUnit}> / year</Text>
@@ -281,10 +284,10 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
           </View>
         </View>
 
-        <Text style={styles.cancelNote}>Cancel anytime</Text>
+        <Text style={styles.cancelNote}>Cancel anytime before your regular plan begins</Text>
 
         <View style={styles.footer}>
-          {/* <TouchableOpacity
+          <TouchableOpacity
             style={[styles.primaryBtn, (busy || !defaultPlan) && { opacity: 0.6 }]}
             onPress={() => startTrial()}
             activeOpacity={0.85}
@@ -292,8 +295,8 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
           >
             {busy
               ? <ActivityIndicator size="small" color="#1b3f6a" />
-              : <Text style={styles.primaryBtnText}>Start my 14 days Trial - free</Text>}
-          </TouchableOpacity> */}
+              : <Text style={styles.primaryBtnText}>Start 14 days — $1 today</Text>}
+          </TouchableOpacity>
           <TouchableOpacity
             style={[styles.walletBtn, { paddingVertical: 16 }, (busy || !defaultPlan || !iapReady) && { opacity: 0.6 }]}
             onPress={subscribeWithStore}
@@ -431,17 +434,17 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: 16,
   },
-  freeBadge: {
+  priceBadge: {
     alignSelf: 'center',
-    backgroundColor: 'rgba(143, 227, 179, 0.16)',
+    backgroundColor: 'rgba(255,255,255,0.08)',
     borderWidth: 1,
-    borderColor: 'rgba(143, 227, 179, 0.4)',
+    borderColor: 'rgba(255,255,255,0.35)',
     borderRadius: 100,
     paddingHorizontal: 16,
     paddingVertical: 6,
     marginBottom: 18,
   },
-  freeBadgeText: { color: '#8fe3b3', fontSize: 13, fontWeight: '600' },
+  priceBadgeText: { color: '#ffffff', fontSize: 13, fontWeight: '700' },
   heading: {
     fontSize: 44,
     fontWeight: '800',
@@ -506,7 +509,19 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 18,
     gap: 10,
+    overflow: 'hidden',
   },
+  priceCardHighlighted: { borderColor: GOLD },
+  bestValueBadge: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    backgroundColor: GOLD,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderBottomLeftRadius: 10,
+  },
+  bestValueText: { fontSize: 10, fontWeight: '700', color: '#1b3f6a' },
   priceCardLabel: { fontSize: 15, fontWeight: '700', color: '#ffffff' },
   priceCardValue: { fontSize: 24, fontWeight: '800', color: '#ffffff' },
   priceCardUnit: { fontSize: 13, fontWeight: '500', color: 'rgba(255,255,255,0.55)' },

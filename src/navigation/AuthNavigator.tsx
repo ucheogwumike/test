@@ -7,6 +7,7 @@ import { useAppSelector } from '../hooks/useAppSelector';
 import { clearPendingPasswordReset } from '../store/slices/authSlice';
 import WelcomeScreen           from '../screens/auth/WelcomeScreen';
 import SignInScreen            from '../screens/auth/SignInScreen';
+import SignUpChoiceScreen      from '../screens/auth/SignUpChoiceScreen';
 import SignUpScreen            from '../screens/auth/SignUpScreen';
 import VerifyEmailScreen       from '../screens/auth/VerifyEmailScreen';
 import YoureInScreen           from '../screens/auth/YoureInScreen';
@@ -52,6 +53,7 @@ export default function AuthNavigator() {
     <Stack.Navigator screenOptions={SCREEN_OPTIONS}>
       <Stack.Screen name="Welcome"     component={WelcomeScreen} />
       <Stack.Screen name="SignIn"      component={SignInScreen} />
+      <Stack.Screen name="SignUpChoice" component={SignUpChoiceScreen} />
       <Stack.Screen name="SignUp"      component={SignUpScreen} />
       <Stack.Screen name="VerifyEmail" component={VerifyEmailScreen} />
       <Stack.Screen name="YoureIn"         component={YoureInScreen}

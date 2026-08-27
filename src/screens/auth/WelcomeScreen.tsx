@@ -183,7 +183,7 @@ export default function WelcomeScreen({ navigation }: WelcomeScreenProps) {
           <View style={styles.buttons}>
             <TouchableOpacity
               style={styles.beginButton}
-              onPress={() => navigation.navigate('SignUp')}
+              onPress={() => navigation.navigate('SignUpChoice')}
               activeOpacity={0.85}
             >
               <Text style={styles.beginText}>Begin</Text>
