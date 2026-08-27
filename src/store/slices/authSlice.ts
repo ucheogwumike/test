@@ -3,6 +3,7 @@ import { authApi, oauthApi, LoginPayload, RegisterPayload } from '../../api/auth
 import { accountApi, UpdateProfilePayload } from '../../api/account';
 import type { User, LoginData, ReachOutContact, ConnectedIntegrationsMeta, NotificationPrefsMeta } from '../../types/api';
 import { secureStore, AuthProvider } from '../../utils/secureStore';
+import { isTokenExpired } from '../../utils/jwt';
 import { scrubDevice, type ScrubResult } from '../../lib/deviceScrub';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import apiClient from '../../api/client';
@@ -77,30 +78,68 @@ const finishPendingDeletion = (payload: { password: string } | { confirm: true }
 
 // ─── Thunks ───────────────────────────────────────────────────────────────────
 
-// Fast — only reads SecureStore, no network call
+// Fast — only reads SecureStore, no network call (falls back to one if the
+// cached user is missing/corrupt — see below).
+//
+// Each read is settled independently rather than via Promise.all: a single
+// field failing to read (a transient SecureStore error, a locked-device edge
+// case) must never be treated the same as "no session" when the token itself
+// came back fine — that previously signed users out without anything actually
+// being deleted.
 export const hydrateAuth = createAsyncThunk(
   'auth/hydrateAuth',
   async (): Promise<{ token: string; user: User; authProvider: AuthProvider | null } | null> => {
-    const [token, user, authProvider] = await Promise.all([
+    const [tokenResult, userResult, authProviderResult] = await Promise.allSettled([
       secureStore.getToken(),
       secureStore.getUser(),
       secureStore.getAuthProvider(),
     ]);
-    if (token && user) {
-      setAuthHeader(token);
-      // One-time, best-effort: re-write pre-existing tokens so the background
-      // presence check-in can still read them on a locked device. See
-      // secureStore.upgradeTokenAccessibility for why this is needed at all.
-      AsyncStorage.getItem(TOKEN_ACCESSIBILITY_MIGRATED_KEY)
-        .then(async (done: string | null) => {
-          if (done) return;
-          await secureStore.upgradeTokenAccessibility(token);
-          await AsyncStorage.setItem(TOKEN_ACCESSIBILITY_MIGRATED_KEY, '1');
-        })
-        .catch(() => {});
-      return { token, user, authProvider };
+
+    const token = tokenResult.status === 'fulfilled' ? tokenResult.value : null;
+    if (!token) return null;
+
+    // Known-dead locally — no point hydrating a session that every request
+    // is about to reject anyway.
+    if (isTokenExpired(token)) {
+      await secureStore.clearAuth().catch(() => {});
+      return null;
     }
-    return null;
+
+    const authProvider = authProviderResult.status === 'fulfilled' ? authProviderResult.value : null;
+    let user = userResult.status === 'fulfilled' ? userResult.value : null;
+
+    setAuthHeader(token);
+
+    // The cached profile is missing or failed to read (e.g. a corrupted
+    // JSON.parse) but the token is still there — refetch instead of bouncing
+    // a perfectly good session back to the sign-in screen.
+    if (!user) {
+      try {
+        const { data } = await accountApi.getProfile();
+        user = data.data?.user ?? null;
+        if (user) await secureStore.saveUser(user);
+      } catch {
+        // No network / server unreachable — nothing to hydrate with this time.
+      }
+    }
+
+    if (!user) {
+      clearAuthHeader();
+      return null;
+    }
+
+    // One-time, best-effort: re-write pre-existing tokens so the background
+    // presence check-in can still read them on a locked device. See
+    // secureStore.upgradeTokenAccessibility for why this is needed at all.
+    AsyncStorage.getItem(TOKEN_ACCESSIBILITY_MIGRATED_KEY)
+      .then(async (done: string | null) => {
+        if (done) return;
+        await secureStore.upgradeTokenAccessibility(token);
+        await AsyncStorage.setItem(TOKEN_ACCESSIBILITY_MIGRATED_KEY, '1');
+      })
+      .catch(() => {});
+
+    return { token, user, authProvider };
   },
 );
 

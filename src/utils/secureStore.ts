@@ -51,7 +51,15 @@ export const secureStore = {
     AsyncStorage.setItem(USER_KEY, JSON.stringify(user)),
   getUser: async (): Promise<User | null> => {
     const raw = await AsyncStorage.getItem(USER_KEY);
-    return raw ? (JSON.parse(raw) as User) : null;
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw) as User;
+    } catch {
+      // Corrupted cache entry (e.g. a partial write from a killed process) —
+      // drop it so this doesn't fail the same way on every future launch.
+      await AsyncStorage.removeItem(USER_KEY).catch(() => {});
+      return null;
+    }
   },
   deleteUser: () => AsyncStorage.removeItem(USER_KEY),
 
