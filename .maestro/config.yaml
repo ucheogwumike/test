@@ -2,3 +2,6 @@ appId: com.reviel.android
 env:
   TEST_EMAIL: info@reviel.app
   TEST_PASSWORD: "Reviel@007"
+  EXPO_PUBLIC_API_BASE_URL: https://server.reviel.app
+  EXPO_PUBLIC_API_KEY: sozpJGH_dgPFv0b1H92STQCxssYzLQq9wtcciqj5OV0=
+  EXPO_PUBLIC_MODE: development
