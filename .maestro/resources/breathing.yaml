@@ -29,19 +29,16 @@ tags:
     timeout: 5000
 
 - assertVisible:
-    text: "30 seconds"
+    text: "Begin"
 
-- assertVisible:
-    text: "60 seconds"
-
-- tapOn: "30 seconds"
+- tapOn: "Begin"
 
 - extendedWaitUntil:
-    visible: "Inhale"
+    visible: "Breathe in..."
     timeout: 5000
 
 - assertVisible:
-    text: "Exhale"
+    text: "Breathe out..."
 
 - tapOn:
     point: "10%,5%"

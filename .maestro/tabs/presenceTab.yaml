@@ -23,7 +23,7 @@ tags:
     point: "50%,85%"
 
 - extendedWaitUntil:
-    visible: "Type a message"
+    visible: "Take your time..."
     timeout: 5000
 
 - tapOn:

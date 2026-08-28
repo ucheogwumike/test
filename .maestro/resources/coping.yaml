@@ -29,30 +29,30 @@ tags:
     timeout: 5000
 
 - assertVisible:
-    text: "Next"
+    text: "Begin"
 
-- tapOn: "Next"
+- tapOn: "Begin"
 
 - extendedWaitUntil:
     visible: "Drop your right ear"
     timeout: 5000
 
-- tapOn: "Next"
+- tapOn: "I'm ready for the next step"
 
 - extendedWaitUntil:
     visible: "Extend both arms"
     timeout: 5000
 
-- tapOn: "Next"
+- tapOn: "I'm ready for the next step"
 
 - extendedWaitUntil:
     visible: "Raise your right arm"
     timeout: 5000
 
 - assertVisible:
-    text: "Done"
+    text: "Finish"
 
-- tapOn: "Done"
+- tapOn: "Finish"
 
 - extendedWaitUntil:
     visible: "Resources"

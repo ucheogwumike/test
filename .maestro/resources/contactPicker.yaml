@@ -25,13 +25,13 @@ tags:
 - tapOn: "Reach Out"
 
 - extendedWaitUntil:
-    visible: "Who would you like to reach?"
+    visible: "Who do you want to reach out to?"
     timeout: 5000
 
 - tapOn: "A Friend"
 
 - extendedWaitUntil:
-    visible: "Choose a message"
+    visible: "Here are some opening words"
     timeout: 5000
 
 - assertVisible:
@@ -40,7 +40,7 @@ tags:
 - tapOn: "Pick from contacts"
 
 - extendedWaitUntil:
-    visible: "Your person"
+    visible: "Choose a Contact"
     timeout: 5000
 
 - assertVisible:
@@ -49,5 +49,5 @@ tags:
 - tapOn: "Cancel"
 
 - extendedWaitUntil:
-    visible: "Choose a message"
+    visible: "Here are some opening words"
     timeout: 5000

@@ -25,7 +25,7 @@ tags:
 - tapOn: "Reach Out"
 
 - extendedWaitUntil:
-    visible: "Who would you like to reach?"
+    visible: "Who do you want to reach out to?"
     timeout: 5000
 
 - assertVisible:
@@ -46,11 +46,11 @@ tags:
 - tapOn: "A Friend"
 
 - extendedWaitUntil:
-    visible: "Choose a message"
+    visible: "Here are some opening words"
     timeout: 5000
 
 - assertVisible:
-    text: "Send"
+    text: "Send SMS"
 
 - tapOn:
     point: "10%,5%"
