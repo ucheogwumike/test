@@ -198,7 +198,7 @@ const handleGoogleSignIn = async () => {
     dispatch(clearError());
     const trimmedEmail = email.trim();
     // Token is set directly in Redux on success → RootNavigator switches to AppNavigator
-    const result = await dispatch(login({ email: trimmedEmail, password, remember_me: false }));
+    const result = await dispatch(login({ email: trimmedEmail, password, remember_me: true }));
     if (login.fulfilled.match(result) && result.payload.needsVerification) {
       navigation.navigate("VerifyEmail", { email: trimmedEmail });
     }
