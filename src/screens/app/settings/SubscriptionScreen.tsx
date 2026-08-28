@@ -6,8 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import {
-  fetchSubscriptionStatus,
-  confirmSubscriptionActive,
+  fetchUnifiedStatus,
   openBillingPortal,
   cancelSubscription,
   fetchPlans,
@@ -137,17 +136,28 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
       showError('Payment pending', "Your payment is still being processed. We'll update this as soon as it clears.");
       return;
     }
-    const outcome = await openBillingUrl(res.payload as string);
+    if (outcome === 'failed') {
+      showError('Subscription failed', message ?? 'Something went wrong. Please try again.');
+    }
+    showError('Restore purchases', message ?? 'No previous subscription found on this account.');
+  };
 
-    // Never conclude "no payment" from the redirect alone — a completed checkout
-    // can still come back as 'cancelled'/'dismissed' when the bridge callback
-    // isn't captured. Always confirm against the server.
-    const confirmed = await dispatch(
-      confirmSubscriptionActive({ attempts: outcome === 'cancelled' ? 1 : 8 }),
-    );
+  // Required by App Store review, and the way out of "you already own this"
+  // after a reinstall or an account switch. Only meaningful for a native
+  // store purchase, so it's hidden wherever IAP isn't available.
+  const restoreStorePurchase = async () => {
+    setBusy(true);
+    const { outcome, message } = await restore();
     setBusy(false);
-    if (confirmed.payload !== true && outcome !== 'cancelled') {
-      showError('Payment not confirmed', "We couldn't confirm your subscription yet. If you completed checkout, give it a moment and reopen this screen.");
+    if (outcome === 'success') {
+      await refresh();
+      setModal({
+        visible: true,
+        title: 'Restore purchases',
+        message: 'Your purchase has been restored.',
+        buttons: [{ label: 'OK' }],
+      });
+      return;
     }
     showError('Restore purchases', message ?? 'No previous subscription found on this account.');
   };

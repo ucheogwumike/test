@@ -10,7 +10,6 @@ import {
   Platform,
   FlatList,
   Image,
-  ScrollView,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 // expo-speech-recognition requires a native build (npx expo run:android).
@@ -45,6 +44,7 @@ import {
 import type { ChatMessage } from "../../../store/slices/intelligenceSlice";
 import BroadcastingOrb from "../../../components/BroadcastingOrb";
 import { speakText, stopSpeaking } from "../../../utils/speech";
+import { useResponsive } from "../../../hooks/useResponsive";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -259,13 +259,16 @@ function parseBreathingDuration(raw: string | number | undefined): number {
 
 // ─── PresenceTab ──────────────────────────────────────────────────────────────
 
-export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCoping }: PresenceTabProps) {
+export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCoping, onGoToReachOut }: PresenceTabProps) {
+  const { isTablet } = useResponsive();
+  const orbGifSize = isTablet ? 200 : 120;
   const dispatch  = useAppDispatch();
   const messages  = useAppSelector((s) => s.intelligence.messages);
   const isLoading = useAppSelector((s) => s.intelligence.isLoading);
   const error     = useAppSelector((s) => s.intelligence.error);
   const pendingUserText = useAppSelector((s) => s.intelligence.pendingUserText);
   const lastResponse    = useAppSelector((s) => s.intelligence.lastResponse);
+  const chatSessionId   = useAppSelector((s) => s.intelligence.chatSessionId);
   const user = useAppSelector((s) => s.auth.user);
 
   const [message,      setMessage]      = useState("");
@@ -278,23 +281,57 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
   const silenceTimerRef   = useRef<ReturnType<typeof setTimeout> | null>(null);
   const finalTranscriptRef = useRef<string>("");
   const shouldSpeakResponse = useRef(false);
+  // Whole voice conversation session — stays true across multiple speak/listen
+  // turns until the user explicitly cancels, independent of any single native
+  // recognition instance's lifecycle.
+  const conversationActiveRef = useRef(false);
+  // True while the AI's TTS reply is audibly playing. Recognition is never
+  // started while this is true, and any stray result is dropped — without
+  // this, the mic can pick up the AI's own voice from the speaker and
+  // re-submit it as if the user had spoken.
+  const isSpeakingRef = useRef(false);
+  // Bumped every time a recognition instance is (re)started or torn down.
+  // Every event handler closes over the id it was created with and checks
+  // it's still current before doing anything — this is what makes a leaked
+  // or overlapping instance (e.g. one still awaiting a permission check when
+  // a new one starts) a guaranteed no-op instead of a second live listener.
+  const sessionIdRef = useRef(0);
   const lastMessageCount    = useRef(messages.length);
-  const transcriptScrollRef = useRef<ScrollView>(null);
 
   const hasMessages    = messages.length > 0;
   const showChatContent = hasMessages || isLoading || !!error;
 
-  // ── Speak AI response after it arrives ───────────────────────────────────
+  // ── Mic off once a message is sent ────────────────────────────────────────
+  // Voice replies are disabled, so once a transcribed message goes out the
+  // mic stays off until the user taps it again — it no longer auto-resumes
+  // listening, which is what kept stray noise from being sent as messages.
   useEffect(() => {
     if (!isLoading && messages.length > lastMessageCount.current) {
       if (shouldSpeakResponse.current) {
         const latest = messages[messages.length - 1];
+        const resumeListening = () => {
+          isSpeakingRef.current = false;
+          if (!conversationActiveRef.current) return;
+          // Small settle delay so trailing playback audio doesn't bleed into
+          // the next recognition instance and get misread as user speech.
+          setTimeout(() => {
+            if (conversationActiveRef.current) startRecognitionInstance();
+          }, 400);
+        };
         if (latest?.response?.message) {
-          speakText(stripHtml(latest.response.message));
+          isSpeakingRef.current = true;
+          _stopRecognition();
+          setIsListening(false);
+          // Voice replies are disabled — mic stays off after a message is
+          // sent instead of resuming once the (no longer played) reply ends.
+          // speakText(stripHtml(latest.response.message), "en", resumeListening);
+        } else {
+          resumeListening();
         }
       }
     }
     lastMessageCount.current = messages.length;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages, isLoading]);
 
   // ── Cleanup on unmount ────────────────────────────────────────────────────
@@ -305,14 +342,33 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
     };
   }, []);
 
+  // ── Restore an in-progress chat session (survives app restarts) ──────────
+  useEffect(() => {
+    dispatch(hydrateChatSession());
+  }, [dispatch]);
+
   // ── Recognition helpers ───────────────────────────────────────────────────
+  // Fully tears down the current native recognition instance, including its
+  // event handlers. Nulling the handlers (rather than just calling .stop())
+  // is what unsubscribes them from the native event emitter — skipping this
+  // step was why old listeners kept firing alongside new ones and every
+  // transcript got duplicated once per leaked listener.
   const _stopRecognition = useCallback(() => {
+    // Invalidate any instance currently running or mid-startup so its
+    // callbacks become no-ops even if the native side never truly
+    // unsubscribes them.
+    sessionIdRef.current += 1;
     if (silenceTimerRef.current) {
       clearTimeout(silenceTimerRef.current);
       silenceTimerRef.current = null;
     }
     if (recognitionRef.current) {
-      try { recognitionRef.current.stop(); } catch {}
+      const rec = recognitionRef.current;
+      rec.onresult = null;
+      rec.onerror = null;
+      rec.onend = null;
+      rec.onstart = null;
+      try { rec.stop(); } catch {}
       recognitionRef.current = null;
     }
   }, []);
@@ -320,7 +376,8 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
   const _resetSilenceTimer = useCallback((transcript: string) => {
     if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
     silenceTimerRef.current = setTimeout(() => {
-      // Silence detected — auto-send
+      // Silence detected — auto-send. Mic goes off now and stays off through
+      // the network round trip and the AI's spoken reply.
       const text = transcript.trim();
       if (text) {
         _stopRecognition();
@@ -329,35 +386,59 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
         _dispatchSend(text);
       }
     }, SILENCE_THRESHOLD_MS);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Mints a chat_session_id on the first message of a new thread; reuses the
+  // active one otherwise. Falls back to sending without one if the mint call
+  // fails, rather than blocking the message.
+  const _ensureChatSession = useCallback(async (): Promise<string | null> => {
+    if (chatSessionId) return chatSessionId;
+    try {
+      return await dispatch(startChatSession({ user_id: user?.user_id ?? "anonymous" })).unwrap();
+    } catch {
+      return null;
+    }
+  }, [dispatch, user, chatSessionId]);
 
   const _dispatchSend = useCallback((text: string) => {
     if (!text || isLoading) return;
     setMessage("");
     setShowHistory(false);
     shouldSpeakResponse.current = true;
-    setTimeout(() => {
-      dispatch(clearMessages());
-      dispatch(sendMessage({ message: text, user_id: user?.user_id ?? "anonymous" }));
+    setTimeout(async () => {
+      dispatch(clearIntelligenceError());
+      const sessionId = await _ensureChatSession();
+      dispatch(sendMessage({ message: text, user_id: user?.user_id ?? "anonymous", chat_session_id: sessionId }));
       setShowHistory(true);
     }, 300);
-  }, [dispatch, user, isLoading]);
+  }, [dispatch, user, isLoading, _ensureChatSession]);
 
-  // ── Start listening ───────────────────────────────────────────────────────
-  const startListening = useCallback(async () => {
-    stopSpeaking();
-    setIsListening(true);
+  // ── Start a single native recognition instance ────────────────────────────
+  // This only manages one turn of capture. It gets called again after every
+  // AI response (see the speak effect above) so the mic keeps listening for
+  // the whole conversation, without ever tearing down the "Listening" overlay
+  // in between turns.
+  const startRecognitionInstance = useCallback(async () => {
+    // Tear down whatever's currently running, then claim a fresh session id.
+    // Anything from an older session — including a call to this same
+    // function that's still mid-await below — is stale from this point on.
+    if (recognitionRef.current) _stopRecognition();
+    const mySession = ++sessionIdRef.current;
+    const isStale = () => sessionIdRef.current !== mySession;
+
     setLiveTranscript("");
     finalTranscriptRef.current = "";
-    shouldSpeakResponse.current = true;
 
     // Try to request mic permission if the native module is available
     try {
       const mod = require("expo-speech-recognition");
       if (mod?.ExpoSpeechRecognitionModule?.requestPermissionsAsync) {
         const { status } = await mod.ExpoSpeechRecognitionModule.requestPermissionsAsync();
+        if (isStale()) return;
         if (status !== "granted") {
           console.warn("[Voice] Microphone permission denied");
+          conversationActiveRef.current = false;
           setIsListening(false);
           return;
         }
@@ -365,10 +446,12 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
     } catch {
       // Native module not available — continue with web fallback
     }
+    if (isStale()) return;
 
     const SpeechRecognitionClass = getSpeechRecognition();
     if (!SpeechRecognitionClass) {
       console.warn("[Voice] No SpeechRecognition available on this platform");
+      conversationActiveRef.current = false;
       setIsListening(false);
       return;
     }
@@ -379,10 +462,15 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
     rec.lang            = "en-US";
 
     rec.onstart = () => {
+      if (isStale()) return;
       setIsListening(true);
     };
 
     rec.onresult = (event: any) => {
+      // Ignore results from a superseded instance, and never let audio
+      // picked up while the AI is talking count as user speech.
+      if (isStale() || isSpeakingRef.current) return;
+
       let interimTranscript = "";
       let newFinal = finalTranscriptRef.current;
 
@@ -399,44 +487,64 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
       const combined = (newFinal + interimTranscript).trim();
       setLiveTranscript(combined);
 
-      // Scroll transcript to bottom
-      setTimeout(() => transcriptScrollRef.current?.scrollToEnd({ animated: true }), 50);
-
       // Reset silence timer on each new word
       _resetSilenceTimer(combined);
     };
 
     rec.onerror = (event: any) => {
+      if (isStale()) return;
       const code = event?.error ?? "";
-      // 'no-speech' fires when nothing was heard — just stop gracefully
+      recognitionRef.current = null;
+      // 'no-speech' fires when nothing was heard — keep the conversation open
+      // and just restart the capture instead of ending the session (unless
+      // the AI is mid-response, in which case the speak effect will resume it).
+      if (code === "no-speech" && conversationActiveRef.current && !isSpeakingRef.current) {
+        startRecognitionInstance();
+        return;
+      }
       if (code !== "no-speech") {
         console.warn("[Voice] STT error:", code);
       }
+      conversationActiveRef.current = false;
       setIsListening(false);
       setLiveTranscript("");
-      recognitionRef.current = null;
     };
 
     rec.onend = () => {
-      // If recognition ends on its own (e.g. OS timeout) and we have a transcript, send it
+      if (isStale()) return;
+      recognitionRef.current = null;
+      // Only reached when the OS ends recognition on its own (e.g. timeout) —
+      // intentional stops null this handler out first in _stopRecognition.
+      if (!conversationActiveRef.current) return;
       const text = finalTranscriptRef.current.trim();
-      if (text && isListening) {
+      if (text) {
         setIsListening(false);
         setLiveTranscript("");
         _dispatchSend(text);
-      } else {
-        setIsListening(false);
-        setLiveTranscript("");
+      } else if (!isSpeakingRef.current) {
+        // Nothing was said before the OS ended the session — keep listening.
+        startRecognitionInstance();
       }
-      recognitionRef.current = null;
     };
 
     recognitionRef.current = rec;
     rec.start();
-  }, [_resetSilenceTimer, _dispatchSend, isListening]);
+  }, [_stopRecognition, _resetSilenceTimer, _dispatchSend]);
+
+  // ── Start listening (mic button) ──────────────────────────────────────────
+  const startListening = useCallback(async () => {
+    stopSpeaking();
+    isSpeakingRef.current = false;
+    conversationActiveRef.current = true;
+    shouldSpeakResponse.current = true;
+    setIsListening(true);
+    await startRecognitionInstance();
+  }, [startRecognitionInstance]);
 
   // ── Cancel ────────────────────────────────────────────────────────────────
   const handleCancel = useCallback(() => {
+    conversationActiveRef.current = false;
+    isSpeakingRef.current = false;
     shouldSpeakResponse.current = false;
     stopSpeaking();
     _stopRecognition();
@@ -461,11 +569,11 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
 
   const handleRetry = () => {
     if (!pendingUserText || isLoading) return;
-    dispatch(sendMessage({ message: pendingUserText, user_id: user?.user_id ?? "anonymous" }));
+    dispatch(sendMessage({ message: pendingUserText, user_id: user?.user_id ?? "anonymous", chat_session_id: chatSessionId }));
   };
 
   const handleOptionPress = (opt: string) => {
-    dispatch(sendMessage({ message: opt, user_id: user?.user_id ?? "anonymous" }));
+    dispatch(sendMessage({ message: opt, user_id: user?.user_id ?? "anonymous", chat_session_id: chatSessionId }));
   };
 
   // ── Exercise CTA ──────────────────────────────────────────────────────────
@@ -475,9 +583,11 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
         ? { icon: "flower-outline", label: `Start ${parseBreathingDuration(lastResponse.payload?.duration)}s breathing exercise`, onPress: () => onGoToBreathing(parseBreathingDuration(lastResponse.payload?.duration)) }
         : lastResponse.function === "groundingExercise"
           ? { icon: "leaf-outline", label: "Start grounding exercise", onPress: onGoToGrounding }
-          : COPING_FUNCTIONS.has(lastResponse.function)
-            ? { icon: "body-outline", label: "Start coping exercise", onPress: onGoToCoping }
-            : null
+          : lastResponse.function === "reachOutContact"
+            ? { icon: "people-outline", label: "Reach out to someone", onPress: onGoToReachOut }
+            : COPING_FUNCTIONS.has(lastResponse.function)
+              ? { icon: "body-outline", label: "Start coping exercise", onPress: onGoToCoping }
+              : null
       : null;
 
   const chatItems = [
@@ -505,68 +615,41 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, {opacity: 1}]}>
       <View style={styles.mainContent}>
 
-        {/* ── Listening Overlay ──────────────────────────────────────────── */}
-        {isListening && (
-          <View style={styles.listeningOverlay}>
-            {/* GIF animation */}
-            <Image
-              source={require("../../../../assets/audio.gif")}
-              style={styles.listeningGif}
-              resizeMode="contain"
-            />
-
-            {/* Listening label with animated dots */}
-            <View style={styles.listeningLabelRow}>
-              <Text style={styles.listeningText}>Listening</Text>
-              <ListeningDots />
-            </View>
-
-            {/* Live transcript scrolls up under the GIF, fades at top */}
-            {liveTranscript.length > 0 && (
-              <View style={styles.transcriptWrap}>
-                <ScrollView
-                  ref={transcriptScrollRef}
-                  style={styles.transcriptScroll}
-                  contentContainerStyle={styles.transcriptContent}
-                  showsVerticalScrollIndicator={false}
-                  pointerEvents="none"
-                >
-                  <Text style={styles.transcriptText}>{liveTranscript}</Text>
-                </ScrollView>
-                {/* Top fade-out gradient effect */}
-                <View style={styles.transcriptTopFade} pointerEvents="none" />
-              </View>
-            )}
-
-            {/* Cancel button */}
-            <TouchableOpacity style={styles.cancelBtn} onPress={handleCancel} activeOpacity={0.8}>
-              <Text style={styles.cancelBtnText}>Cancel</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-
         {/* ── Empty state orb ────────────────────────────────────────────── */}
-        {!showChatContent && !isListening && (
+        {!showChatContent && (
           <Animated.View style={[styles.orbCenter, { opacity: orbOpacity }]} pointerEvents="none">
-            <BroadcastingOrb />
+            {isListening ? (
+              <Image
+                source={{ uri: "https://revielappsassets.blob.core.windows.net/backgroundvideos/audio.gif" }}
+                style={[styles.orbGif, { width: orbGifSize, height: orbGifSize }]}
+                resizeMode="contain"
+              />
+            ) : (
+              <BroadcastingOrb orbSize={isTablet ? 32 : 22} />
+            )}
             <Animated.Text style={[styles.label, { opacity: labelOpacity }]}>PRESENCE</Animated.Text>
           </Animated.View>
         )}
 
         {/* ── Clear button ───────────────────────────────────────────────── */}
-        {showChatContent && !isListening && (
+        {showChatContent && (
           <Animated.View style={[styles.chatHeader, { opacity: clearOpacity }]} pointerEvents={hasMessages ? "auto" : "none"}>
-            <TouchableOpacity style={styles.clearBtn} onPress={() => dispatch(clearMessages())} activeOpacity={0.7}>
+            <TouchableOpacity
+              style={styles.clearBtn}
+              onPress={() => { dispatch(clearMessages()); dispatch(endChatSession()); }}
+              activeOpacity={0.7}
+            >
               <Ionicons name="close" size={14} color="rgba(255,255,255,0.5)" />
             </TouchableOpacity>
           </Animated.View>
         )}
 
-        {/* ── Chat list ──────────────────────────────────────────────────── */}
-        {showChatContent && !isListening && (
+        {/* ── Chat list — stays visible while listening so the conversation
+             never disappears behind a full-screen overlay ─────────────────── */}
+        {showChatContent && (
           <FlatList
             data={chatItems}
             inverted
@@ -606,6 +689,33 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
               );
             }}
           />
+        )}
+
+        {/* ── Listening indicator — a compact bar over the chat, not a
+             full-screen overlay, so the conversation stays visible and the
+             user can keep talking while reading it ────────────────────────── */}
+        {isListening && (
+          <View style={styles.listeningBar} pointerEvents="box-none">
+            <View style={styles.listeningPill}>
+              <Image
+                source={{ uri: "https://revielappsassets.blob.core.windows.net/backgroundvideos/audio.gif" }}
+                style={styles.listeningGif}
+                resizeMode="contain"
+              />
+              <View style={styles.listeningLabelRow}>
+                <Text style={styles.listeningText}>Listening</Text>
+                <ListeningDots />
+              </View>
+              {liveTranscript.length > 0 && (
+                <Text style={styles.listeningTranscript} numberOfLines={2}>
+                  {liveTranscript}
+                </Text>
+              )}
+              <TouchableOpacity style={styles.listeningCancelBtn} onPress={handleCancel} activeOpacity={0.8}>
+                <Ionicons name="close" size={16} color="rgba(255,255,255,0.75)" />
+              </TouchableOpacity>
+            </View>
+          </View>
         )}
       </View>
 
@@ -655,6 +765,10 @@ const styles = StyleSheet.create({
   orbCenter: {
     position: "absolute", top: 0, left: 0, right: 0, bottom: 0,
     alignItems: "center", justifyContent: "center",
+  },
+  orbGif: {
+    width: 120,
+    height: 120,
   },
   label: {
     fontSize: 13, fontWeight: "600", color: "#ffffff",
@@ -751,86 +865,67 @@ const styles = StyleSheet.create({
   },
   breathingCTAText: { flex: 1, fontSize: 14, fontWeight: "500", color: "rgba(255,255,255,0.85)" },
 
-  // ── Listening overlay ────────────────────────────────────────────────────────
-  listeningOverlay: {
-    ...StyleSheet.absoluteFillObject,
+  // ── Listening bar — compact, floats above the chat instead of covering it ────
+  listeningBar: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
     alignItems: "center",
-    justifyContent: "center",
+    paddingHorizontal: 16,
+    paddingBottom: 10,
     zIndex: 100,
-    paddingHorizontal: 32,
   },
-
+  listeningPill: {
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    borderRadius: 22,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    gap: 10,
+    backgroundColor: "rgba(18,18,28,0.85)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.18)",
+  },
   listeningGif: {
-    width: 230,
-    height: 230,
-    marginBottom: 16,
+    width: 24,
+    height: 24,
   },
-
   listeningLabelRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    marginBottom: 20,
   },
   listeningText: {
-    fontSize: 18,
+    fontSize: 14,
     color: "#ffffff",
     fontWeight: "500",
-    letterSpacing: 0.4,
+    letterSpacing: 0.3,
   },
   listeningDots: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
+    gap: 4,
   },
   listeningDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
+    width: 5,
+    height: 5,
+    borderRadius: 3,
     backgroundColor: "#ffffff",
   },
-
-  // Live transcript area — sits below label, scrolls up, fades at top
-  transcriptWrap: {
-    width: "100%",
-    maxHeight: 120,
-    marginBottom: 24,
-    position: "relative",
-  },
-  transcriptScroll: {
-    width: "100%",
-  },
-  transcriptContent: {
-    paddingTop: 24, // space for top fade
-    paddingBottom: 4,
-    alignItems: "center",
-  },
-  transcriptText: {
-    fontSize: 16,
-    color: "rgba(255,255,255,0.85)",
-    textAlign: "center",
-    lineHeight: 24,
+  listeningTranscript: {
+    flex: 1,
+    fontSize: 13,
+    color: "rgba(255,255,255,0.75)",
     fontStyle: "italic",
   },
-  // Semi-transparent gradient at the top so older text fades out
-  transcriptTopFade: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 48,
-    backgroundColor: "transparent",
-    // We use a solid colour fade using opacity layers instead of LinearGradient
-    // to avoid adding a dependency. A View with opacity on the bg achieves the same effect.
+  listeningCancelBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(255,255,255,0.1)",
   },
-
-  cancelBtn: {
-    paddingHorizontal: 32,
-    paddingVertical: 13,
-    borderRadius: 28,
-    backgroundColor: "rgba(255,255,255,0.12)",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.22)",
-  },
-  cancelBtnText: { color: "#ffffff", fontSize: 15, fontWeight: "600" },
 });

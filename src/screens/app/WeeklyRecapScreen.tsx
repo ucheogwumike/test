@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View, Text, Image, StyleSheet, Pressable, TouchableOpacity,
-  Dimensions, Share,
+  Share, ActivityIndicator, ScrollView,
 } from 'react-native';
+import type { StyleProp, TextStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -12,12 +13,19 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { StatusBar } from 'expo-status-bar';
 import { Canela, CanelaText } from '../../constants/fonts';
 import type { AppStackParamList } from '../../types/navigation';
-
-const { width: SCREEN_W } = Dimensions.get('window');
+import type {
+  WeeklyReflection, WeeklyReflectionDay, WeeklyReflectionEnergyLevel,
+  WeeklyReflectionRegulator, WeeklyReflectionReachOut,
+} from '../../types/api';
+import { intelligenceApi } from '../../api/intelligence';
+import { useAppSelector } from '../../hooks/useAppSelector';
+import { useResponsive } from '../../hooks/useResponsive';
 
 // ── Static recap data (matches this week's mockup) ─────────────────────────────
-// Slide copy is hard-coded for now; swap for real weekly-aggregate data later.
-// The cover date range is always computed live from the calendar.
+// Slide copy (quotes/narratives) is still hard-coded — the backend has no field
+// for it. Energy, regulation, and reached-out slides are fed by the
+// /v1/reviel/weekly_reflection endpoint below; the cover date range prefers the
+// API's week_start/week_end and falls back to a locally-computed range.
 
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -59,6 +67,15 @@ function weekLabel(start: Date, end: Date): string {
   return `${s} – ${e}`;
 }
 
+/** Parses the API's "YYYY-MM-DD" week_start/week_end into a local Date, or null if unparseable. */
+function parseIsoDate(value: string | undefined | null): Date | null {
+  if (!value) return null;
+  const [y, m, d] = value.split('-').map(Number);
+  if (!y || !m || !d) return null;
+  const parsed = new Date(y, m - 1, d);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
 // ── Pie helpers ────────────────────────────────────────────────────────────────
 
 function polar(cx: number, cy: number, r: number, angleDeg: number) {
@@ -75,8 +92,14 @@ function slicePath(cx: number, cy: number, r: number, start: number, end: number
 
 // ── Shared bits ────────────────────────────────────────────────────────────────
 
-function Eyebrow({ children }: { children: React.ReactNode }) {
-  return <Text style={styles.eyebrow}>{children}</Text>;
+function Eyebrow({
+  children,
+  style,
+}: {
+  children: React.ReactNode;
+  style?: StyleProp<TextStyle>;
+}) {
+  return <Text style={[styles.eyebrow, style]}>{children}</Text>;
 }
 
 // ── Slide backgrounds (top → bottom gradient per theme) ────────────────────────
@@ -84,15 +107,12 @@ function Eyebrow({ children }: { children: React.ReactNode }) {
 const GRADIENTS: [string, string][] = [
   ['#3B6B70', '#1E4147'], // 0  cover — teal
   ['#6A6E96', '#4E5378'], // 1  this week quote — muted indigo
-  ['#C6572F', '#9E3F22'], // 2  hardest day — orange
-  ['#5551C9', '#3A37A6'], // 3  everything in between — indigo
-  ['#33556E', '#1E3547'], // 4  then weekend — slate blue
-  ['#9C6180', '#7C4A64'], // 5  energy moved — mauve
-  ['#15535B', '#0C343A'], // 6  how you regulated — dark teal
-  ['#7E5240', '#5C3A2C'], // 7  top regulators — brown
-  ['#3A1230', '#25091F'], // 8  reached out — maroon
-  ['#8A6E22', '#6B5417'], // 9  rest / sleep sounds — olive gold
-  ['#2E6B52', '#1D4838'], // 10 what reviel notices — green
+  ['#5551C9', '#3A37A6'], // 2  everything in between — indigo
+  ['#9C6180', '#7C4A64'], // 3  energy moved — mauve
+  ['#15535B', '#0C343A'], // 4  how you regulated — dark teal
+  ['#7E5240', '#5C3A2C'], // 5  top regulators — brown
+  ['#3A1230', '#25091F'], // 6  reached out — maroon
+  ['#2E6B52', '#1D4838'], // 7  what reviel notices — green
 ];
 
 // ── Individual slides ──────────────────────────────────────────────────────────
@@ -113,75 +133,64 @@ function SlideThisWeek() {
     <View style={[styles.slideBody, styles.quoteBody]}>
       <Eyebrow>THIS WEEK</Eyebrow>
       <Text style={[styles.bigQuote, styles.quoteNarrow]}>
-        “You started the week feeling overwhelmed. You hit your hardest moment on
-        Tuesday, but by the weekend you'd found your way back.”
+        “A look back at your week
+Your daily activity tells a story. Explore how your emotions changed from one day to the next.”
       </Text>
     </View>
   );
 }
 
-function SlideHardestDay() {
-  return (
-    <View style={[styles.slideBody, styles.quoteBody]}>
-      <Eyebrow>HARDEST DAY</Eyebrow>
-      <Text style={styles.bigQuote}>
-        “Tuesday was your heaviest day. You carried it alone. The presentation made
-        it feel like it's worth it. But it cost more than you let on.”
-      </Text>
-    </View>
-  );
-}
+// Card accent/background per energy_level — same palette as the old hardcoded
+// per-day colors, now keyed by the real data instead of day-of-week.
+const IN_BETWEEN_STYLE: Record<WeeklyReflectionEnergyLevel, { accent: string; bg: string }> = {
+  'Drained':       { accent: '#FF5B6E', bg: 'rgba(255,91,110,0.28)' },
+  'Low':           { accent: '#E7C34B', bg: 'rgba(255,255,255,0.14)' },
+  'Getting by':    { accent: '#E7C34B', bg: 'rgba(255,255,255,0.14)' },
+  'Neutral':       { accent: '#7C7BF0', bg: 'rgba(30,32,90,0.55)' },
+  'Fully Charged': { accent: '#63D493', bg: 'rgba(99,212,147,0.22)' },
+};
 
-const IN_BETWEEN = [
-  { day: 'Friday',    accent: '#E7C34B', bg: 'rgba(255,255,255,0.14)', text: 'Your energy was low, so you slowed down and gave yourself space to recover.' },
-  { day: 'Thursday',  accent: '#FF5B6E', bg: 'rgba(255,91,110,0.28)',  text: 'You had six meetings and felt drained, but you pushed through the day.' },
-  { day: 'Wednesday', accent: '#7C7BF0', bg: 'rgba(30,32,90,0.55)',    text: 'You were still processing Tuesday, but you stayed steady and kept going.' },
-];
+function SlideInBetween({ days }: { days: WeeklyReflectionDay[] }) {
+  // Every day that actually has a real emotional_report (up to all 7) —
+  // "available: false" days carry no report, so they're left out rather than
+  // shown with placeholder text.
+  const featured = days.filter(d => d.available);
 
-function SlideInBetween() {
+  if (featured.length === 0) {
+    return (
+      <View style={[styles.slideBody, styles.quoteBody]}>
+        <Eyebrow>EVERYTHING IN BETWEEN</Eyebrow>
+        <Text style={styles.bigQuote}>No report this week.</Text>
+      </View>
+    );
+  }
+
   return (
     <View style={styles.slideBody}>
       <Eyebrow >EVERYTHING IN BETWEEN</Eyebrow>
       <Text style={styles.serifTitle}>More than it looked</Text>
       <Text style={styles.serifSub}>
-        Three days, different moments, yet you kept pushing yourself.
+        {featured.length} day{featured.length === 1 ? '' : 's'}, different moments, yet you kept pushing yourself.
       </Text>
-      <View style={styles.dayStack}>
-        {IN_BETWEEN.map((d) => (
-          <View key={d.day} style={[styles.dayCard, { backgroundColor: d.bg }]}>
-            <Text style={styles.dayName}>{d.day}</Text>
-            <View style={[styles.dayRule, { backgroundColor: d.accent }]} />
-            <Text style={styles.dayText}>{d.text}</Text>
-          </View>
-        ))}
-      </View>
-    </View>
-  );
-}
-
-function SlideWeekend() {
-  return (
-    <View style={[styles.slideBody, styles.quoteBody]}>
-      <Text style={styles.hugeHead}>THEN{'\n'}WEEKEND{'\n'}CAME.</Text>
-      <Text style={[styles.bigQuote, { marginTop: 18 }]}>
-        “The first real rest of the week. Your body finally got what it needed and
-        you let it.”
-      </Text>
+      <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
+        <View style={styles.dayStack}>
+          {featured.map((d) => {
+            const style = d.energy_level ? IN_BETWEEN_STYLE[d.energy_level] : undefined;
+            return (
+              <View key={d.day} style={[styles.dayCard, { backgroundColor: style?.bg ?? 'rgba(255,255,255,0.14)' }]}>
+                <Text style={styles.dayName}>{d.day}</Text>
+                <View style={[styles.dayRule, { backgroundColor: style?.accent ?? '#fff' }]} />
+                <Text style={styles.dayText}>{d.emotional_report}</Text>
+              </View>
+            );
+          })}
+        </View>
+      </ScrollView>
     </View>
   );
 }
 
 // ── Energy bar chart ────────────────────────────────────────────────────────────
-
-const ENERGY_BARS = [
-  { day: 'MON', h: 0.44, c: '#EBA31C' },
-  { day: 'TUE', h: 0.34, c: '#E08A3C' },
-  { day: 'WED', h: 0.26, c: '#D97C3E' },
-  { day: 'THU', h: 0.15, c: '#F17A7A' },
-  { day: 'FRI', h: 0.46, c: '#1F86C0' },
-  { day: 'SAT', h: 0.74, c: '#8FD3A8' },
-  { day: 'SUN', h: 0.90, c: '#2E9E5B' },
-];
 
 const ENERGY_LEGEND = [
   { label: 'Drained',       c: '#F17A7A' },
@@ -191,17 +200,48 @@ const ENERGY_LEGEND = [
   { label: 'Fully Charged', c: '#2E9E5B' },
 ];
 
-function SlideEnergy() {
+const ENERGY_LEVEL_HEIGHT: Record<WeeklyReflectionEnergyLevel, number> = {
+  'Drained': 0.15,
+  'Low': 0.34,
+  'Getting by': 0.5,
+  'Neutral': 0.66,
+  'Fully Charged': 0.9,
+};
+
+/** Maps each day's energy_level onto a bar height + color; unavailable days render as a faint stub. */
+function energyBarsFromDays(days: WeeklyReflectionDay[]) {
+  return days.map((d) => {
+    const legendColor = ENERGY_LEGEND.find((l) => l.label === d.energy_level)?.c;
+    return {
+      day: d.day.slice(0, 3).toUpperCase(),
+      h: d.energy_level ? ENERGY_LEVEL_HEIGHT[d.energy_level] : 0.04,
+      c: legendColor ?? 'rgba(255,255,255,0.18)',
+    };
+  });
+}
+
+function SlideEnergy({ days }: { days: WeeklyReflectionDay[] }) {
+  const hasEnergy = days.some(d => d.energy_level !== null);
+  if (!hasEnergy) {
+    return (
+      <View style={[styles.slideBody, styles.quoteBody]}>
+        <Eyebrow>HOW YOUR ENERGY MOVED</Eyebrow>
+        <Text style={styles.bigQuote}>No data this week.</Text>
+      </View>
+    );
+  }
+
+  const bars = energyBarsFromDays(days);
   return (
     <View style={styles.slideBody}>
       <Eyebrow>HOW YOUR ENERGY MOVED</Eyebrow>
       <Text style={styles.bigQuote}>
-        “Stress and rest shaped how much you had in the tank each day this week”
+        “How much you had in the tank each day this week”
       </Text>
       <View style={{ flex: 1 }} />
       <View style={styles.barRow}>
-        {ENERGY_BARS.map((b) => (
-          <View key={b.day} style={styles.barCol}>
+        {bars.map((b, i) => (
+          <View key={`${b.day}-${i}`} style={styles.barCol}>
             <View style={styles.barTrack}>
               <View style={[styles.bar, { height: `${b.h * 100}%`, backgroundColor: b.c }]} />
             </View>
@@ -224,68 +264,79 @@ function SlideEnergy() {
 
 // ── Regulation pie chart ─────────────────────────────────────────────────────────
 
-const PIE = [
-  { label: 'Breathing', sessions: 6, c: '#7C8CF8' },
-  { label: 'Grounding', sessions: 3, c: '#63D493' },
-  { label: 'Coping',    sessions: 2, c: '#F5A623' },
-];
+const PIE_COLORS = ['#7C8CF8', '#63D493', '#F5A623'];
 
-function SlideRegulated() {
-  const total = PIE.reduce((s, p) => s + p.sessions, 0);
-  const size = Math.min(SCREEN_W - 100, 260);
+function SlideRegulated({ regulators, screenWidth }: { regulators: WeeklyReflectionRegulator[]; screenWidth: number }) {
+  const pie = regulators.map((r, i) => ({ label: r.label, sessions: r.sessions, c: PIE_COLORS[i % PIE_COLORS.length] }));
+  const total = pie.reduce((s, p) => s + p.sessions, 0);
+  const size = Math.min(screenWidth - 100, 260);
   const r = size / 2;
   let cursor = 0;
 
   return (
     <View style={styles.slideBody}>
       <Eyebrow>HOW YOU REGULATED</Eyebrow>
-      <Text style={styles.heading}>You practiced 3 techniques that helped.</Text>
+      <Text style={styles.heading}>
+        {pie.length > 0 ? `You practiced ${pie.length} technique${pie.length === 1 ? '' : 's'} this week.` : "No techniques logged this week."}
+      </Text>
 
-      <View style={styles.chartCard}>
-        <View style={{ alignItems: 'center' }}>
-          <Svg width={size} height={size}>
-            {PIE.map((p) => {
-              const start = (cursor / total) * 360;
-              const end = ((cursor + p.sessions) / total) * 360;
-              cursor += p.sessions;
-              return (
-                <Path key={p.label} d={slicePath(r, r, r - 2, start, end)} fill={p.c} />
-              );
-            })}
-          </Svg>
+      {total > 0 && (
+        <View style={styles.chartCard}>
+          <View style={{ alignItems: 'center' }}>
+            <Svg width={size} height={size}>
+              {pie.map((p) => {
+                const start = (cursor / total) * 360;
+                const end = ((cursor + p.sessions) / total) * 360;
+                cursor += p.sessions;
+                return (
+                  <Path key={p.label} d={slicePath(r, r, r - 2, start, end)} fill={p.c} />
+                );
+              })}
+            </Svg>
+          </View>
+          <View style={styles.pieLegend}>
+            {pie.map((p) => (
+              <View key={p.label} style={styles.legendItem}>
+                <View style={[styles.legendDot, { backgroundColor: p.c }]} />
+                <Text style={styles.legendText}>{p.label}</Text>
+              </View>
+            ))}
+          </View>
+          <View style={styles.pieStats}>
+            {pie.map((p) => (
+              <Text key={p.label} style={[styles.pieStat, { color: p.c }]}>
+                {p.label}  ·  {p.sessions} sessions
+              </Text>
+            ))}
+          </View>
         </View>
-        <View style={styles.pieLegend}>
-          {PIE.map((p) => (
-            <View key={p.label} style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: p.c }]} />
-              <Text style={styles.legendText}>{p.label}</Text>
-            </View>
-          ))}
-        </View>
-        <View style={styles.pieStats}>
-          {PIE.map((p) => (
-            <Text key={p.label} style={[styles.pieStat, { color: p.c }]}>
-              {p.label}  ·  {p.sessions} sessions
-            </Text>
-          ))}
-        </View>
-      </View>
+      )}
     </View>
   );
 }
 
-function SlideTopRegulator() {
+function SlideTopRegulator({ top }: { top: WeeklyReflectionRegulator | undefined }) {
   return (
     <View style={styles.slideBody}>
       <Eyebrow>YOUR TOP REGULATORS</Eyebrow>
       <View style={{ flex: 1 }} />
-      <Text style={styles.megaStat}>82%</Text>
-      <Text style={styles.megaSub}>Of the time</Text>
-      <Text style={styles.megaHead}>Breathing{'\n'}helped you.</Text>
-      <View style={styles.pill}>
-        <View style={styles.pillDot} />
-        <Text style={styles.pillText}>6 sessions this week</Text>
-      </View>
+      {top ? (
+        <>
+          {top.helped_percentage !== null && (
+            <>
+              <Text style={styles.megaStat}>{top.helped_percentage}%</Text>
+              <Text style={styles.megaSub}>Of the time</Text>
+            </>
+          )}
+          <Text style={styles.megaHead}>{top.label}{'\n'}helped you.</Text>
+          <View style={styles.pill}>
+            <View style={styles.pillDot} />
+            <Text style={styles.pillText}>{top.sessions} session{top.sessions === 1 ? '' : 's'} this week</Text>
+          </View>
+        </>
+      ) : (
+        <Text style={styles.megaHead}>No regulators{'\n'}logged this week.</Text>
+      )}
       <View style={{ flex: 1.4 }} />
     </View>
   );
@@ -293,81 +344,76 @@ function SlideTopRegulator() {
 
 // ── Reached-out network ─────────────────────────────────────────────────────────
 
-function SlideReachedOut() {
-  const boxW = SCREEN_W - 40;
+// Fixed layout slots for up to 3 people (matches the network diagram's mockup positions).
+const NODE_SLOTS = [
+  { xPct: 0.29, yPct: 0.28, ring: '#C77BD6' },
+  { xPct: 0.81, yPct: 0.30, ring: '#63D493' },
+  { xPct: 0.22, yPct: 0.68, ring: '#7CA6E8' },
+];
+
+function SlideReachedOut({ reachOuts, screenWidth }: { reachOuts: WeeklyReflectionReachOut[]; screenWidth: number }) {
+  const boxW = Math.min(screenWidth - 40, 420);
   const boxH = 360;
   const you = { x: boxW * 0.5, y: boxH * 0.52 };
-  const nodes = [
-    { key: 'S', name: 'Sarah',    role: 'Partner', x: boxW * 0.29, y: boxH * 0.28, ring: '#C77BD6' },
-    { key: 'M', name: 'Mum',      role: 'Family',  x: boxW * 0.81, y: boxH * 0.30, ring: '#63D493' },
-    { key: 'J', name: 'Jonathan', role: 'Friend',  x: boxW * 0.22, y: boxH * 0.68, ring: '#7CA6E8' },
-  ];
+  const people = reachOuts.slice(0, NODE_SLOTS.length);
+  const nodes = people.map((p, i) => ({
+    key: p.name.charAt(0).toUpperCase(),
+    name: p.name,
+    role: p.relationship || 'Contact',
+    x: boxW * NODE_SLOTS[i].xPct,
+    y: boxH * NODE_SLOTS[i].yPct,
+    ring: NODE_SLOTS[i].ring,
+  }));
   const R = 30;
+  const totalTimes = reachOuts.reduce((s, r) => s + r.times, 0);
 
   return (
     <View style={styles.slideBody}>
-      <Text style={styles.heading}>You reached out{'\n'}3 times this week</Text>
+      <Text style={styles.heading}>
+        {totalTimes > 0 ? `You reached out\n${totalTimes} time${totalTimes === 1 ? '' : 's'} this week` : 'No reach-outs\nthis week'}
+      </Text>
       <Text style={styles.headingSub}>
         You connected with people who helped you feel more grounded.
       </Text>
 
-      <View style={{ width: boxW, height: boxH, marginTop: 8 }}>
-        <Svg width={boxW} height={boxH} style={StyleSheet.absoluteFill}>
+      {nodes.length > 0 && (
+        <View style={{ width: boxW, height: boxH, marginTop: 8 }}>
+          <Svg width={boxW} height={boxH} style={StyleSheet.absoluteFill}>
+            {nodes.map((n) => (
+              <Line
+                key={n.key}
+                x1={you.x} y1={you.y} x2={n.x} y2={n.y}
+                stroke="rgba(255,255,255,0.6)" strokeWidth={1.5}
+              />
+            ))}
+            <Circle cx={you.x} cy={you.y} r={16} fill="rgba(199,123,214,0.35)" stroke="#E0A6ED" strokeWidth={2} />
+            <Circle cx={you.x} cy={you.y} r={6} fill="#E0A6ED" />
+          </Svg>
+
           {nodes.map((n) => (
-            <Line
+            <View
               key={n.key}
-              x1={you.x} y1={you.y} x2={n.x} y2={n.y}
-              stroke="rgba(255,255,255,0.6)" strokeWidth={1.5}
-            />
-          ))}
-          <Circle cx={you.x} cy={you.y} r={16} fill="rgba(199,123,214,0.35)" stroke="#E0A6ED" strokeWidth={2} />
-          <Circle cx={you.x} cy={you.y} r={6} fill="#E0A6ED" />
-        </Svg>
-
-        {nodes.map((n) => (
-          <View
-            key={n.key}
-            style={[styles.node, { left: n.x - R, top: n.y - R }]}
-          >
-            <View style={[styles.nodeCircle, { borderColor: n.ring }]}>
-              <Text style={[styles.nodeLetter, { color: n.ring }]}>{n.key}</Text>
+              style={[styles.node, { left: n.x - R, top: n.y - R }]}
+            >
+              <View style={[styles.nodeCircle, { borderColor: n.ring }]}>
+                <Text style={[styles.nodeLetter, { color: n.ring }]}>{n.key}</Text>
+              </View>
+              <Text style={styles.nodeName}>{n.name}</Text>
+              <Text style={styles.nodeRole}>{n.role}</Text>
             </View>
-            <Text style={styles.nodeName}>{n.name}</Text>
-            <Text style={styles.nodeRole}>{n.role}</Text>
-          </View>
-        ))}
+          ))}
 
-        <Text style={[styles.youLabel, { left: you.x - 30, top: you.y + 20 }]}>You</Text>
-      </View>
+          <Text style={[styles.youLabel, { left: you.x - 30, top: you.y + 20 }]}>You</Text>
+        </View>
+      )}
     </View>
   );
 }
 
-const SLEEP_SOUNDS = ['Ocean Waves', 'Rainfall', 'Night Crickets', 'Campfire'];
+function SlideNotices({ onShare, regulators }: { onShare: () => void; regulators: WeeklyReflectionRegulator[] }) {
+  const used = regulators.filter(r => r.sessions > 0);
+  const totalSessions = used.reduce((s, r) => s + r.sessions, 0);
 
-function SlideRest() {
-  return (
-    <View style={styles.slideBody}>
-      <Text style={styles.heading}>Rest is regulation too</Text>
-      <Text style={styles.headingSub}>
-        On nights you used the sleep support feature, feeling asleep took less effort
-      </Text>
-      <View style={{ flex: 0.6 }} />
-      <Text style={styles.centerStat}>4</Text>
-      <Text style={styles.centerStatSub}>Nights with sleep sounds.</Text>
-      <View style={styles.soundGrid}>
-        {SLEEP_SOUNDS.map((s) => (
-          <View key={s} style={styles.soundCard}>
-            <Text style={styles.soundText}>{s}</Text>
-          </View>
-        ))}
-      </View>
-      <View style={{ flex: 1 }} />
-    </View>
-  );
-}
-
-function SlideNotices({ onShare }: { onShare: () => void }) {
   return (
     <View style={styles.slideBody}>
       <Eyebrow>WHAT REVIEL NOTICES</Eyebrow>
@@ -376,17 +422,25 @@ function SlideNotices({ onShare }: { onShare: () => void }) {
         <View style={styles.anchorBadge}>
           <Text style={styles.anchorBadgeText}>YOUR ANCHOR</Text>
         </View>
-        <Text style={styles.anchorTitle}>Breathing and reaching out helped you reset most.</Text>
-        <Text style={styles.anchorBody}>
-          When things felt heavy, you turned to both your breath and your people.
-          That combination helped you settle faster.
-        </Text>
+        {used.length > 0 ? (
+          <>
+            <Text style={styles.anchorTitle}>
+              {used.map(r => r.label).join(' and ')} helped you reset most.
+            </Text>
+            <Text style={styles.anchorBody}>
+              You used {used.map(r => `${r.label} (${r.sessions})`).join(', ')} this week
+              {' '}— {totalSessions} session{totalSessions === 1 ? '' : 's'} in total.
+            </Text>
+          </>
+        ) : (
+          <Text style={styles.anchorTitle}>No resources logged this week.</Text>
+        )}
       </View>
       <View style={{ flex: 1 }} />
-      <TouchableOpacity style={styles.shareBtn} onPress={onShare} activeOpacity={0.85}>
+      {/* <TouchableOpacity style={styles.shareBtn} onPress={onShare} activeOpacity={0.85}>
         <Ionicons name="share-social-outline" size={20} color="#1D4838" />
         <Text style={styles.shareText}>Download or Share</Text>
-      </TouchableOpacity>
+      </TouchableOpacity> */}
       <Text style={styles.shareCaption}>Reviel's complete read on this week</Text>
     </View>
   );
@@ -394,37 +448,83 @@ function SlideNotices({ onShare }: { onShare: () => void }) {
 
 // ── Screen ───────────────────────────────────────────────────────────────────────
 
+const EMPTY_WEEK_DAYS: WeeklyReflectionDay[] = (
+  ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const
+).map((day) => ({
+  day, date: '', available: false, emotional_report: 'Not available',
+  energy_level: null, coping_techniques: [], reach_outs: [],
+}));
+
 export default function WeeklyRecapScreen() {
   const insets = useSafeAreaInsets();
+  const { width: screenWidth } = useResponsive();
   const navigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
   const [index, setIndex] = useState(0);
+  const user = useAppSelector((s) => s.auth.user);
+  const [reflection, setReflection] = useState<WeeklyReflection | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!user?.user_id) {
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
+    intelligenceApi.getWeeklyReflection(user.user_id)
+      .then(({ data }) => {
+        console.log(data);
+        console.log('[WeeklyRecap] weekly_reflection response:', JSON.stringify(data, null, 2));
+        if (!cancelled) setReflection(data.data?.data ?? null);
+      })
+      .catch((error) => {
+        console.log('[WeeklyRecap] weekly_reflection error:', error?.response?.data ?? error?.message ?? error);
+        if (!cancelled) setReflection(null);
+      })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [user?.user_id]);
 
   const week = useMemo(() => {
-    const { start, end } = previousWeekRange();
+    const apiStart = parseIsoDate(reflection?.week_start);
+    const apiEnd = parseIsoDate(reflection?.week_end);
+    const { start, end } = apiStart && apiEnd ? { start: apiStart, end: apiEnd } : previousWeekRange();
     return { ...coverDate(start, end), label: weekLabel(start, end) };
-  }, []);
+  }, [reflection?.week_start, reflection?.week_end]);
+
+  const days = reflection?.days ?? EMPTY_WEEK_DAYS;
+  const topRegulators = reflection?.top_regulators ?? [];
+  const reachOuts = reflection?.reach_outs ?? [];
+  // No reflection at all, or every day came back unavailable — nothing real
+  // to show, so lock the whole recap to a single "no data" screen instead of
+  // paging through slides that would each fall back to empty/dummy states.
+  const hasData = !!reflection && reflection.days.some(d => d.available);
 
   const close = () => navigation.goBack();
 
   const onShare = () => {
+    const top = topRegulators[0];
+    const topLine = top
+      ? ` ${top.label} helped${top.helped_percentage !== null ? ` ${top.helped_percentage}% of the time` : ''}.`
+      : '';
     Share.share({
-      message:
-        `My week on Reviel (${week.label}): breathing and reaching out helped me reset most. Breathing helped 82% of the time.`,
+      message: `My week on Reviel (${week.label}).${topLine}`,
     }).catch(() => {});
   };
 
-  const SLIDES = [
+  const SLIDES = hasData ? [
     <SlideCover key="cover" monthLine={week.monthLine} dayLine={week.dayLine} />,
     <SlideThisWeek key="thisweek" />,
-    <SlideHardestDay key="hardest" />,
-    <SlideInBetween key="between" />,
-    <SlideWeekend key="weekend" />,
-    <SlideEnergy key="energy" />,
-    <SlideRegulated key="regulated" />,
-    <SlideTopRegulator key="top" />,
-    <SlideReachedOut key="reached" />,
-    <SlideRest key="rest" />,
-    <SlideNotices key="notices" onShare={onShare} />,
+    <SlideInBetween key="between" days={days} />,
+    <SlideEnergy key="energy" days={days} />,
+    <SlideRegulated key="regulated" regulators={topRegulators} screenWidth={screenWidth} />,
+    <SlideTopRegulator key="top" top={topRegulators[0]} />,
+    <SlideReachedOut key="reached" reachOuts={reachOuts} screenWidth={screenWidth} />,
+    <SlideNotices key="notices" onShare={onShare} regulators={topRegulators} />,
+  ] : [
+    <View key="no-data" style={[styles.slideBody, styles.quoteBody]}>
+      <Eyebrow>YOUR WEEK, LOOKING BACK</Eyebrow>
+      <Text style={styles.bigQuote}>No data this week.</Text>
+    </View>,
   ];
 
   const count = SLIDES.length;
@@ -448,8 +548,28 @@ export default function WeeklyRecapScreen() {
         style={[styles.content, { paddingTop: insets.top + 72, paddingBottom: insets.bottom + 24 }]}
         pointerEvents="box-none"
       >
-        {SLIDES[index]}
+        {loading ? (
+          <View style={styles.loadingWrap}>
+            <ActivityIndicator color="#fff" size="large" />
+          </View>
+        ) : (
+          SLIDES[index]
+        )}
       </View>
+
+      {/* nav arrows (above tap zones, below header) */}
+      {!loading && (
+        <View style={styles.navArrows} pointerEvents="box-none">
+          {index > 0 && (
+            <TouchableOpacity style={[styles.navBtn, styles.navBtnLeft]} onPress={goPrev} activeOpacity={0.8}>
+              <Ionicons name="chevron-back" size={22} color="#fff" />
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity style={[styles.navBtn, styles.navBtnRight]} onPress={goNext} activeOpacity={0.8}>
+            <Ionicons name="chevron-forward" size={22} color="#fff" />
+          </TouchableOpacity>
+        </View>
+      )}
 
       {/* header: progress + logo + close (top-most) */}
       <View style={[styles.header, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
@@ -493,6 +613,18 @@ const styles = StyleSheet.create({
   content: { flex: 1, paddingHorizontal: 22, zIndex: 2 },
   slideBody: { flex: 1,  marginTop: 8},
   quoteBody: { justifyContent: 'center' },
+  loadingWrap: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+
+  // nav arrows
+  navArrows: {
+    position: 'absolute', left: 0, right: 0, top: '50%', marginTop: -21, zIndex: 3,
+  },
+  navBtn: {
+    position: 'absolute', width: 42, height: 42, borderRadius: 21,
+    backgroundColor: 'rgba(0,0,0,0.28)', alignItems: 'center', justifyContent: 'center',
+  },
+  navBtnLeft: { left: 10 },
+  navBtnRight: { right: 10 },
 
   // header
   header: {
@@ -534,8 +666,6 @@ const styles = StyleSheet.create({
     fontSize: 18, fontFamily: CanelaText.Regular, color: 'rgba(255,255,255,0.9)',
     lineHeight: 26, marginTop: 12, marginBottom: 20,
   },
-  hugeHead: { fontSize: 52, fontFamily: CanelaText.Regular, color: 'rgba(255,255,255,0.92)', lineHeight: 56 },
-
   // cover
   coverDisplay: { fontSize: 72, fontFamily: CanelaText.Regular, color: '#fff', lineHeight: 78 },
 
@@ -580,19 +710,6 @@ const styles = StyleSheet.create({
   },
   pillDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#E4703A' },
   pillText: { fontSize: 15, fontFamily: CanelaText.Medium, color: '#fff' },
-
-  // center stat (rest)
-  centerStat: { fontSize: 90, fontFamily: CanelaText.Bold, color: '#fff', textAlign: 'center', lineHeight: 96 },
-  centerStatSub: {
-    fontSize: 18, fontFamily: CanelaText.Regular, color: 'rgba(255,255,255,0.9)',
-    textAlign: 'center', marginTop: 4, marginBottom: 22,
-  },
-  soundGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  soundCard: {
-    width: (SCREEN_W - 44 - 12) / 2, height: 96, borderRadius: 14,
-    backgroundColor: 'rgba(0,0,0,0.28)', justifyContent: 'center', paddingHorizontal: 18,
-  },
-  soundText: { fontSize: 18, fontFamily: CanelaText.Bold, color: '#fff' },
 
   // reached out network
   node: { position: 'absolute', width: 60, alignItems: 'center' },

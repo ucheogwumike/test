@@ -42,15 +42,15 @@ const STEP_ORDER: Step[] = [
 const TOTAL_STEPS = STEP_ORDER.length;
 
 const QUOTES: Record<Step, string> = {
-  name: "I'll speak to you like a person, by name — not like an app. Let's start there.",
-  profession: "I learn how your work runs, so my check-ins land at the right times — and stay quiet at the wrong ones. It's the only thing I use this for.",
-  state: "You don't have to bring me something to solve. Just arrive, tell me what's real, and we'll find your footing together.",
-  energy: "Knowing where you're starting helps me notice when you're running low — before you have to say so.",
-  sleep: "Little by little, I start to see your patterns — the hours that take the most from you, and the ones where you come back to yourself. Sleep is where I begin.",
-  heaviest: "When I know what's sitting heaviest on you, I can meet you where it actually hurts — not somewhere general.",
-  hardestHours: "Once I learn your timing, I can reach for you before the hard part — not just after it's already here.",
-  supportCircle: "Here's something I want you to know from the start: I'm not trying to keep you here. When I'm not enough — and sometimes I won't be — I'll help you reach a real person who loves you. I've done my job when you need me less.",
-  reachOutContact: "Let's make that easy now, while things are calm. Pick one person, and when the hard moment comes I'll already know who to help you reach — no scrolling, no deciding.",
+  name: "I'll speak to you like a person, by name, not like an app. Let's start there.",
+  profession: "I learn how your work runs, so my check-ins land at the right times, and stay quiet at the wrong ones. It's the only thing I use this for.",
+  state: "You don't have to bring me something to solve. Just arrive, tell me what's real, and I'll help you find your footing.",
+  energy: "Knowing where you're starting helps me notice when you're running low before you have to say so.",
+  sleep: "Little by little, I start to see your patterns. The hours that take the most from you, and the ones where you come back to yourself. Sleep is where I begin.",
+  heaviest: "When I know what's sitting heaviest on you, I can meet you where it actually hurts, not somewhere general.",
+  hardestHours: "Once I learn your timing, I can reach for you before the hard part, not just after it's already here.",
+  supportCircle: "Here's something I want you to know from the start: I'm not trying to keep you here. When I'm not enough and sometimes I won't be I'll help you reach a real person who loves you. I've done my job when you need me less.",
+  reachOutContact: "Let's make that easy now, while things are calm. Pick one person, and when the hard moment comes I'll already know who to help you reach  no scrolling, no deciding.",
 };
 
 const HEADLINES: Record<Step, string> = {

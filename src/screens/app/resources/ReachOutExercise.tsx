@@ -7,6 +7,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import { completeResource, saveReachOutContact } from '../../../store/slices/authSlice';
+import { logFunctionUsage } from '../../../store/slices/intelligenceSlice';
 import ContactPicker from '../../../components/ContactPicker';
 import type { ReachOutContact } from '../../../types/api';
 
@@ -53,6 +54,7 @@ interface Props {
 
 export default function ReachOutExercise({ onBack }: Props) {
   const dispatch = useAppDispatch();
+  const user = useAppSelector(s => s.auth.user);
   // The person chosen during onboarding, if any — offered as the default here.
   const savedContact = useAppSelector(
     s => s.auth.user?.meta_data?.reach_out_contact,

@@ -97,6 +97,52 @@ function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
+interface PatternTile {
+  icon: string;
+  iconFamily?: 'Ionicons' | 'MaterialCommunityIcons';
+  label: string;
+  value: string;
+  valueColor?: string;
+}
+
+function energyTileColor(value: number): string {
+  if (value <= 33) return '#ff6b6b';
+  if (value <= 66) return '#f2b84b';
+  return '#5fe08c';
+}
+
+function buildPatternTiles(stat: Record<string, any>): PatternTile[] {
+  const tiles: PatternTile[] = [];
+
+  const state: string  = stat.user_current_state ?? '';
+  const energy: number | undefined = stat.user_energy_level;
+  const sleep: string  = stat.user_sleep_state   ?? '';
+  const heaviest: string[] = stat.user_heaviest_on ?? [];
+  const hardestHours: string = stat.user_hardest_hours ?? '';
+  const supportCircle: string[] = stat.user_support_circle ?? [];
+
+  if (state) {
+    tiles.push({ icon: 'happy-outline', label: 'Feeling', value: capitalize(state) });
+  }
+  if (typeof energy === 'number') {
+    tiles.push({ icon: 'flash-outline', label: 'Energy', value: `${energy}`, valueColor: energyTileColor(energy) });
+  }
+  if (sleep) {
+    tiles.push({ icon: 'moon-outline', label: 'Sleep', value: capitalize(sleep) });
+  }
+  if (heaviest.length > 0) {
+    tiles.push({ icon: 'barbell-outline', label: 'Heaviest', value: capitalize(heaviest[0]) });
+  }
+  if (hardestHours) {
+    tiles.push({ icon: 'time-outline', label: 'Hardest hours', value: capitalize(hardestHours) });
+  }
+  if (supportCircle.length > 0) {
+    tiles.push({ icon: 'people-outline', label: 'Support circle', value: capitalize(supportCircle[0]) });
+  }
+
+  return tiles;
+}
+
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function PatternAfterOnboardingScreen({ navigation }: PatternAfterOnboardingScreenProps) {
@@ -109,6 +155,7 @@ export default function PatternAfterOnboardingScreen({ navigation }: PatternAfte
 
   const preferredName: string = stat.user_preferred_name ?? rawUser?.first_name ?? 'there';
   const insights = buildInsights(stat);
+  const patternTiles = buildPatternTiles(stat);
 
   const enterApp = () => {
     dispatch(confirmAuth());
@@ -143,6 +190,30 @@ export default function PatternAfterOnboardingScreen({ navigation }: PatternAfte
         <Text style={styles.eyebrow}>WHAT YOU SHARED WITH ME</Text>
         <Text style={styles.heading}>Here's what{'\n'}I see, {preferredName}</Text>
         <Text style={styles.summary}>{buildSummary()}</Text>
+
+        {/* Your patterns */}
+        {patternTiles.length > 0 && (
+          <>
+            <Text style={styles.sectionLabel}>YOUR PATTERNS</Text>
+            <View style={styles.tileGrid}>
+              {patternTiles.map(tile => (
+                <View key={tile.label} style={styles.tile}>
+                  <View style={styles.tileIconWrap}>
+                    {tile.iconFamily === 'MaterialCommunityIcons' ? (
+                      <MaterialCommunityIcons name={tile.icon as any} size={16} color="rgba(255,255,255,0.75)" />
+                    ) : (
+                      <Ionicons name={tile.icon as any} size={16} color="rgba(255,255,255,0.75)" />
+                    )}
+                    <Text style={styles.tileLabel}>{tile.label}</Text>
+                  </View>
+                  <Text style={[styles.tileValue, tile.valueColor && { color: tile.valueColor }]} numberOfLines={1}>
+                    {tile.value}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </>
+        )}
 
         {/* What I've noticed */}
         <Text style={styles.sectionLabel}>WHAT I'VE NOTICED</Text>
@@ -245,6 +316,43 @@ const styles = StyleSheet.create({
     letterSpacing: 1.8,
     color: 'rgba(255,255,255,0.55)',
     marginBottom: 14,
+  },
+
+  // ── Pattern tiles ─────────────────────────────────────────────────────────────
+  tileGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginBottom: 28,
+  },
+
+  tile: {
+    width: '47.5%',
+    backgroundColor: 'rgba(255,255,255,0.07)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 14,
+    padding: 14,
+    gap: 8,
+  },
+
+  tileIconWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+
+  tileLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    letterSpacing: 0.4,
+    color: 'rgba(255,255,255,0.55)',
+  },
+
+  tileValue: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: '#ffffff',
   },
 
   // ── Insight cards ────────────────────────────────────────────────────────────
