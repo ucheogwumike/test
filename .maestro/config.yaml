@@ -1,0 +1,4 @@
+appId: com.reviel.android
+env:
+  TEST_EMAIL: info@reviel.app
+  TEST_PASSWORD: "Reviel@007"
