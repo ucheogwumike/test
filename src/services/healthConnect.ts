@@ -47,17 +47,8 @@ export async function requestPermissions(): Promise<void> {
 }
 
 export async function revokePermissions(): Promise<void> {
-  try {
-    // revokeAllPermissions() talks to the Health Connect client, which throws
-    // if initialize() hasn't run — on a cold start (account deletion, say)
-    // nothing else has necessarily touched the SDK yet.
-    if (await ensureInitialized()) await revokeAllPermissions();
-  } finally {
-    // The pinned writer is ours alone to forget, so it goes even when the
-    // revoke above couldn't run — otherwise a device with Health Connect
-    // uninstalled keeps scoping reads to the previous user's source.
-    await setPrimaryOrigin(null);
-  }
+  await revokeAllPermissions();
+  await setPrimaryOrigin(null);
 }
 
 // ── Source of truth: primary data origin (approach "A" + "B") ──────────────────

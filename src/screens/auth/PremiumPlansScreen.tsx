@@ -5,9 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { useAppSelector } from '../../hooks/useAppSelector';
 import { confirmAuth, markSetupComplete } from '../../store/slices/authSlice';
-import {
-  startCheckout, confirmSubscriptionActive, fetchPlans, fetchUnifiedStatus,
-} from '../../store/slices/billingSlice';
+import { startCheckout, confirmSubscriptionActive } from '../../store/slices/billingSlice';
 import { openBillingUrl } from '../../lib/billingCheckout';
 import { googlePlayApi } from '../../api/account';
 import { useIapSubscription } from '../../hooks/useIapSubscription';
@@ -135,9 +133,9 @@ export default function PremiumPlansScreen({ navigation }: PremiumPlansScreenPro
       confirmSubscriptionActive({ attempts: outcome === 'cancelled' ? 1 : 8 }),
     );
     setBusy(false);
-    if (confirmed.payload === true) { setPaymentSuccess(true); return; }
+    if (confirmed.payload === true) { enterApp(); return; }
     if (outcome === 'cancelled') return; // genuine cancellation — no error to show
-    showAlert(
+    Alert.alert(
       'Payment not confirmed',
       "We couldn't confirm your subscription yet. If you completed checkout, give it a moment and try again.",
     );

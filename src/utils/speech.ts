@@ -8,32 +8,24 @@ try {
   // package not installed
 }
 
-export const speakText = (text: string, language = 'en', onDone?: () => void) => {
+export const speakText = (text: string, language = 'en') => {
   if (Platform.OS === 'web') {
     if ('speechSynthesis' in window) {
       // Cancel any ongoing speech first
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = language;
-      if (onDone) {
-        utterance.onend = onDone;
-        utterance.onerror = onDone;
-      }
       window.speechSynthesis.speak(utterance);
-    } else {
-      onDone?.();
     }
   } else if (ExpoSpeech) {
     try {
       ExpoSpeech.stop();
-      ExpoSpeech.speak(text, { language, onDone, onStopped: onDone, onError: onDone });
+      ExpoSpeech.speak(text, { language });
     } catch (e) {
       console.warn('ExpoSpeech failed to speak:', e);
-      onDone?.();
     }
   } else {
     console.log('[Speech TTS Alternate]:', text);
-    onDone?.();
   }
 };
 

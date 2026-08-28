@@ -139,11 +139,11 @@ export default function WelcomeScreen({ navigation }: WelcomeScreenProps) {
                 <Rect x={0} y={0} width={layoutSize.width} height={layoutSize.height} fill="#ffffff" />
                 {/* Black cutout text centered perfectly in absolute coordinate space */}
                 <SvgText
-                  x={layoutSize.width / 2}
-                  y={layoutSize.height / 2}
-                  fontSize={WORDMARK_FONT_SIZE}
+                  x={screenWidth / 2}
+                  y={screenHeight / 2}
+                  fontSize="58"
                   fontWeight="bold"
-                  fontFamily={WORDMARK_FONT_FAMILY}
+                  fontFamily="CanelaTrial-Bold"
                   textAnchor="middle"
                   alignmentBaseline="middle"
                   fill="#000000"

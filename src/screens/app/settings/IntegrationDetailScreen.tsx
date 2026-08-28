@@ -157,6 +157,49 @@ function SourceRadio({ selected, icon, title, desc, badge, onPress }: {
   );
 }
 
+// ── Data-origin (source of truth) picker ───────────────────────────────────────
+
+// Friendly labels for known Health Connect writers; unknown packages fall back
+// to the raw package name.
+const ORIGIN_META: Record<string, { label: string; icon: string }> = {
+  'com.fitbit.FitbitMobile':               { label: 'Fitbit',              icon: 'watch-outline' },
+  'com.google.android.apps.fitness':       { label: 'Google Fit',          icon: 'fitness-outline' },
+  'com.google.android.apps.healthdata':    { label: 'Health Connect',      icon: 'phone-portrait-outline' },
+  'com.sec.android.app.shealth':           { label: 'Samsung Health',      icon: 'heart-outline' },
+  'com.garmin.android.apps.connectmobile': { label: 'Garmin Connect',      icon: 'watch-outline' },
+  'com.google.android.gms':                { label: 'Google Play services', icon: 'phone-portrait-outline' },
+};
+
+function originMeta(pkg: string): { label: string; icon: string } {
+  return ORIGIN_META[pkg] ?? { label: pkg, icon: 'ellipse-outline' };
+}
+
+function SourceRadio({ selected, icon, title, desc, badge, onPress }: {
+  selected: boolean; icon: string; title: string; desc: string; badge?: string; onPress: () => void;
+}) {
+  return (
+    <TouchableOpacity style={styles.radioRow} onPress={onPress} activeOpacity={0.75}>
+      <View style={styles.readIcon}>
+        <Ionicons name={icon as any} size={18} color="rgba(255,255,255,0.8)" />
+      </View>
+      <View style={styles.radioBody}>
+        <View style={styles.radioTitleRow}>
+          <Text style={styles.readTitle}>{title}</Text>
+          {badge && (
+            <View style={styles.badge}><Text style={styles.badgeText}>{badge}</Text></View>
+          )}
+        </View>
+        <Text style={styles.readDesc} numberOfLines={1}>{desc}</Text>
+      </View>
+      <Ionicons
+        name={selected ? 'radio-button-on' : 'radio-button-off'}
+        size={20}
+        color={selected ? '#4ade80' : 'rgba(255,255,255,0.3)'}
+      />
+    </TouchableOpacity>
+  );
+}
+
 export default function IntegrationDetailScreen({ navigate, goBack, params }: SettingsNavProps) {
   const dispatch = useAppDispatch();
   const service  = (params?.service ?? 'calendar') as ServiceKey;
@@ -172,7 +215,6 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
   const [disconnecting,      setDisconnecting]      = useState(false);
   const [confirmVisible,     setConfirmVisible]     = useState(false);
   const [sourcePickerVisible, setSourcePickerVisible] = useState(false);
-  const [sourceExplainerVisible, setSourceExplainerVisible] = useState(false);
   const [originsLoading,     setOriginsLoading]     = useState(false);
   const [suggestedOrigin,    setSuggestedOrigin]    = useState<string | null>(null);
 
@@ -596,7 +638,6 @@ const styles = StyleSheet.create({
   radioBody: { flex: 1, gap: 3 },
   radioTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   badge: {
-    flexShrink: 0,
     backgroundColor: 'rgba(74,222,128,0.15)',
     borderRadius: 6,
     paddingHorizontal: 6,

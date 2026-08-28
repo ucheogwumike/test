@@ -16,12 +16,6 @@ export interface User {
     user_registration_stat?: Record<string, unknown>;
     /** The person the user chose during onboarding as their go-to for Reach Out. */
     reach_out_contact?: ReachOutContact;
-    connected_integrations?: ConnectedIntegrationsMeta;
-    notification_prefs?: NotificationPrefsMeta;
-    /** First-run tour seen. On the account rather than the device so it follows
-     * the user to a new phone, and isn't skipped for a second account signing
-     * in on a phone where someone else already saw it. */
-    tour_completed?: boolean;
     [key: string]: unknown;
   };
 }
@@ -30,24 +24,6 @@ export interface User {
 export interface ReachOutContact {
   name: string;
   phone: string;
-}
-
-/** Mirrors integrationsSlice's connect/disconnect state server-side, kept in meta_data. */
-export interface ConnectedIntegrationsMeta {
-  health?: { connected: boolean; source?: 'api' | 'health_connect' | 'healthkit' | null };
-  calendar?: { connected: boolean };
-  spotify?: { connected: boolean };
-  itunes?: { connected: boolean };
-  screen_time?: { connected: boolean };
-}
-
-/** Toggle state for feature-level notification switches, kept in meta_data (there is
- * no dedicated backend endpoint for these — see NotificationPreferences below, which
- * is keyed by a different, category-based enum). */
-export interface NotificationPrefsMeta {
-  weekly_report?: boolean;
-  breathing_reminders?: boolean;
-  screen_time_alerts?: boolean;
 }
 
 // ─── Common API envelope ──────────────────────────────────────────────────────

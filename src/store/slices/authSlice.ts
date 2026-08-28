@@ -1,11 +1,8 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { authApi, oauthApi, LoginPayload, RegisterPayload } from '../../api/auth';
 import { accountApi, UpdateProfilePayload } from '../../api/account';
-import type { User, LoginData, ReachOutContact, ConnectedIntegrationsMeta, NotificationPrefsMeta } from '../../types/api';
-import { secureStore, AuthProvider } from '../../utils/secureStore';
-import { isTokenExpired } from '../../utils/jwt';
-import { scrubDevice, type ScrubResult } from '../../lib/deviceScrub';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { User, LoginData, ReachOutContact } from '../../types/api';
+import { secureStore } from '../../utils/secureStore';
 import apiClient from '../../api/client';
 
 /** Set once the stored token has been rewritten as AFTER_FIRST_UNLOCK. */
@@ -296,29 +293,6 @@ export const completeResource = createAsyncThunk<string, string>(
   },
 );
 
-/**
- * Marks the first-run tour as seen for the *account*, using the same meta_data
- * merge as completeResource above.
- *
- * That's the whole point of it living here rather than in AsyncStorage: a
- * device-local flag re-runs the tour when the user moves to a new phone, and
- * suppresses it for a second person signing in on a phone where someone else
- * already saw it. Neither is what a first-run hint should do.
- */
-export const completeTour = createAsyncThunk<void, void>(
-  'auth/completeTour',
-  async (_, { getState, rejectWithValue }) => {
-    try {
-      const user = (getState() as { auth: AuthState }).auth.user;
-      if (user?.meta_data?.tour_completed) return;
-      const meta = { ...(user?.meta_data ?? {}), tour_completed: true };
-      await accountApi.setup({ meta_data: meta });
-    } catch (e: any) {
-      return rejectWithValue(e.response?.data?.message ?? 'Failed to save tour completion');
-    }
-  },
-);
-
 // Saves (or clears, with null) the user's go-to Reach Out person. Stored on
 // meta_data alongside completed_resources so it survives reinstalls.
 export const saveReachOutContact = createAsyncThunk<ReachOutContact | null, ReachOutContact | null>(
@@ -333,47 +307,6 @@ export const saveReachOutContact = createAsyncThunk<ReachOutContact | null, Reac
       return contact;
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed to save contact');
-    }
-  },
-);
-
-// Merges a partial connected-integrations patch into meta_data and pushes it
-// to the backend, same merge pattern as completeResource/saveReachOutContact.
-// Called from every integration connect/disconnect (health, calendar, spotify,
-// itunes) and from the screen-time master toggle, so meta_data always reflects
-// what's actually connected — not just what onboarding originally set.
-export const syncIntegrationMeta = createAsyncThunk<ConnectedIntegrationsMeta, ConnectedIntegrationsMeta>(
-  'auth/syncIntegrationMeta',
-  async (patch, { getState, rejectWithValue }) => {
-    try {
-      const user = (getState() as { auth: AuthState }).auth.user;
-      const existing = (user?.meta_data?.connected_integrations ?? {}) as ConnectedIntegrationsMeta;
-      const connected_integrations = { ...existing, ...patch };
-      const meta = { ...(user?.meta_data ?? {}), connected_integrations };
-      await accountApi.setup({ meta_data: meta });
-      return patch;
-    } catch (e: any) {
-      return rejectWithValue(e.response?.data?.message ?? 'Failed to sync integration status');
-    }
-  },
-);
-
-// Merges a partial notification-prefs patch (Weekly Report / Breathing
-// Reminders toggles) into meta_data, same merge pattern as syncIntegrationMeta.
-// These have no dedicated backend endpoint of their own — meta_data is the
-// only place they're persisted.
-export const syncNotificationPrefsMeta = createAsyncThunk<NotificationPrefsMeta, NotificationPrefsMeta>(
-  'auth/syncNotificationPrefsMeta',
-  async (patch, { getState, rejectWithValue }) => {
-    try {
-      const user = (getState() as { auth: AuthState }).auth.user;
-      const existing = (user?.meta_data?.notification_prefs ?? {}) as NotificationPrefsMeta;
-      const notification_prefs = { ...existing, ...patch };
-      const meta = { ...(user?.meta_data ?? {}), notification_prefs };
-      await accountApi.setup({ meta_data: meta });
-      return patch;
-    } catch (e: any) {
-      return rejectWithValue(e.response?.data?.message ?? 'Failed to save notification setting');
     }
   },
 );
@@ -695,15 +628,6 @@ const authSlice = createSlice({
         }
       })
 
-      // ── First-run tour ───────────────────────────────────────────────────────
-      .addCase(completeTour.fulfilled, (state) => {
-        if (!state.user) return;
-        state.user = {
-          ...state.user,
-          meta_data: { ...(state.user.meta_data ?? {}), tour_completed: true },
-        };
-      })
-
       // ── Reach Out contact ────────────────────────────────────────────────────
       .addCase(saveReachOutContact.fulfilled, (state, action) => {
         if (!state.user) return;
@@ -711,22 +635,6 @@ const authSlice = createSlice({
         if (action.payload) meta.reach_out_contact = action.payload;
         else delete meta.reach_out_contact;
         state.user = { ...state.user, meta_data: meta };
-      })
-
-      // ── Integration status sync ─────────────────────────────────────────────
-      .addCase(syncIntegrationMeta.fulfilled, (state, action) => {
-        if (!state.user) return;
-        const existing = (state.user.meta_data?.connected_integrations ?? {}) as ConnectedIntegrationsMeta;
-        const connected_integrations = { ...existing, ...action.payload };
-        state.user = { ...state.user, meta_data: { ...(state.user.meta_data ?? {}), connected_integrations } };
-      })
-
-      // ── Notification prefs sync ─────────────────────────────────────────────
-      .addCase(syncNotificationPrefsMeta.fulfilled, (state, action) => {
-        if (!state.user) return;
-        const existing = (state.user.meta_data?.notification_prefs ?? {}) as NotificationPrefsMeta;
-        const notification_prefs = { ...existing, ...action.payload };
-        state.user = { ...state.user, meta_data: { ...(state.user.meta_data ?? {}), notification_prefs } };
       })
 
       // ── Logout ──────────────────────────────────────────────────────────────
