@@ -7,22 +7,51 @@ tags:
 - launchApp:
     clearState: true
 
-# Wait for splash animation
 - waitForAnimationToEnd:
     timeout: 8000
 
-# Tap Begin on Welcome screen
 - tapOn: "Begin"
 
-# SignUpChoice screen
 - assertVisible:
     text: "Create your Reviel account"
 
+- assertVisible:
+    text: "Choose how you'd like to create your account."
+
+- assertVisible:
+    text: "Create account with Google"
+
+- assertVisible:
+    text: "Create account with email"
+
+- assertVisible:
+    text: "Already have an account?"
+
 - tapOn: "Create account with email"
 
-# SignUp form
 - assertVisible:
     text: "Create your account"
+
+- assertVisible:
+    text: "A few quick details, then we begin."
+
+- assertVisible:
+    text: "First Name"
+
+- assertVisible:
+    text: "Last Name"
+
+- assertVisible:
+    text: "Email Address"
+
+- assertVisible:
+    text: "Password"
+
+- assertVisible:
+    text: "Confirm Password"
+
+- assertVisible:
+    text: "By continuing, you agree with our"
 
 - tapOn:
     point: "50%,25%"
@@ -49,14 +78,11 @@ tags:
 
 - inputText: "${TEST_PASSWORD}"
 
-# Accept terms
 - tapOn:
     point: "10%,72%"
 
-# Tap Continue
 - tapOn: "Continue"
 
-# Should navigate to email verification
 - extendedWaitUntil:
     visible: "Verify your email"
     timeout: 10000

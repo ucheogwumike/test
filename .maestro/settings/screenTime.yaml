@@ -1,0 +1,36 @@
+appId: com.reviel.android
+tags:
+  - settings
+---
+- clearState
+- launchApp:
+    clearState: true
+
+- waitForAnimationToEnd:
+    timeout: 8000
+
+- runFlow: ../helpers/login.yaml
+
+- extendedWaitUntil:
+    visible: "Presence"
+    timeout: 15000
+
+- tapOn:
+    point: "90%,5%"
+
+- extendedWaitUntil:
+    visible: "Settings"
+    timeout: 5000
+
+- tapOn: "Screen Time"
+
+- extendedWaitUntil:
+    visible: "Screen Time"
+    timeout: 5000
+
+- tapOn:
+    point: "10%,5%"
+
+- extendedWaitUntil:
+    visible: "Settings"
+    timeout: 5000

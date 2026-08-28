@@ -1,0 +1,26 @@
+appId: com.reviel.android
+tags:
+  - auth
+  - welcome
+---
+- clearState
+- launchApp:
+    clearState: true
+
+- waitForAnimationToEnd:
+    timeout: 8000
+
+- assertVisible:
+    text: "You're"
+
+- assertVisible:
+    text: "here."
+
+- assertVisible:
+    text: "Take a breath. We'll go slowly"
+
+- assertVisible:
+    text: "Begin"
+
+- assertVisible:
+    text: "Sign In"

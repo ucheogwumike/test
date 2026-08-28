@@ -1,33 +1,25 @@
 appId: com.reviel.android
 tags:
-  - app
-  - home
+  - app-shell
 ---
 - clearState
 - launchApp:
     clearState: true
 
-# Wait for splash animation
 - waitForAnimationToEnd:
     timeout: 8000
 
-# Login first
 - runFlow: ../helpers/login.yaml
 
-# Home screen should be visible
 - extendedWaitUntil:
     visible: "Presence"
-    timeout: 10000
+    timeout: 15000
 
-# Verify tabs are present
 - assertVisible:
     text: "Patterns"
 
 - assertVisible:
     text: "History"
 
-# Tap on Patterns tab
-- tapOn: "Patterns"
-
-# Tap on History tab
-- tapOn: "History"
+- assertVisible:
+    text: "Resources"

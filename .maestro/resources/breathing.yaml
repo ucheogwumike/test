@@ -1,0 +1,51 @@
+appId: com.reviel.android
+tags:
+  - resources
+  - breathing
+---
+- clearState
+- launchApp:
+    clearState: true
+
+- waitForAnimationToEnd:
+    timeout: 8000
+
+- runFlow: ../helpers/login.yaml
+
+- extendedWaitUntil:
+    visible: "Presence"
+    timeout: 15000
+
+- tapOn: "Resources"
+
+- extendedWaitUntil:
+    visible: "Breathing Exercises"
+    timeout: 5000
+
+- tapOn: "Breathing Exercises"
+
+- extendedWaitUntil:
+    visible: "Breathing"
+    timeout: 5000
+
+- assertVisible:
+    text: "30 seconds"
+
+- assertVisible:
+    text: "60 seconds"
+
+- tapOn: "30 seconds"
+
+- extendedWaitUntil:
+    visible: "Inhale"
+    timeout: 5000
+
+- assertVisible:
+    text: "Exhale"
+
+- tapOn:
+    point: "10%,5%"
+
+- extendedWaitUntil:
+    visible: "Resources"
+    timeout: 5000

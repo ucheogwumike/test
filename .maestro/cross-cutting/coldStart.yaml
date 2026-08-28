@@ -1,0 +1,19 @@
+appId: com.reviel.android
+tags:
+  - crosscutting
+---
+- clearState
+- launchApp:
+    clearState: true
+
+- waitForAnimationToEnd:
+    timeout: 8000
+
+- assertVisible:
+    text: "You're"
+
+- assertVisible:
+    text: "Begin"
+
+- assertVisible:
+    text: "Sign In"

@@ -8,30 +8,24 @@ tags:
 - launchApp:
     clearState: true
 
-# Wait for splash animation
 - waitForAnimationToEnd:
     timeout: 8000
 
 - tapOn: "Begin"
 
-# SignUpChoice screen
 - assertVisible:
     text: "Create your Reviel account"
 
 - tapOn: "Create account with email"
 
-# SignUp form
 - assertVisible:
     text: "Create your account"
 
-# Try to continue without filling fields
 - tapOn: "Continue"
 
-# Should show error
 - assertVisible:
     text: "Please fill in all fields."
 
-# Fill first name only
 - tapOn:
     point: "50%,25%"
 
@@ -39,6 +33,33 @@ tags:
 
 - tapOn: "Continue"
 
-# Should still show error
 - assertVisible:
     text: "Please fill in all fields."
+
+- tapOn:
+    point: "50%,35%"
+
+- inputText: "User"
+
+- tapOn:
+    point: "50%,45%"
+
+- inputText: "test@example.com"
+
+- tapOn:
+    point: "50%,55%"
+
+- inputText: "Password1"
+
+- tapOn:
+    point: "50%,65%"
+
+- inputText: "DifferentPassword"
+
+- tapOn:
+    point: "10%,72%"
+
+- tapOn: "Continue"
+
+- assertVisible:
+    text: "Passwords do not match."

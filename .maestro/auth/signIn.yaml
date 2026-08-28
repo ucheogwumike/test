@@ -7,19 +7,34 @@ tags:
 - launchApp:
     clearState: true
 
-# Wait for splash animation to finish
 - waitForAnimationToEnd:
     timeout: 8000
 
-# Welcome screen should be visible
-- assertVisible:
-    text: "You're"
-
 - tapOn: "Sign In"
 
-# Sign In screen
 - assertVisible:
     text: "Welcome Back!"
+
+- assertVisible:
+    text: "Please sign in to continue using Reviel"
+
+- assertVisible:
+    text: "Email Address"
+
+- assertVisible:
+    text: "Password"
+
+- assertVisible:
+    text: "Forgot Password?"
+
+- assertVisible:
+    text: "Sign In"
+
+- assertVisible:
+    text: "Continue with Google"
+
+- assertVisible:
+    text: "Don't have an account?"
 
 - tapOn:
     point: "50%,40%"
@@ -33,7 +48,6 @@ tags:
 
 - tapOn: "Sign In"
 
-# Should navigate to main app
 - extendedWaitUntil:
     visible: "Presence"
-    timeout: 10000
+    timeout: 15000

@@ -1,0 +1,37 @@
+appId: com.reviel.android
+tags:
+  - app-shell
+  - tour
+---
+- clearState
+- launchApp:
+    clearState: true
+
+- waitForAnimationToEnd:
+    timeout: 8000
+
+- runFlow: ../helpers/setupUser.yaml
+
+- extendedWaitUntil:
+    visible: "What should I call you?"
+    timeout: 10000
+
+- runFlow: ../onboarding/chatFlowSkip.yaml
+
+- extendedWaitUntil:
+    visible: "Start with Reviel"
+    timeout: 15000
+
+- tapOn: "Start with Reviel"
+
+- extendedWaitUntil:
+    visible: "Presence"
+    timeout: 15000
+
+- assertVisible:
+    text: "Next"
+
+- assertVisible:
+    text: "Skip"
+
+- tapOn: "Skip"

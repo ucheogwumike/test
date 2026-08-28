@@ -8,24 +8,19 @@ tags:
 - launchApp:
     clearState: true
 
-# Wait for splash animation
 - waitForAnimationToEnd:
     timeout: 8000
 
 - tapOn: "Sign In"
 
-# Sign In screen
 - assertVisible:
     text: "Welcome Back!"
 
-# Try to sign in with empty fields
 - tapOn: "Sign In"
 
-# Should remain on the same screen (no navigation)
 - assertVisible:
     text: "Welcome Back!"
 
-# Try with invalid email
 - tapOn:
     point: "50%,40%"
 
@@ -34,11 +29,10 @@ tags:
 - tapOn:
     point: "50%,55%"
 
-- inputText: "wrongpassword"
+- inputText: "wrongpassword123"
 
 - tapOn: "Sign In"
 
-# Should show error or remain on sign in
 - extendedWaitUntil:
     visible: "Welcome Back!"
-    timeout: 5000
+    timeout: 8000

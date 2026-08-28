@@ -1,0 +1,34 @@
+appId: com.reviel.android
+tags:
+  - crosscutting
+---
+- clearState
+- launchApp:
+    clearState: true
+
+- waitForAnimationToEnd:
+    timeout: 8000
+
+- tapOn: "Sign In"
+
+- extendedWaitUntil:
+    visible: "Welcome Back!"
+    timeout: 5000
+
+- tapOn:
+    point: "50%,40%"
+
+- assertVisible:
+    text: "Email Address"
+
+- tapOn:
+    point: "50%,40%"
+
+- inputText: "test@example.com"
+
+- tapOn:
+    point: "90%,5%"
+
+- extendedWaitUntil:
+    visible: "Welcome Back!"
+    timeout: 5000

@@ -1,0 +1,40 @@
+appId: com.reviel.android
+tags:
+  - paywall
+---
+- clearState
+- launchApp:
+    clearState: true
+
+- waitForAnimationToEnd:
+    timeout: 8000
+
+- runFlow: ../helpers/setupUser.yaml
+
+- extendedWaitUntil:
+    visible: "What should I call you?"
+    timeout: 10000
+
+- runFlow: ../onboarding/chatFlowSkip.yaml
+
+- extendedWaitUntil:
+    visible: "Start with Reviel"
+    timeout: 15000
+
+- tapOn: "Start with Reviel"
+
+- extendedWaitUntil:
+    visible: "Try free for 14 days"
+    timeout: 10000
+
+- assertVisible:
+    text: "See the patterns that shape your days"
+
+- assertVisible:
+    text: "We'll remind you first"
+
+- assertVisible:
+    text: "Cancel in one tap"
+
+- assertVisible:
+    text: "Privacy"

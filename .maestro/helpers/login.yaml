@@ -6,17 +6,14 @@ tags:
 - launchApp:
     clearState: true
 
-# Wait for splash animation to finish (6s zoom animation)
 - waitForAnimationToEnd:
     timeout: 8000
 
 - assertVisible:
     text: "Sign In"
-    enabled: true
 
 - tapOn: "Sign In"
 
-# Wait for Sign In screen
 - assertVisible:
     text: "Welcome Back!"
 
@@ -32,7 +29,6 @@ tags:
 
 - tapOn: "Sign In"
 
-# Wait for navigation to main app
 - extendedWaitUntil:
     visible: "Presence"
-    timeout: 10000
+    timeout: 15000

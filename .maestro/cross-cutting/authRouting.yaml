@@ -1,0 +1,35 @@
+appId: com.reviel.android
+tags:
+  - crosscutting
+---
+- clearState
+- launchApp:
+    clearState: true
+
+- waitForAnimationToEnd:
+    timeout: 8000
+
+- assertVisible:
+    text: "Begin"
+
+- tapOn: "Begin"
+
+- assertVisible:
+    text: "Create your Reviel account"
+
+- tapOn:
+    point: "10%,5%"
+
+- assertVisible:
+    text: "Begin"
+
+- tapOn: "Sign In"
+
+- assertVisible:
+    text: "Welcome Back!"
+
+- tapOn:
+    point: "10%,5%"
+
+- assertVisible:
+    text: "Begin"

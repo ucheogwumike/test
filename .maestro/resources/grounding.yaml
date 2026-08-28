@@ -1,0 +1,62 @@
+appId: com.reviel.android
+tags:
+  - resources
+  - grounding
+---
+- clearState
+- launchApp:
+    clearState: true
+
+- waitForAnimationToEnd:
+    timeout: 8000
+
+- runFlow: ../helpers/login.yaml
+
+- extendedWaitUntil:
+    visible: "Presence"
+    timeout: 15000
+
+- tapOn: "Resources"
+
+- extendedWaitUntil:
+    visible: "Grounding Exercises"
+    timeout: 5000
+
+- tapOn: "Grounding Exercises"
+
+- extendedWaitUntil:
+    visible: "Come back to yourself"
+    timeout: 5000
+
+- assertVisible:
+    text: "Let's begin"
+
+- tapOn: "Let's begin"
+
+- extendedWaitUntil:
+    visible: "Feel what is around you"
+    timeout: 5000
+
+- assertVisible:
+    text: "Next"
+
+- tapOn: "Next"
+
+- extendedWaitUntil:
+    visible: "Let your ears speak"
+    timeout: 5000
+
+- tapOn: "Next"
+
+- extendedWaitUntil:
+    visible: "Take a slow breath"
+    timeout: 5000
+
+- assertVisible:
+    text: "Finish"
+
+- tapOn: "Finish"
+
+- extendedWaitUntil:
+    visible: "Resources"
+    timeout: 5000

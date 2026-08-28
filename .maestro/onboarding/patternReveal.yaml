@@ -1,0 +1,93 @@
+appId: com.reviel.android
+tags:
+  - onboarding
+---
+- clearState
+- launchApp:
+    clearState: true
+
+- waitForAnimationToEnd:
+    timeout: 8000
+
+- runFlow: ../helpers/setupUser.yaml
+
+- extendedWaitUntil:
+    visible: "What should I call you?"
+    timeout: 10000
+
+- tapOn:
+    point: "50%,50%"
+
+- inputText: "Alex"
+
+- tapOn: "Continue"
+
+- extendedWaitUntil:
+    visible: "What do you spend your days doing?"
+    timeout: 5000
+
+- tapOn: "Skip"
+
+- extendedWaitUntil:
+    visible: "How are you, really"
+    timeout: 5000
+
+- tapOn: "Okay"
+
+- tapOn: "Continue"
+
+- extendedWaitUntil:
+    visible: "How full is your tank right now?"
+    timeout: 5000
+
+- tapOn: "Continue"
+
+- extendedWaitUntil:
+    visible: "How did you sleep last night?"
+    timeout: 5000
+
+- tapOn: "Well"
+
+- tapOn: "Continue"
+
+- extendedWaitUntil:
+    visible: "What's sitting heaviest on you right now?"
+    timeout: 5000
+
+- tapOn: "Health"
+
+- tapOn: "Continue"
+
+- extendedWaitUntil:
+    visible: "When are your days usually hardest?"
+    timeout: 5000
+
+- tapOn: "Evening"
+
+- tapOn: "Continue"
+
+- extendedWaitUntil:
+    visible: "Who's someone you'd want in your corner?"
+    timeout: 5000
+
+- tapOn: "A family member"
+
+- tapOn: "Continue"
+
+- extendedWaitUntil:
+    visible: "Who should I help you reach when it gets heavy?"
+    timeout: 5000
+
+- tapOn: "Continue"
+
+- extendedWaitUntil:
+    visible: "Patterns"
+    timeout: 20000
+
+- assertVisible:
+    text: "YOUR PATTERNS"
+
+- assertVisible:
+    text: "Start with Reviel"
+
+- tapOn: "Start with Reviel"
