@@ -267,6 +267,8 @@ module.exports = {
       associatedDomains: [
         'applinks:server.reviel.app',
         'applinks:development.reviel.app',
+        'webcredentials:server.reviel.app',
+        'webcredentials:development.reviel.app',
       ],
     },
     android: {
@@ -299,6 +301,8 @@ module.exports = {
           data: [
             { scheme: 'https', host: 'server.reviel.app', pathPrefix: '/auth/bridge' },
             { scheme: 'https', host: 'development.reviel.app', pathPrefix: '/auth/bridge' },
+            { scheme: 'https', host: 'server.reviel.app', pathPrefix: '/apple/authentication' },
+            { scheme: 'https', host: 'development.reviel.app', pathPrefix: '/apple/authentication' },
           ],
           category: ['BROWSABLE', 'DEFAULT'],
         },

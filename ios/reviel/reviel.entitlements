@@ -10,6 +10,8 @@
     <array>
       <string>applinks:server.reviel.app</string>
       <string>applinks:development.reviel.app</string>
+      <string>webcredentials:server.reviel.app</string>
+      <string>webcredentials:development.reviel.app</string>
     </array>
   </dict>
 </plist>

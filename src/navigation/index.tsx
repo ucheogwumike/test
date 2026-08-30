@@ -1,12 +1,14 @@
 import React, { useEffect } from 'react';
-import { Linking, Platform } from 'react-native';
-import * as AppleAuthentication from 'expo-apple-authentication';
+// Platform is only needed if the commented-out native Apple revocation check below is restored.
+import { Linking } from 'react-native';
+// Only needed if the commented-out native Apple credential-revocation check below is restored.
+// import * as AppleAuthentication from 'expo-apple-authentication';
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAppSelector } from '../hooks/useAppSelector';
 import { useAppDispatch } from '../hooks/useAppDispatch';
-import { hydrateAuth, loginWithGoogle, checkSetup, logout, syncIntegrationMeta, setPendingPasswordReset } from '../store/slices/authSlice';
-import { secureStore } from '../utils/secureStore';
+import { hydrateAuth, loginWithGoogle, loginWithApple, checkSetup, logout, syncIntegrationMeta, setPendingPasswordReset } from '../store/slices/authSlice';
+// import { secureStore } from '../utils/secureStore';
 import {
   fetchGoogleHealthStatus,
   fetchCalendarStatus,
@@ -76,7 +78,7 @@ const NOTIFICATION_CATEGORIES = new Set<NotificationCategory>([
   'behavioral', 'calendar', 'signal', 'pattern', 'inapp', 'checkin', 'reviel_checkin', 'crisis',
 ]);
 
-function parseOAuthCallback(url: string): { token?: string; sessionId?: string } | null {
+function parseOAuthCallback(url: string): { token?: string; sessionId?: string; provider?: string } | null {
   if (!url.startsWith('https://server.reviel.app/auth/bridge')) return null;
   const query = url.split('?')[1];
   if (!query) return null;
@@ -86,12 +88,12 @@ function parseOAuthCallback(url: string): { token?: string; sessionId?: string }
     if (k) params[decodeURIComponent(k)] = decodeURIComponent(v ?? '');
   });
   if (!params.token) return null;
-  return { token: params.token, sessionId: params.session_id };
+  return { token: params.token, sessionId: params.session_id, provider: params.provider };
 }
 
 export default function RootNavigator() {
   const dispatch = useAppDispatch();
-  const { token, setupComplete, isHydrating, authProvider } = useAppSelector((s) => s.auth);
+  const { token, setupComplete, isHydrating } = useAppSelector((s) => s.auth);
   const { status: billingStatus, error: billingError } = useAppSelector((s) => s.billing);
 
   // Silences other apps' notifications while Reviel is foregrounded (opt-in, Android).
@@ -109,20 +111,22 @@ export default function RootNavigator() {
   }, [isHydrating, token]);
 
   // Apple sign-in can be revoked from outside the app (Settings > Apple ID > Sign
-  // In with Apple > Reviel > Stop Using), which leaves a locally-valid session with
-  // no way for the user to know Apple no longer recognizes it. Check once per launch
-  // and sign out locally so they're prompted to re-authenticate.
-  useEffect(() => {
-    if (Platform.OS !== 'ios' || isHydrating || !token || authProvider !== 'apple') return;
-    (async () => {
-      const appleUserId = await secureStore.getAppleUserId();
-      if (!appleUserId) return;
-      const state = await AppleAuthentication.getCredentialStateAsync(appleUserId);
-      if (state !== AppleAuthentication.AppleAuthenticationCredentialState.AUTHORIZED) {
-        dispatch(logout());
-      }
-    })();
-  }, [isHydrating, token, authProvider]);
+  // In with Apple > Reviel > Stop Using). Only meaningful for the native
+  // Sign in with Apple flow (which stores Apple's per-user credential id) —
+  // disabled for now in favor of the browser-bridge flow, so this is a no-op
+  // until that native flow is restored. See authSlice.ts's commented-out
+  // loginWithApple and secureStore's saveAppleUserId/getAppleUserId.
+  // useEffect(() => {
+  //   if (Platform.OS !== 'ios' || isHydrating || !token || authProvider !== 'apple') return;
+  //   (async () => {
+  //     const appleUserId = await secureStore.getAppleUserId();
+  //     if (!appleUserId) return;
+  //     const state = await AppleAuthentication.getCredentialStateAsync(appleUserId);
+  //     if (state !== AppleAuthentication.AppleAuthenticationCredentialState.AUTHORIZED) {
+  //       dispatch(logout());
+  //     }
+  //   })();
+  // }, [isHydrating, token, authProvider]);
 
   // Once fully onboarded, gate access to the app on an active subscription —
   // covers both "never subscribed" and "subscription lapsed after cancellation".
@@ -224,10 +228,17 @@ export default function RootNavigator() {
     // ever arrives here (no openAuthSessionAsync involved), in the foreground.
     const handleDeepLink = (url: string, allowAuthCallback: boolean) => {
       if (url.startsWith('https://server.reviel.app/auth/bridge')) {
+        // Google and Apple both terminate at this same bridge URL (Apple's own
+        // /apple/authentication is just where Apple posts its result to our
+        // backend — never the client-facing redirect), disambiguated by ?provider=.
         const parsed = parseOAuthCallback(url);
         if (parsed?.token) {
           if (allowAuthCallback) {
-            dispatch(loginWithGoogle({ token: parsed.token, sessionId: parsed.sessionId }));
+            if (parsed.provider === 'apple') {
+              dispatch(loginWithApple({ token: parsed.token, sessionId: parsed.sessionId }));
+            } else {
+              dispatch(loginWithGoogle({ token: parsed.token, sessionId: parsed.sessionId }));
+            }
           }
         } else {
           // Stripe billing redirect (?to=payment/success|cancelled) — re-sync the

@@ -25,11 +25,12 @@
 		1C05F0DE6DF94B8CC3D5F331 /* ExpoModulesProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ExpoModulesProvider.swift; path = "Pods/Target Support Files/Pods-reviel/ExpoModulesProvider.swift"; sourceTree = "<group>"; };
 		318843E56C2091A84DB62D41 /* Pods-reviel.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-reviel.release.xcconfig"; path = "Target Support Files/Pods-reviel/Pods-reviel.release.xcconfig"; sourceTree = "<group>"; };
 		36FAE87417FB28684235A253 /* libPods-reviel.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-reviel.a"; sourceTree = BUILT_PRODUCTS_DIR; };
+		A4E584893044B2F3008794C7 /* reviel.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = reviel.entitlements; path = reviel/reviel.entitlements; sourceTree = "<group>"; };
 		A5D4DF84841E4DFB1C29E042 /* Pods-reviel.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-reviel.debug.xcconfig"; path = "Target Support Files/Pods-reviel/Pods-reviel.debug.xcconfig"; sourceTree = "<group>"; };
-		A76B1783D6F741C2A9880826 /* Canela-Bold-Trial.otf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = undefined; includeInIndex = 0; lastKnownFileType = unknown; name = "Canela-Bold-Trial.otf"; path = "../assets/fonts/Canela-Bold-Trial.otf"; sourceTree = "<group>"; };
+		A76B1783D6F741C2A9880826 /* Canela-Bold-Trial.otf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = unknown; name = "Canela-Bold-Trial.otf"; path = "../assets/fonts/Canela-Bold-Trial.otf"; sourceTree = "<group>"; };
 		AA286B85B6C04FC6940260E9 /* SplashScreen.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; name = SplashScreen.storyboard; path = reviel/SplashScreen.storyboard; sourceTree = "<group>"; };
 		BB2F792C24A3F905000567C9 /* Expo.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; path = Expo.plist; sourceTree = "<group>"; };
-		DFF1E577ABEF82E6F6099966 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; name = PrivacyInfo.xcprivacy; path = reviel/PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		DFF1E577ABEF82E6F6099966 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xml; name = PrivacyInfo.xcprivacy; path = reviel/PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		E1533350E3A54E7DA3D32499 /* GoogleService-Info.plist */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = text.plist.xml; name = "GoogleService-Info.plist"; path = "reviel/GoogleService-Info.plist"; sourceTree = "<group>"; };
 		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
 		F11748412D0307B40044C1D9 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppDelegate.swift; path = reviel/AppDelegate.swift; sourceTree = "<group>"; };
@@ -86,7 +87,6 @@
 				A76B1783D6F741C2A9880826 /* Canela-Bold-Trial.otf */,
 			);
 			name = Resources;
-			path = "";
 			sourceTree = "<group>";
 		};
 		832341AE1AAA6A7D00B99B32 /* Libraries */ = {
@@ -99,6 +99,7 @@
 		83CBB9F61A601CBA00E9B192 = {
 			isa = PBXGroup;
 			children = (
+				A4E584893044B2F3008794C7 /* reviel.entitlements */,
 				13B07FAE1A68108700A75B9A /* reviel */,
 				832341AE1AAA6A7D00B99B32 /* Libraries */,
 				83CBBA001A601CBA00E9B192 /* Products */,
@@ -126,7 +127,6 @@
 				A5D4DF84841E4DFB1C29E042 /* Pods-reviel.debug.xcconfig */,
 				318843E56C2091A84DB62D41 /* Pods-reviel.release.xcconfig */,
 			);
-			name = Pods;
 			path = Pods;
 			sourceTree = "<group>";
 		};
@@ -183,6 +183,7 @@
 				TargetAttributes = {
 					13B07F861A680F5B00A75B9A = {
 						LastSwiftMigration = 1250;
+						ProvisioningStyle = Automatic;
 					};
 				};
 			};
@@ -405,7 +406,10 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = reviel/reviel.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 7N88T78Q4W;
 				ENABLE_BITCODE = NO;
 				GCC_PREPROCESSOR_DEFINITIONS = (
 					"$(inherited)",
@@ -441,7 +445,10 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = reviel/reviel.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 7N88T78Q4W;
 				INFOPLIST_FILE = reviel/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.1;
 				LD_RUNPATH_SEARCH_PATHS = (

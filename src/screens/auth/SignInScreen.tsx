@@ -13,8 +13,9 @@ import {
 } from "react-native";
 import * as WebBrowser from "expo-web-browser";
 import * as Linking from "expo-linking";
-import * as AppleAuthentication from "expo-apple-authentication";
-import * as Crypto from "expo-crypto";
+// Only needed if the commented-out native Apple flow below is restored.
+// import * as AppleAuthentication from "expo-apple-authentication";
+// import * as Crypto from "expo-crypto";
 
 WebBrowser.maybeCompleteAuthSession();
 import { Ionicons, AntDesign } from "@expo/vector-icons";
@@ -40,6 +41,7 @@ export default function SignInScreen({ navigation }: SignInScreenProps) {
   const [showPassword, setShowPassword] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [googleError, setGoogleError] = useState("");
+  const [appleLoading, setAppleLoading] = useState(false);
   const [appleError, setAppleError] = useState("");
 
   // const handleGoogleSignIn = async () => {
@@ -157,40 +159,91 @@ const handleGoogleSignIn = async () => {
   }
 };
 
+  // Native Sign in with Apple — disabled for now in favor of the browser-bridge
+  // version below, which mirrors handleGoogleSignIn and works on Android too.
+  // const handleAppleSignIn = async () => {
+  //   setAppleError("");
+  //   try {
+  //     // iOS SHA256-hashes this before sending it to Apple, so the identityToken's
+  //     // "nonce" claim comes back hashed — the backend must hash this same raw
+  //     // value the same way to verify it matches, rather than comparing it as-is.
+  //     const rawNonce = Crypto.randomUUID();
+
+  //     const credential = await AppleAuthentication.signInAsync({
+  //       requestedScopes: [
+  //         AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
+  //         AppleAuthentication.AppleAuthenticationScope.EMAIL,
+  //       ],
+  //       nonce: rawNonce,
+  //     });
+
+  //     if (!credential.identityToken) {
+  //       setAppleError("Apple sign-in failed. Please try again.");
+  //       return;
+  //     }
+
+  //     dispatch(
+  //       loginWithApple({
+  //         identityToken: credential.identityToken,
+  //         nonce: rawNonce,
+  //         firstName: credential.fullName?.givenName ?? undefined,
+  //         lastName: credential.fullName?.familyName ?? undefined,
+  //         appleUserId: credential.user,
+  //       }),
+  //     );
+  //   } catch (e: any) {
+  //     // User dismissed the native Apple sheet — not an error worth surfacing.
+  //     if (e?.code === "ERR_REQUEST_CANCELED") return;
+  //     setAppleError("Apple sign-in failed. Please try again.");
+  //   }
+  // };
+
   const handleAppleSignIn = async () => {
     setAppleError("");
-    try {
-      // iOS SHA256-hashes this before sending it to Apple, so the identityToken's
-      // "nonce" claim comes back hashed — the backend must hash this same raw
-      // value the same way to verify it matches, rather than comparing it as-is.
-      const rawNonce = Crypto.randomUUID();
+    setAppleLoading(true);
+    let sub: { remove: () => void } | undefined;
 
-      const credential = await AppleAuthentication.signInAsync({
-        requestedScopes: [
-          AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
-          AppleAuthentication.AppleAuthenticationScope.EMAIL,
-        ],
-        nonce: rawNonce,
+    try {
+      const redirectUri = "https://server.reviel.app/auth/bridge";
+      const { data } = await oauthApi.getAppleAuthUrl();
+
+      let resolveLinking: ((url: string) => void) | undefined;
+      const linkingPromise = new Promise<string | undefined>((resolve) => {
+        resolveLinking = resolve;
+        setTimeout(() => resolve(undefined), 15000);
       });
 
-      if (!credential.identityToken) {
-        setAppleError("Apple sign-in failed. Please try again.");
+      sub = Linking.addEventListener("url", ({ url }) => {
+        if (url.startsWith("https://server.reviel.app/auth/bridge")) {
+          resolveLinking?.(url);
+        }
+      });
+
+      const result = await WebBrowser.openAuthSessionAsync(data.data!.auth_url, redirectUri);
+
+      const callbackUrl = result.type === "success" ? result.url : await linkingPromise;
+
+      sub.remove();
+      sub = undefined;
+
+      if (!callbackUrl) {
+        setAppleError("Apple sign-in was cancelled. Please try again.");
         return;
       }
 
-      dispatch(
-        loginWithApple({
-          identityToken: credential.identityToken,
-          nonce: rawNonce,
-          firstName: credential.fullName?.givenName ?? undefined,
-          lastName: credential.fullName?.familyName ?? undefined,
-          appleUserId: credential.user,
-        }),
-      );
-    } catch (e: any) {
-      // User dismissed the native Apple sheet — not an error worth surfacing.
-      if (e?.code === "ERR_REQUEST_CANCELED") return;
+      const token = new URL(callbackUrl).searchParams.get("token");
+
+      if (!token) {
+        setAppleError("Invalid login response. Please try again.");
+        return;
+      }
+
+      dispatch(loginWithApple({ token }));
+    } catch {
       setAppleError("Apple sign-in failed. Please try again.");
+    } finally {
+      sub?.remove();
+      setAppleLoading(false);
     }
   };
 
@@ -326,13 +379,26 @@ const handleGoogleSignIn = async () => {
         </TouchableOpacity>
 
         {Platform.OS === "ios" && (
-          <AppleAuthentication.AppleAuthenticationButton
-            buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}
-            buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
-            cornerRadius={100}
-            style={styles.appleButton}
+          <TouchableOpacity
+            style={[styles.appleButton, appleLoading && styles.disabled]}
             onPress={handleAppleSignIn}
-          />
+            disabled={appleLoading}
+            activeOpacity={0.8}
+          >
+            {appleLoading ? (
+              <ActivityIndicator color="#ffffff" />
+            ) : (
+              <>
+                <Ionicons
+                  name="logo-apple"
+                  size={22}
+                  color="#ffffff"
+                  style={{ marginRight: 10 }}
+                />
+                <Text style={styles.appleText}>Continue with Apple</Text>
+              </>
+            )}
+          </TouchableOpacity>
         )}
 
         {/* Create account link */}
@@ -457,9 +523,17 @@ const styles = StyleSheet.create({
   googleText: { fontSize: 16, fontWeight: "500", color: "#ffffff" },
 
   appleButton: {
-    height: 54,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(255,255,255,0.14)",
+    borderRadius: 100,
+    paddingVertical: 16,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.2)",
     marginBottom: 32,
   },
+  appleText: { fontSize: 16, fontWeight: "500", color: "#ffffff" },
 
   createRow: { alignItems: "center" },
   createText: { fontSize: 15, color: "rgba(255,255,255,0.65)" },

@@ -10,9 +10,11 @@ import {
 } from "react-native";
 import * as WebBrowser from "expo-web-browser";
 import * as Linking from "expo-linking";
-import * as AppleAuthentication from "expo-apple-authentication";
-import * as Crypto from "expo-crypto";
+// Only needed if the commented-out native Apple flow below is restored.
+// import * as AppleAuthentication from "expo-apple-authentication";
+// import * as Crypto from "expo-crypto";
 import Svg, { Path } from "react-native-svg";
+import { Ionicons } from "@expo/vector-icons";
 
 WebBrowser.maybeCompleteAuthSession();
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -39,6 +41,7 @@ export default function SignUpChoiceScreen({ navigation }: SignUpChoiceScreenPro
   const { error } = useAppSelector((s) => s.auth);
 
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [appleLoading, setAppleLoading] = useState(false);
   const [oauthError, setOauthError] = useState("");
 
   const handleGoogleSignUp = async () => {
@@ -92,37 +95,89 @@ export default function SignUpChoiceScreen({ navigation }: SignUpChoiceScreenPro
     }
   };
 
+  // Native Sign in with Apple — disabled for now in favor of the browser-bridge
+  // version below, which mirrors handleGoogleSignUp and works on Android too.
+  // const handleAppleSignUp = async () => {
+  //   dispatch(clearError());
+  //   setOauthError("");
+  //   try {
+  //     const rawNonce = Crypto.randomUUID();
+
+  //     const credential = await AppleAuthentication.signInAsync({
+  //       requestedScopes: [
+  //         AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
+  //         AppleAuthentication.AppleAuthenticationScope.EMAIL,
+  //       ],
+  //       nonce: rawNonce,
+  //     });
+
+  //     if (!credential.identityToken) {
+  //       setOauthError("Apple sign-up failed. Please try again.");
+  //       return;
+  //     }
+
+  //     dispatch(
+  //       loginWithApple({
+  //         identityToken: credential.identityToken,
+  //         nonce: rawNonce,
+  //         firstName: credential.fullName?.givenName ?? undefined,
+  //         lastName: credential.fullName?.familyName ?? undefined,
+  //         appleUserId: credential.user,
+  //       }),
+  //     );
+  //   } catch (e: any) {
+  //     if (e?.code === "ERR_REQUEST_CANCELED") return;
+  //     setOauthError("Apple sign-up failed. Please try again.");
+  //   }
+  // };
+
   const handleAppleSignUp = async () => {
     dispatch(clearError());
     setOauthError("");
-    try {
-      const rawNonce = Crypto.randomUUID();
+    setAppleLoading(true);
+    let sub: { remove: () => void } | undefined;
 
-      const credential = await AppleAuthentication.signInAsync({
-        requestedScopes: [
-          AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
-          AppleAuthentication.AppleAuthenticationScope.EMAIL,
-        ],
-        nonce: rawNonce,
+    try {
+      const redirectUri = "https://server.reviel.app/auth/bridge";
+      const { data } = await oauthApi.getAppleAuthUrl();
+
+      let resolveLinking: ((url: string) => void) | undefined;
+      const linkingPromise = new Promise<string | undefined>((resolve) => {
+        resolveLinking = resolve;
+        setTimeout(() => resolve(undefined), 15000);
       });
 
-      if (!credential.identityToken) {
-        setOauthError("Apple sign-up failed. Please try again.");
+      sub = Linking.addEventListener("url", ({ url }) => {
+        if (url.startsWith("https://server.reviel.app/auth/bridge")) {
+          resolveLinking?.(url);
+        }
+      });
+
+      const result = await WebBrowser.openAuthSessionAsync(data.data!.auth_url, redirectUri);
+
+      const callbackUrl = result.type === "success" ? result.url : await linkingPromise;
+
+      sub.remove();
+      sub = undefined;
+
+      if (!callbackUrl) {
+        setOauthError("Apple sign-up was cancelled. Please try again.");
         return;
       }
 
-      dispatch(
-        loginWithApple({
-          identityToken: credential.identityToken,
-          nonce: rawNonce,
-          firstName: credential.fullName?.givenName ?? undefined,
-          lastName: credential.fullName?.familyName ?? undefined,
-          appleUserId: credential.user,
-        }),
-      );
-    } catch (e: any) {
-      if (e?.code === "ERR_REQUEST_CANCELED") return;
+      const token = new URL(callbackUrl).searchParams.get("token");
+
+      if (!token) {
+        setOauthError("Invalid login response. Please try again.");
+        return;
+      }
+
+      dispatch(loginWithApple({ token }));
+    } catch {
       setOauthError("Apple sign-up failed. Please try again.");
+    } finally {
+      sub?.remove();
+      setAppleLoading(false);
     }
   };
 
@@ -167,13 +222,21 @@ export default function SignUpChoiceScreen({ navigation }: SignUpChoiceScreenPro
           </TouchableOpacity>
 
           {Platform.OS === "ios" && (
-            <AppleAuthentication.AppleAuthenticationButton
-              buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_UP}
-              buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
-              cornerRadius={100}
-              style={styles.appleButton}
+            <TouchableOpacity
+              style={[styles.appleButton, appleLoading && styles.disabled]}
               onPress={handleAppleSignUp}
-            />
+              disabled={appleLoading}
+              activeOpacity={0.85}
+            >
+              {appleLoading ? (
+                <ActivityIndicator color="#000000" />
+              ) : (
+                <>
+                  <Ionicons name="logo-apple" size={22} color="#000000" style={{ marginRight: 10 }} />
+                  <Text style={styles.appleText}>Create account with Apple</Text>
+                </>
+              )}
+            </TouchableOpacity>
           )}
 
           <View style={styles.divider}>
@@ -256,9 +319,15 @@ const styles = StyleSheet.create({
   googleText: { fontSize: 16, fontWeight: "600", color: "#1a1a1a" },
 
   appleButton: {
-    height: 54,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#ffffff",
+    borderRadius: 100,
+    paddingVertical: 18,
     marginBottom: 12,
   },
+  appleText: { fontSize: 16, fontWeight: "600", color: "#1a1a1a" },
 
   disabled: { opacity: 0.6 },
 
