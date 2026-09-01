@@ -10,7 +10,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     outputs:
       apk-path: ${{ steps.build.outputs.apk-path }}
 
@@ -84,7 +84,7 @@ jobs:
           EXPO_PUBLIC_MODE: development
         run: |
           cd android
-          ./gradlew assembleDebug --stacktrace --no-daemon
+          ./gradlew assembleDebug --stacktrace --no-daemon --parallel -PreactNativeArchitectures=x86_64
           echo "apk-path=$GITHUB_WORKSPACE/android/app/build/outputs/apk/debug/app-debug.apk" >> "$GITHUB_OUTPUT"
 
       - name: Upload APK artifact
