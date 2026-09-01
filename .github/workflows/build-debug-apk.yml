@@ -19,26 +19,24 @@ jobs:
         run: |
           echo "=== Disk space before cleanup ==="
           df -h
-          sudo rm -rf /usr/share/dotnet
-          sudo rm -rf /opt/ghc
-          sudo rm -rf /opt/hostedtoolcache/CodeQL
-          sudo rm -rf /usr/local/share/boost
-          sudo rm -rf /opt/microsoft
-          sudo rm -rf /opt/google
-          sudo rm -rf /opt/az
-          sudo rm -rf /usr/share/miniconda
-          sudo rm -rf /usr/local/share/chromium
-          sudo rm -rf /usr/local/share/powershell
-          sudo rm -rf /usr/local/lib/android/sdk/ndk
-          sudo rm -rf /opt/actionarchivecache
-          sudo rm -rf /opt/hostedtoolcache
-          sudo rm -rf /usr/local/share/boost
-          sudo rm -rf /usr/share/swift
-          sudo rm -rf /usr/local/graalvm
-          sudo rm -rf /usr/local/.ghcup
-          sudo rm -rf /usr/local/lib/node_modules
-          docker image prune --all --force
-          sudo apt-get clean
+          sudo rm -rf /usr/share/dotnet || true
+          sudo rm -rf /opt/ghc || true
+          sudo rm -rf /opt/hostedtoolcache/CodeQL || true
+          sudo rm -rf /usr/local/share/boost || true
+          sudo rm -rf /opt/microsoft || true
+          sudo rm -rf /opt/google || true
+          sudo rm -rf /opt/az || true
+          sudo rm -rf /usr/share/miniconda || true
+          sudo rm -rf /usr/local/share/chromium || true
+          sudo rm -rf /usr/local/share/powershell || true
+          sudo rm -rf /usr/local/lib/android/sdk/ndk || true
+          sudo rm -rf /opt/actionarchivecache || true
+          sudo rm -rf /opt/hostedtoolcache || true
+          sudo rm -rf /usr/share/swift || true
+          sudo rm -rf /usr/local/graalvm || true
+          sudo rm -rf /usr/local/.ghcup || true
+          docker image prune --all --force || true
+          sudo apt-get clean || true
           df -h
 
       - uses: actions/checkout@v4
@@ -61,9 +59,9 @@ jobs:
 
       - name: Free space after npm install
         run: |
-          rm -rf ~/.cache/ms-playwright
-          rm -rf ~/.cache/pip
-          rm -rf /tmp/*
+          rm -rf ~/.cache/ms-playwright || true
+          rm -rf ~/.cache/pip || true
+          find /tmp -maxdepth 1 -type f -delete 2>/dev/null || true
           df -h
 
       - name: Cache Gradle
