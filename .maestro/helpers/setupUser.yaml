@@ -1,6 +1,4 @@
 appId: com.reviel.android
-tags:
-  - auth
 ---
 - clearState
 - launchApp:

@@ -8,111 +8,38 @@ on:
   workflow_dispatch:
 
 jobs:
-  maestro-android:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
+  build:
+    uses: ./.github/workflows/build-debug-apk.yml
+    secrets: inherit
 
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-        env:
-          NODE_OPTIONS: "--no-deprecation"
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Cache Gradle
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: gradle-
-
-      - name: Grant execute permission
-        run: chmod +x android/gradlew
-
-      - name: Build debug APK
-        env:
-          EXPO_PUBLIC_API_BASE_URL: ${{ secrets.EXPO_PUBLIC_API_BASE_URL }}
-          EXPO_PUBLIC_API_KEY: ${{ secrets.EXPO_PUBLIC_API_KEY }}
-          EXPO_PUBLIC_MODE: development
-        run: |
-          cd android
-          ./gradlew assembleDebug --stacktrace --no-daemon
-
-      - name: Free disk space for emulator
-        run: |
-          echo "=== Disk space before cleanup ==="
-          df -h
-          sudo rm -rf /usr/share/dotnet
-          sudo rm -rf /opt/ghc
-          sudo rm -rf /opt/hostedtoolcache/CodeQL
-          sudo rm -rf /usr/local/share/boost
-          sudo rm -rf /opt/microsoft
-          sudo rm -rf /opt/google
-          sudo rm -rf /opt/az
-          sudo rm -rf /usr/share/miniconda
-          sudo rm -rf /usr/local/share/chromium
-          sudo rm -rf /usr/local/share/powershell
-          sudo rm -rf /usr/local/lib/android/sdk/ndk
-          sudo rm -rf ~/.gradle/caches
-          sudo rm -rf ~/.gradle/wrapper
-          docker image prune --all --force
-          echo "=== Disk space after cleanup ==="
-          df -h
-
-      - name: Enable KVM for emulator acceleration
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-
-      - name: Install Maestro CLI
-        run: |
-          curl -fsSL "https://get.maestro.mobile.dev" | bash
-          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
-
-      - name: Verify Maestro installation
-        run: |
-          maestro --version
-
-      - name: Run Maestro tests on Android emulator
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          arch: x86_64
-          force-avd-creation: false
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          disable-animations: true
-          boot-timeout: 600
-          script: |
-            adb devices
-            adb install $GITHUB_WORKSPACE/android/app/build/outputs/apk/debug/app-debug.apk
-            maestro test .maestro/ --format junit --output $GITHUB_WORKSPACE/report.xml || true
-
-      - name: Upload test report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: maestro-report
-          path: report.xml
-
-      - name: Upload screenshots on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: maestro-screenshots
-          path: ~/.maestro/tests/
-          retention-days: 7
+  test-suite:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: auth
+            test-path: .maestro/auth/
+          - name: onboarding
+            test-path: .maestro/onboarding/
+          - name: tabs
+            test-path: .maestro/tabs/
+          - name: settings
+            test-path: .maestro/settings/
+          - name: resources
+            test-path: .maestro/resources/
+          - name: cross-cutting
+            test-path: .maestro/cross-cutting/
+          - name: deep-links
+            test-path: .maestro/deep-links/
+          - name: app-shell
+            test-path: .maestro/app-shell/
+          - name: notifications
+            test-path: .maestro/notifications/
+          - name: paywall
+            test-path: .maestro/paywall/
+    uses: ./.github/workflows/run-maestro-suite.yml
+    with:
+      test-path: ${{ matrix.test-path }}
+      suite-name: ${{ matrix.name }}
+    secrets: inherit

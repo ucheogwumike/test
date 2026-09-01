@@ -3,20 +3,7 @@ tags:
   - resources
   - grounding
 ---
-- clearState
-- launchApp:
-    clearState: true
-
-- waitForAnimationToEnd:
-    timeout: 8000
-
-- runFlow: ../helpers/login.yaml
-
-- extendedWaitUntil:
-    visible: "Presence"
-    timeout: 15000
-
-- tapOn: "Resources"
+- runFlow: ../helpers/navigateToResources.yaml
 
 - extendedWaitUntil:
     visible: "Grounding Exercises"
@@ -57,6 +44,4 @@ tags:
 
 - tapOn: "Finish"
 
-- extendedWaitUntil:
-    visible: "Resources"
-    timeout: 5000
+- runFlow: ../helpers/navigateBackToResources.yaml

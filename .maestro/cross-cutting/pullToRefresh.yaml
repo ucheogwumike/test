@@ -1,6 +1,6 @@
 appId: com.reviel.android
 tags:
-  - crosscutting
+  - cross-cutting
 ---
 - clearState
 - launchApp:

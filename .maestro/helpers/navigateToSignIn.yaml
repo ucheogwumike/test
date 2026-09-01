@@ -1,0 +1,13 @@
+appId: com.reviel.android
+---
+- clearState
+- launchApp:
+    clearState: true
+
+- waitForAnimationToEnd:
+    timeout: 8000
+
+- tapOn: "Sign In"
+
+- assertVisible:
+    text: "Welcome Back!"

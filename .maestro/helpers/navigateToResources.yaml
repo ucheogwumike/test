@@ -1,0 +1,9 @@
+appId: com.reviel.android
+---
+- runFlow: ./login.yaml
+
+- extendedWaitUntil:
+    visible: "Presence"
+    timeout: 15000
+
+- tapOn: "Resources"

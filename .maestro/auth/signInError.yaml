@@ -1,20 +1,10 @@
 appId: com.reviel.android
 tags:
   - auth
-  - signin
+  - sign-in
   - validation
 ---
-- clearState
-- launchApp:
-    clearState: true
-
-- waitForAnimationToEnd:
-    timeout: 8000
-
-- tapOn: "Sign In"
-
-- assertVisible:
-    text: "Welcome Back!"
+- runFlow: ../helpers/navigateToSignIn.yaml
 
 - tapOn: "Sign In"
 

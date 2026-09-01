@@ -1,7 +1,7 @@
 appId: com.reviel.android
 tags:
   - tabs
-  - resources
+  - resources-tab
 ---
 - clearState
 - launchApp:

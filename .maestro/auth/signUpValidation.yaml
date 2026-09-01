@@ -1,20 +1,10 @@
 appId: com.reviel.android
 tags:
   - auth
-  - signup
+  - sign-up
   - validation
 ---
-- clearState
-- launchApp:
-    clearState: true
-
-- waitForAnimationToEnd:
-    timeout: 8000
-
-- tapOn: "Begin"
-
-- assertVisible:
-    text: "Create your Reviel account"
+- runFlow: ../helpers/navigateToSignup.yaml
 
 - tapOn: "Create account with email"
 

@@ -2,25 +2,7 @@ appId: com.reviel.android
 tags:
   - settings
 ---
-- clearState
-- launchApp:
-    clearState: true
-
-- waitForAnimationToEnd:
-    timeout: 8000
-
-- runFlow: ../helpers/login.yaml
-
-- extendedWaitUntil:
-    visible: "Presence"
-    timeout: 15000
-
-- tapOn:
-    point: "90%,5%"
-
-- extendedWaitUntil:
-    visible: "Settings"
-    timeout: 5000
+- runFlow: ../helpers/openSettingsDrawer.yaml
 
 - assertVisible:
     text: "Edit Profile"
@@ -40,5 +22,4 @@ tags:
 - assertVisible:
     text: "Sign Out"
 
-- tapOn:
-    point: "10%,5%"
+- runFlow: ../helpers/navigateBackToSettings.yaml

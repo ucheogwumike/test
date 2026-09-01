@@ -1,22 +1,9 @@
 appId: com.reviel.android
 tags:
   - resources
-  - reachout
+  - reach-out
 ---
-- clearState
-- launchApp:
-    clearState: true
-
-- waitForAnimationToEnd:
-    timeout: 8000
-
-- runFlow: ../helpers/login.yaml
-
-- extendedWaitUntil:
-    visible: "Presence"
-    timeout: 15000
-
-- tapOn: "Resources"
+- runFlow: ../helpers/navigateToResources.yaml
 
 - extendedWaitUntil:
     visible: "Reach Out"
@@ -52,9 +39,4 @@ tags:
 - assertVisible:
     text: "Send SMS"
 
-- tapOn:
-    point: "10%,5%"
-
-- extendedWaitUntil:
-    visible: "Resources"
-    timeout: 5000
+- runFlow: ../helpers/navigateBackToResources.yaml

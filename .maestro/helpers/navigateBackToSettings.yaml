@@ -1,0 +1,8 @@
+appId: com.reviel.android
+---
+- tapOn:
+    point: "10%,5%"
+
+- extendedWaitUntil:
+    visible: "Settings"
+    timeout: 5000
