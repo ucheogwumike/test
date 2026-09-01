@@ -23,6 +23,38 @@ jobs:
     timeout-minutes: 30
 
     steps:
+      - name: Free disk space aggressively
+        run: |
+          echo "=== Disk space before cleanup ==="
+          df -h
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /opt/ghc
+          sudo rm -rf /opt/hostedtoolcache/CodeQL
+          sudo rm -rf /usr/local/share/boost
+          sudo rm -rf /opt/microsoft
+          sudo rm -rf /opt/google
+          sudo rm -rf /opt/az
+          sudo rm -rf /usr/share/miniconda
+          sudo rm -rf /usr/local/share/chromium
+          sudo rm -rf /usr/local/share/powershell
+          sudo rm -rf /usr/local/lib/android/sdk/ndk
+          sudo rm -rf /usr/local/lib/android/sdk/platforms
+          sudo rm -rf /usr/local/lib/android/sdk/build-tools
+          sudo rm -rf /usr/local/lib/android/sdk/cmdline-tools
+          sudo rm -rf /usr/local/lib/android/sdk/emulator
+          sudo rm -rf /usr/local/lib/android/sdk/tools
+          sudo rm -rf /opt/actionarchivecache
+          sudo rm -rf /opt/hostedtoolcache
+          sudo rm -rf /usr/local/share/boost
+          sudo rm -rf /usr/share/swift
+          sudo rm -rf /usr/local/graalvm
+          sudo rm -rf /usr/local/.ghcup
+          sudo rm -rf /usr/local/share/chromium
+          sudo rm -rf /usr/local/lib/node_modules
+          docker image prune --all --force
+          sudo apt-get clean
+          df -h
+
       - uses: actions/checkout@v4
 
       - name: Set up JDK 17
@@ -41,26 +73,18 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Free space after npm install
+        run: |
+          rm -rf ~/.cache/ms-playwright
+          rm -rf ~/.cache/pip
+          rm -rf /tmp/*
+          df -h
+
       - name: Download APK artifact
         uses: actions/download-artifact@v4
         with:
           name: debug-apk
           path: ./apk
-
-      - name: Free disk space for emulator
-        run: |
-          sudo rm -rf /usr/share/dotnet
-          sudo rm -rf /opt/ghc
-          sudo rm -rf /opt/hostedtoolcache/CodeQL
-          sudo rm -rf /usr/local/share/boost
-          sudo rm -rf /opt/microsoft
-          sudo rm -rf /opt/google
-          sudo rm -rf /opt/az
-          sudo rm -rf /usr/share/miniconda
-          sudo rm -rf /usr/local/share/chromium
-          sudo rm -rf /usr/local/share/powershell
-          sudo rm -rf /usr/local/lib/android/sdk/ndk
-          docker image prune --all --force
 
       - name: Enable KVM for emulator acceleration
         run: |
