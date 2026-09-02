@@ -347,7 +347,10 @@ module.exports = {
         '@kingstinct/react-native-healthkit',
         {
           NSHealthShareUsageDescription: 'Reviel reads your steps, heart rate, HRV, and sleep to understand your energy and recovery cycles.',
-          NSHealthUpdateUsageDescription: false,
+          // Apple's binary scanner flags the linked HKHealthStore write APIs
+          // even though the app never calls them, and rejects uploads (error
+          // 90683) without this string — so it must be present regardless.
+          NSHealthUpdateUsageDescription: 'Reviel does not write any data to Health.',
           background: false,
         },
       ],
