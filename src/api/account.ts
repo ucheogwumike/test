@@ -17,6 +17,7 @@ import type {
   UnifiedSubscriptionStatus,
   GooglePlayStatus,
   GooglePlayPlan,
+  AppleVerifyPayload,
   CouponInfo,
   BillingPlansCatalogue,
   CheckinTimer,
@@ -377,4 +378,18 @@ export const googlePlayApi = {
   // The backend's Play product_id → plan key/tier mapping.
   getPlans: () =>
     apiClient.get<Enveloped<{ plans: GooglePlayPlan[] }>>('/api/account/v1/google-play/plans'),
+};
+
+// ─── Apple App Store ─────────────────────────────────────────────────────────
+
+export const appleApi = {
+  // Hands a completed StoreKit 2 purchase to the backend, which re-verifies the
+  // signed transaction against Apple directly and returns the unified status.
+  // Same contract as googlePlayApi.verify: idempotent, and a 409
+  // { code: 'subscription_already_active' } means active on ANOTHER provider.
+  verify: (payload: AppleVerifyPayload) =>
+    apiClient.post<Enveloped<UnifiedSubscriptionStatus>>(
+      '/api/account/v1/apple/verify',
+      payload,
+    ),
 };

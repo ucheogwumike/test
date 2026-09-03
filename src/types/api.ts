@@ -115,9 +115,30 @@ export interface UnifiedSubscriptionStatus {
    *  SubscriptionStatus and only needs `is_active` from here. */
   stripe?: Record<string, unknown>;
   googlePlay?: GooglePlayBlock;
-  applePay?: Record<string, unknown>;
+  applePay?: AppStoreBlock;
   /** True when the user is active on *any* provider. */
   subscription_status: boolean;
+}
+
+/**
+ * The Apple App Store block of the unified status, mirroring GooglePlayBlock's
+ * shape (per the backend's /apple/verify contract: "same shape as
+ * /google-play/verify"). Every field optional for the same reason — a user
+ * who's never bought on this provider gets back `{}`.
+ */
+export interface AppStoreBlock {
+  plan_key?: string;
+  plan?: string;
+  plan_name?: string;
+  tier?: number;
+  is_active?: boolean;
+  subscription_state?: string;
+  expiry_time?: string | null;
+  start_time?: string | null;
+  auto_renew_enabled?: boolean;
+  product_id?: string;
+  /** StoreKit 2's original transaction identifier — Apple's analogue of Play's purchase_token. */
+  original_transaction_id?: string;
 }
 
 // ─── Subscriptions: Google Play ──────────────────────────────────────────────
@@ -162,6 +183,18 @@ export interface GooglePlayPlan {
  */
 export interface GooglePlayVerifyPayload {
   purchase_token: string;
+}
+
+/**
+ * Body of POST /api/account/v1/apple/verify. `jws_representation` is expo-iap's
+ * `purchase.purchaseToken` on iOS (the signed StoreKit 2 transaction) — the
+ * backend re-verifies it against Apple directly, so nothing else the client
+ * could send would be trusted. `transaction_id` is accepted as a fallback when
+ * the JWS isn't available.
+ */
+export interface AppleVerifyPayload {
+  jws_representation?: string;
+  transaction_id?: string;
 }
 
 export interface CouponInfo {

@@ -1,10 +1,11 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
-import { billingApi, googlePlayApi, subscriptionApi } from '../../api/account';
+import { appleApi, billingApi, googlePlayApi, subscriptionApi } from '../../api/account';
 import type {
   SubscriptionStatus,
   UnifiedSubscriptionStatus,
   CouponInfo,
   BillingPlan,
+  AppleVerifyPayload,
 } from '../../types/api';
 
 interface BillingState {
@@ -50,8 +51,13 @@ function statusFromUnified(
   unified: UnifiedSubscriptionStatus,
   previous: SubscriptionStatus | null,
 ): SubscriptionStatus {
+  // Same field shape on both blocks (see AppStoreBlock in types/api.ts), so one
+  // branch below covers whichever store provider is actually active.
   const play = unified.googlePlay ?? {};
-  if (!play.is_active) {
+  const apple = unified.applePay ?? {};
+  const active = play.is_active ? play : apple.is_active ? apple : null;
+
+  if (!active) {
     return previous
       ? { ...previous, is_active: unified.subscription_status }
       : {
@@ -62,13 +68,16 @@ function statusFromUnified(
   }
 
   return {
-    plan: (play.plan_key ?? play.plan ?? 'elite') as SubscriptionStatus['plan'],
-    tier: play.tier ?? 1,
-    status: play.subscription_state === 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD' ? 'past_due' : 'active',
+    plan: (active.plan_key ?? active.plan ?? 'elite') as SubscriptionStatus['plan'],
+    tier: active.tier ?? 1,
+    // 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD' is a Play-specific state string;
+    // Apple's grace-period signal isn't reflected here yet, so an Apple
+    // subscription in billing retry currently reads as plain 'active'.
+    status: active.subscription_state === 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD' ? 'past_due' : 'active',
     is_active: true,
-    // Play has no "cancel at period end" flag; auto-renew off is the equivalent.
-    cancel_at_period_end: play.auto_renew_enabled === false,
-    current_period_end: play.expiry_time ?? null,
+    // Neither store has a "cancel at period end" flag; auto-renew off is the equivalent.
+    cancel_at_period_end: active.auto_renew_enabled === false,
+    current_period_end: active.expiry_time ?? null,
     trial_end: null,
   };
 }
@@ -212,6 +221,32 @@ export const verifyGooglePlayPurchase = createAsyncThunk<UnifiedSubscriptionStat
   },
 );
 
+// Hands a completed StoreKit 2 purchase to the backend, which re-verifies the
+// signed transaction against Apple directly and writes the entitlement. Same
+// contract as verifyGooglePlayPurchase: the store client is never the source
+// of truth, and the caller must not call finishTransaction() until this
+// resolves, or a rejected purchase would be finished anyway.
+export const verifyApplePurchase = createAsyncThunk<UnifiedSubscriptionStatus, AppleVerifyPayload>(
+  'billing/verifyApple',
+  async (payload, { rejectWithValue }) => {
+    try {
+      const { data } = await appleApi.verify(payload);
+      const unified = data.data ?? (data as UnifiedSubscriptionStatus);
+      if (typeof unified?.subscription_status !== 'boolean') {
+        return rejectWithValue(data.message || 'Could not verify your purchase');
+      }
+      return unified;
+    } catch (e: any) {
+      const body = e?.response?.data;
+      console.log('[billing] apple verify error:', body ?? e?.message ?? e);
+      if (body?.code === 'subscription_already_active' || e?.response?.status === 409) {
+        return rejectWithValue('You already have an active subscription on this account.');
+      }
+      return rejectWithValue(body?.message ?? 'Could not verify your purchase');
+    }
+  },
+);
+
 // Create a Stripe billing portal session (change plan, update card, cancel);
 // returns the hosted URL for the caller to open.
 export const openBillingPortal = createAsyncThunk<string, void>(
@@ -303,6 +338,16 @@ const billingSlice = createSlice({
        s.isDebugStatus = false;
      })
      .addCase(verifyGooglePlayPurchase.rejected,  (s, a) => { s.checkoutLoading = false; s.error = a.payload as string; })
+
+     .addCase(verifyApplePurchase.pending,   (s) => { s.checkoutLoading = true;  s.error = null; })
+     .addCase(verifyApplePurchase.fulfilled, (s, a) => {
+       s.checkoutLoading = false;
+       // Server-validated against Apple — authoritative, so no polling follows.
+       s.unified = a.payload;
+       s.status = statusFromUnified(a.payload, s.status);
+       s.isDebugStatus = false;
+     })
+     .addCase(verifyApplePurchase.rejected,  (s, a) => { s.checkoutLoading = false; s.error = a.payload as string; })
 
      .addCase(validateCoupon.pending,   (s) => { s.couponLoading = true;  s.error = null; })
      .addCase(validateCoupon.fulfilled, (s) => { s.couponLoading = false; })

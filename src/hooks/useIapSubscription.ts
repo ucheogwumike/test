@@ -12,7 +12,7 @@ import {
 } from 'expo-iap';
 import { useAppDispatch } from './useAppDispatch';
 import { useAppSelector } from './useAppSelector';
-import { fetchUnifiedStatus, verifyGooglePlayPurchase } from '../store/slices/billingSlice';
+import { fetchUnifiedStatus, verifyApplePurchase, verifyGooglePlayPurchase } from '../store/slices/billingSlice';
 import { ALL_IAP_SKUS, ANDROID_SUBSCRIPTION_ID, planForPlanId, planIdForPlan } from '../constants/iap';
 import type { UnifiedSubscriptionStatus } from '../types/api';
 
@@ -56,17 +56,13 @@ function pickOfferToken(product: ProductSubscription, basePlanId: string): strin
  * Store-native subscription purchases via expo-iap — this replaces the old
  * Stripe Apple Pay / Google Pay wallet sheet.
  *
- * **Android only.** The backend verifies against the Play Developer API and has
- * no App Store counterpart, so iOS purchases are refused at finalise() rather
- * than sent somewhere that can't check them.
- *
- * Entitlement comes from the server, never from the store client: the
- * purchaseToken is POSTed to /google-play/verify, and only once the backend
- * confirms it do we call finishTransaction(). The backend also *acknowledges*
- * the purchase with Google, which is the step that stops the 3-day auto-refund
- * — finishTransaction() here only clears it from the local queue. Leaving a
- * purchase unfinished is safe: Play re-delivers it on the next launch, which is
- * why verification failures deliberately skip it.
+ * Entitlement comes from the server, never from the store client: the purchase
+ * is POSTed to /google-play/verify (Android) or /apple/verify (iOS), and only
+ * once the backend confirms it do we call finishTransaction(). On Android the
+ * backend also *acknowledges* the purchase with Google, which is the step that
+ * stops the 3-day auto-refund — finishTransaction() here only clears it from
+ * the local queue. Leaving a purchase unfinished is safe: the store re-delivers
+ * it on the next launch, which is why verification failures deliberately skip it.
  *
  * `subscribe()` resolves the same shape the old payWithWallet() did, so callers
  * keep their existing "start → await → confirm" flow.
@@ -96,28 +92,30 @@ export function useIapSubscription() {
       return;
     }
 
-    // The backend verifies against the Play Developer API only — there is no
-    // App Store equivalent yet, so an iOS receipt has nowhere to go. Fail
-    // rather than post a StoreKit JWS to the Google endpoint, and leave the
-    // transaction unfinished so it can be verified once Apple support lands.
-    if (Platform.OS !== 'android') {
-      console.log('[IAP] ios purchase with no backend verification endpoint', purchase.productId);
-      settle({ outcome: 'failed', message: 'Purchases aren\'t supported on this device yet.' });
-      return;
+    // The token is the entire request either way: the backend re-reads product,
+    // plan, expiry and renewal state directly from the store, so there is
+    // nothing else to send and nothing the client could claim that would be
+    // trusted.
+    let res;
+    if (Platform.OS === 'ios') {
+      // expo-iap surfaces the signed StoreKit 2 transaction (the JWS) through
+      // the same `purchaseToken` field Android's purchase token occupies;
+      // `transactionId` is always present on a PurchaseIOS as a fallback.
+      res = await dispatch(verifyApplePurchase(
+        purchase.purchaseToken
+          ? { jws_representation: purchase.purchaseToken }
+          : { transaction_id: purchase.transactionId ?? undefined },
+      ));
+    } else {
+      const token = purchase.purchaseToken;
+      if (!token) {
+        console.log('[IAP] purchase with no token', purchase.productId);
+        settle({ outcome: 'failed', message: "We couldn't read that purchase. Please contact support." });
+        return;
+      }
+      res = await dispatch(verifyGooglePlayPurchase(token));
     }
-
-    const token = purchase.purchaseToken;
-    if (!token) {
-      console.log('[IAP] purchase with no token', purchase.productId);
-      settle({ outcome: 'failed', message: "We couldn't read that purchase. Please contact support." });
-      return;
-    }
-
-    // The token is the entire request: the backend re-reads product, plan,
-    // expiry and renewal state from Google, so there is nothing else to send
-    // and nothing the client could claim that would be trusted.
-    const res = await dispatch(verifyGooglePlayPurchase(token));
-    console.log('[IAP] verifyGooglePlayPurchase ->', JSON.stringify(res.payload ?? (res as any).error));
+    console.log('[IAP] verify purchase ->', JSON.stringify(res.payload ?? (res as any).error));
 
     if ((res as any).meta?.requestStatus === 'rejected') {
       // Deliberately NOT finished — we retry on the next launch when the store
@@ -266,16 +264,14 @@ export function useIapSubscription() {
 
   /**
    * Silent background reconciliation — unlike restore(), this is not a user
-   * action and never surfaces an alert. Re-delivers anything Google Play
-   * still considers unfinished (e.g. a purchase that charged the card but
-   * never reached /google-play/verify, whether from a dropped network call
-   * or a killed app) and pushes it through finalise() again, which is safe
-   * to call repeatedly since the backend's verify endpoint is idempotent.
+   * action and never surfaces an alert. Re-delivers anything the store still
+   * considers unfinished (e.g. a purchase that charged the card but never
+   * reached the verify endpoint, whether from a dropped network call or a
+   * killed app) and pushes it through finalise() again, which is safe to call
+   * repeatedly since the backend's verify endpoints are idempotent.
    * Call this on screen mount/refresh rather than only at purchase time.
    */
   const reconcilePurchases = useCallback(async () => {
-    if (Platform.OS !== 'android') return; // no backend verification endpoint for iOS yet
-
     let purchases: Purchase[] = [];
     try {
       purchases = (await getAvailablePurchases()) ?? [];
