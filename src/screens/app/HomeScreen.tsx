@@ -314,7 +314,6 @@ export default function HomeScreen() {
           <KeyboardAvoidingView
             style={styles.content}
             behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-            keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 88}
           >
             {renderTab()}
           </KeyboardAvoidingView>

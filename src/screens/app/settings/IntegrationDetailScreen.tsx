@@ -247,8 +247,29 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
     return () => sub.remove();
   }, [service]);
 
-  const handleHealthConnect = async (source: HealthSource) => {
+  const pendingHealthSourceRef = useRef<HealthSource | null>(null);
+
+  const handleSourceOptionPress = (source: HealthSource) => {
+    if (Platform.OS === 'ios' && source === 'healthkit') {
+      // iOS won't present the HealthKit permission sheet while this picker
+      // Modal is still mid-dismiss-animation — it silently queues it, which
+      // reads as a long delay. Defer the actual connect call until the
+      // Modal's onDismiss fires (iOS-only callback for "fully closed").
+      pendingHealthSourceRef.current = source;
+      setSourcePickerVisible(false);
+      return;
+    }
     setSourcePickerVisible(false);
+    handleHealthConnect(source);
+  };
+
+  const handleSourcePickerDismissed = () => {
+    const source = pendingHealthSourceRef.current;
+    pendingHealthSourceRef.current = null;
+    if (source) handleHealthConnect(source);
+  };
+
+  const handleHealthConnect = async (source: HealthSource) => {
     connectingSourceRef.current = source;
     setConnecting(true);
 
@@ -466,6 +487,7 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
         animationType="fade"
         visible={sourcePickerVisible}
         onRequestClose={() => setSourcePickerVisible(false)}
+        onDismiss={handleSourcePickerDismissed}
       >
         <Pressable style={styles.pickerBackdrop} onPress={() => setSourcePickerVisible(false)}>
           <Pressable style={styles.pickerCard}>
@@ -477,7 +499,7 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
                 <TouchableOpacity
                   key={opt.source}
                   style={styles.sourceOption}
-                  onPress={() => handleHealthConnect(opt.source)}
+                  onPress={() => handleSourceOptionPress(opt.source)}
                   activeOpacity={0.75}
                 >
                   <View style={styles.sourceIconWrap}>
