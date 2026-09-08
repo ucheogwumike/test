@@ -9,8 +9,8 @@ interface Props {
 }
 
 // Shown right after a successful subscribe/checkout, before handing off into
-// the app — see PaywallScreen/PremiumPlansScreen, which defer enterApp() to
-// this screen's button instead of calling it immediately on payment success.
+// the app — see PaywallScreen, which defers enterApp() to this screen's
+// button instead of calling it immediately on payment success.
 export default function PaymentSuccessScreen({ onContinue }: Props) {
   const insets = useSafeAreaInsets();
 

@@ -14,7 +14,6 @@ import YoureInScreen           from '../screens/auth/YoureInScreen';
 import OnboardingChatScreen    from '../screens/auth/OnboardingChatScreen';
 import OnboardingLoadingScreen from '../screens/auth/OnboardingLoadingScreen';
 import PaywallScreen           from '../screens/auth/PaywallScreen';
-import PremiumPlansScreen      from '../screens/auth/PremiumPlansScreen';
 import ForgotPasswordScreen    from '../screens/auth/ForgotPasswordScreen';
 import ResetPasswordScreen     from '../screens/auth/ResetPasswordScreen';
 
@@ -64,7 +63,6 @@ export default function AuthNavigator() {
         options={{ gestureEnabled: false }} />
       <Stack.Screen name="Paywall"      component={PaywallScreen}
         options={{ gestureEnabled: false }} />
-      <Stack.Screen name="PremiumPlans" component={PremiumPlansScreen} />
       <Stack.Screen name="ForgotPassword"  component={ForgotPasswordScreen} />
       <Stack.Screen name="ResetPassword"   component={ResetPasswordScreen} />
     </Stack.Navigator>

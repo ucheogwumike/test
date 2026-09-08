@@ -20,7 +20,6 @@ export type AuthStackParamList = {
     supportCircle: string[];
   };
   Paywall: undefined;
-  PremiumPlans: undefined;
   ForgotPassword: undefined;
   ResetPassword: { token: string; userId: string };
   PatternAfterOnboarding: undefined;
@@ -42,7 +41,6 @@ export type YoureInScreenProps          = NativeStackScreenProps<AuthStackParamL
 export type OnboardingChatScreenProps    = NativeStackScreenProps<AuthStackParamList, 'OnboardingChat'>;
 export type OnboardingLoadingScreenProps = NativeStackScreenProps<AuthStackParamList, 'OnboardingLoading'>;
 export type PaywallScreenProps           = NativeStackScreenProps<AuthStackParamList, 'Paywall'>;
-export type PremiumPlansScreenProps      = NativeStackScreenProps<AuthStackParamList, 'PremiumPlans'>;
 export type ForgotPasswordScreenProps    = NativeStackScreenProps<AuthStackParamList, 'ForgotPassword'>;
 export type ResetPasswordScreenProps     = NativeStackScreenProps<AuthStackParamList, 'ResetPassword'>;
 export type PatternAfterOnboardingScreenProps = NativeStackScreenProps<AuthStackParamList, 'PatternAfterOnboarding'>;

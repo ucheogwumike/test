@@ -9,6 +9,7 @@ import {
   Platform,
   ScrollView,
   ActivityIndicator,
+  Linking,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -22,6 +23,9 @@ import {
 } from "../../store/slices/authSlice";
 import { authApi } from "../../api/auth";
 import type { SignUpScreenProps } from "../../types/navigation";
+
+const PRIVACY_URL = "https://www.reviel.app/privacy";
+const TERMS_URL = "https://www.reviel.app/terms";
 
 export default function SignUpScreen({ navigation }: SignUpScreenProps) {
   const insets = useSafeAreaInsets();
@@ -83,6 +87,10 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
     }
   };
 
+
+  const openLink = (url: string) => {
+    Linking.openURL(url).catch(() => {});
+  };
 
   const displayError = localError || error;
 
@@ -215,9 +223,14 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
             )}
           </View>
           <Text style={styles.termsText}>
-            By continuing, you agree with our{" "}
-            <Text style={styles.termsLink}>Terms of Use</Text> and{" "}
-            <Text style={styles.termsLink}>Privacy Policy</Text>
+            I am 18 or older and agree to the{" "}
+            <Text style={styles.termsLink} onPress={() => openLink(TERMS_URL)}>
+              Terms of Use
+            </Text>{" "}
+            and{" "}
+            <Text style={styles.termsLink} onPress={() => openLink(PRIVACY_URL)}>
+              Privacy Policy
+            </Text>
           </Text>
         </TouchableOpacity>
 

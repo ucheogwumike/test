@@ -18,6 +18,15 @@ import type { PaywallScreenProps } from '../../types/navigation';
 
 const STORE_LABEL = Platform.OS === 'ios' ? 'App Store' : 'Google Play';
 
+interface PlanOption {
+  key: string;
+  name: string;
+  price: string;
+  unit: string;
+  sub: string;
+  badge?: string;
+}
+
 const REMINDERS: { icon: string; title: string; body: string }[] = [
   { icon: 'notifications-outline', title: "We'll remind you first", body: 'A note 2 days before your 14 days end. Never a surprise charge.' },
   { icon: 'calendar-outline',      title: 'Cancel in one tap',       body: 'Anytime, right from settings, before your regular plan begins.' },
@@ -29,10 +38,12 @@ const FEATURES = [
   'Understand what pulls you off center',
   'Learn what actually brings you back',
   'Notice what returns you to yourself',
-  'I learn your rhythms and reach for you before the hard moments',
+  'I reach for you before the hard moments arrive',
+  "A bridge to real people, for when I'm not enough",
+  'I learn who you are, and grow with you over time',
 ];
 
-export default function PaywallScreen({ navigation }: PaywallScreenProps) {
+export default function PaywallScreen({}: PaywallScreenProps) {
   const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
   const [busy, setBusy] = useState(false);
@@ -50,8 +61,10 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
     setModal({ visible: true, title, message, buttons: [{ label: 'OK' }] });
 
   const plans = useAppSelector(s => s.billing.plans);
+  const plansLoading = useAppSelector(s => s.billing.plansLoading);
   const { iapReady, subscribe, redeemCode, reconcilePurchases } = useIapSubscription();
   const [refreshing, setRefreshing] = useState(false);
+  const [plan, setPlan] = useState<string>('');
   useEffect(() => {
     dispatch(fetchPlans());
   }, [dispatch]);
@@ -75,12 +88,22 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
     setRefreshing(false);
   };
 
-  // Entry-level paid plan (lowest tier above "free") — this screen's quick-start
-  // CTA always offers that one; "Choose a plan" is where the user picks another.
-  const defaultPlan = useMemo(
-    () => plans.filter(p => p.key !== 'free').sort((a, b) => a.tier - b.tier)[0],
-    [plans],
-  );
+  // Live catalogue, paid plans only, cheapest first.
+  const planOptions = useMemo<PlanOption[]>(() => {
+    const paid = plans.filter(p => p.key !== 'free').sort((a, b) => a.tier - b.tier);
+    return paid.map((p, i) => ({
+      key: p.key,
+      name: p.name,
+      price: `$${p.price.amount.toFixed(2)}`,
+      unit: p.price.interval ? ` / ${p.price.interval}` : '',
+      sub: p.trial_days > 0 ? `${p.trial_days} days for $1` : 'No trial',
+      badge: i === paid.length - 1 && paid.length > 1 ? 'Most Popular' : undefined,
+    }));
+  }, [plans]);
+
+  useEffect(() => {
+    if (!plan && planOptions.length > 0) setPlan(planOptions[0].key);
+  }, [planOptions, plan]);
 
   const enterApp = () => {
     dispatch(confirmAuth());
@@ -110,9 +133,9 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
   };
 
   const startTrial = async (coupon?: string) => {
-    if (!defaultPlan) { showAlert('Checkout', 'Plans are still loading — try again in a moment.'); return; }
+    if (!plan) { showAlert('Checkout', 'Plans are still loading — try again in a moment.'); return; }
     setBusy(true);
-    const res = await dispatch(startCheckout({ plan: defaultPlan.key, coupon }));
+    const res = await dispatch(startCheckout({ plan, coupon }));
     if ((res as any).meta?.requestStatus === 'rejected') {
       setBusy(false);
       const msg = (res.payload as string) ?? 'Could not start checkout';
@@ -166,9 +189,9 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
   // resolves 'success' after the backend has validated the receipt, so the
   // status in Redux is already correct by the time we get here.
   const subscribeWithStore = async () => {
-    if (!defaultPlan) { showAlert('Subscribe', 'Plans are still loading — try again in a moment.'); return; }
+    if (!plan) { showAlert('Subscribe', 'Plans are still loading — try again in a moment.'); return; }
     setBusy(true);
-    const { outcome, message } = await subscribe(defaultPlan.key);
+    const { outcome, message } = await subscribe(plan);
     setBusy(false);
 
     if (outcome === 'cancelled') return;
@@ -258,42 +281,60 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
           ))}
         </View>
 
-        <View style={styles.priceRow}>
-          <View style={styles.priceCard}>
-            <Text style={styles.priceCardLabel}>Monthly</Text>
-            <Text style={styles.priceCardValue}>
-              $14.99<Text style={styles.priceCardUnit}> / month</Text>
-            </Text>
-          </View>
-          <View style={[styles.priceCard, styles.priceCardHighlighted]}>
-            <View style={styles.bestValueBadge}>
-              <Text style={styles.bestValueText}>Best value</Text>
-            </View>
-            <Text style={styles.priceCardLabel}>Yearly</Text>
-            <Text style={styles.priceCardValue}>
-              $89.99<Text style={styles.priceCardUnit}> / year</Text>
-            </Text>
-          </View>
-        </View>
+        {planOptions.length === 0 ? (
+          plansLoading
+            ? <ActivityIndicator size="small" color="#ffffff" style={{ marginBottom: 14 }} />
+            : <Text style={styles.cancelNote}>Couldn't load plans right now.</Text>
+        ) : (
+          planOptions.map(opt => {
+            const active = plan === opt.key;
+            return (
+              <TouchableOpacity
+                key={opt.key}
+                style={[styles.planCard, active && styles.planCardActive]}
+                activeOpacity={0.85}
+                onPress={() => setPlan(opt.key)}
+              >
+                {opt.badge && (
+                  <View style={styles.mostPopular}>
+                    <Text style={styles.mostPopularText}>{opt.badge}</Text>
+                  </View>
+                )}
+                <View style={styles.planTopRow}>
+                  <View style={[styles.radio, active && styles.radioActive]}>
+                    {active && <View style={styles.radioDot} />}
+                  </View>
+                  <Text style={styles.planLabel}>{opt.name}</Text>
+                </View>
+                <View style={styles.planBottomRow}>
+                  <Text style={styles.planPrice}>
+                    {opt.price}<Text style={styles.planPriceUnit}>{opt.unit}</Text>
+                  </Text>
+                  <Text style={styles.planBilling}>{opt.sub}</Text>
+                </View>
+              </TouchableOpacity>
+            );
+          })
+        )}
 
         <Text style={styles.cancelNote}>Cancel anytime before your regular plan begins</Text>
 
         <View style={styles.footer}>
           {/* <TouchableOpacity
-            style={[styles.primaryBtn, (busy || !defaultPlan) && { opacity: 0.6 }]}
+            style={[styles.primaryBtn, (busy || !plan) && { opacity: 0.6 }]}
             onPress={() => startTrial()}
             activeOpacity={0.85}
-            disabled={busy || !defaultPlan}
+            disabled={busy || !plan}
           >
             {busy
               ? <ActivityIndicator size="small" color="#1b3f6a" />
               : <Text style={styles.primaryBtnText}>Start 14 days — $1 today</Text>}
           </TouchableOpacity> */}
           <TouchableOpacity
-            style={[styles.walletBtn, { paddingVertical: 16 }, (busy || !defaultPlan || !iapReady) && { opacity: 0.6 }]}
+            style={[styles.walletBtn, { paddingVertical: 16 }, (busy || !plan || !iapReady) && { opacity: 0.6 }]}
             onPress={subscribeWithStore}
             activeOpacity={0.85}
-            disabled={busy || !defaultPlan || !iapReady}
+            disabled={busy || !plan || !iapReady}
           >
             <View style={styles.walletBtnRow}>
               {Platform.OS === 'ios'
@@ -310,14 +351,6 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
           >
             <Text style={styles.walletBtnText}>Pay with Coupon</Text>
           </TouchableOpacity> */}
-          <TouchableOpacity
-            style={styles.secondaryBtn}
-            onPress={() => navigation.navigate('PremiumPlans')}
-            activeOpacity={0.7}
-            disabled={busy}
-          >
-            <Text style={styles.secondaryBtnText}>Choose a plan</Text>
-          </TouchableOpacity>
           {/* <TouchableOpacity
             style={styles.signOutBtn}
             onPress={redeemStoreCode}
@@ -338,12 +371,13 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
             <TouchableOpacity
               style={styles.signOutBtn}
               onPress={() => {
-                if (!defaultPlan) return; // plans still loading — button is disabled below
-                dispatch(debugForceActiveSubscription(defaultPlan));
+                const selectedPlan = plans.find(p => p.key === plan);
+                if (!selectedPlan) return; // plans still loading — button is disabled below
+                dispatch(debugForceActiveSubscription(selectedPlan));
                 enterApp();
               }}
               activeOpacity={0.7}
-              disabled={busy || !defaultPlan}
+              disabled={busy || !plan}
             >
               <Text style={styles.signOutBtnText}>Skip for now (dev only)</Text>
             </TouchableOpacity>
@@ -482,31 +516,40 @@ const styles = StyleSheet.create({
   },
   featureText: { flex: 1, fontSize: 15, fontWeight: '600', color: '#ffffff' },
 
-  priceRow: { flexDirection: 'row', gap: 12, marginBottom: 20 },
-  priceCard: {
-    flex: 1,
-    backgroundColor: 'rgba(10,20,35,0.45)',
+  planCard: {
+    backgroundColor: 'rgba(10,20,35,0.4)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
-    borderRadius: 16,
+    borderColor: 'rgba(255,255,255,0.16)',
+    borderRadius: 18,
     padding: 18,
-    gap: 10,
+    marginBottom: 14,
+    gap: 14,
     overflow: 'hidden',
   },
-  priceCardHighlighted: { borderColor: GOLD },
-  bestValueBadge: {
+  planCardActive: { borderColor: GOLD },
+  mostPopular: {
     position: 'absolute',
     top: 0,
     right: 0,
     backgroundColor: GOLD,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderBottomLeftRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderBottomLeftRadius: 12,
   },
-  bestValueText: { fontSize: 10, fontWeight: '700', color: '#1b3f6a' },
-  priceCardLabel: { fontSize: 15, fontWeight: '700', color: '#ffffff' },
-  priceCardValue: { fontSize: 24, fontWeight: '800', color: '#ffffff' },
-  priceCardUnit: { fontSize: 13, fontWeight: '500', color: 'rgba(255,255,255,0.55)' },
+  mostPopularText: { fontSize: 11, fontWeight: '700', color: '#1b3f6a' },
+  planTopRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  radio: {
+    width: 22, height: 22, borderRadius: 11,
+    borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.4)',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  radioActive: { borderColor: GOLD },
+  radioDot: { width: 11, height: 11, borderRadius: 6, backgroundColor: GOLD },
+  planLabel: { flex: 1, fontSize: 17, fontWeight: '700', color: '#ffffff' },
+  planBottomRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
+  planPrice: { fontSize: 24, fontWeight: '800', color: '#ffffff' },
+  planPriceUnit: { fontSize: 13, fontWeight: '500', color: 'rgba(255,255,255,0.55)' },
+  planBilling: { fontSize: 12, color: 'rgba(255,255,255,0.5)' },
 
   cancelNote: { fontSize: 14, color: 'rgba(255,255,255,0.55)', textAlign: 'center', marginBottom: 22 },
 
@@ -528,8 +571,6 @@ const styles = StyleSheet.create({
   },
   walletBtnRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   walletBtnText: { fontSize: 15, fontWeight: '700', color: '#ffffff' },
-  secondaryBtn: { alignItems: 'center' },
-  secondaryBtnText: { fontSize: 16, fontWeight: '700', color: '#ffffff' },
   signOutBtn: { alignItems: 'center', marginTop: 4 },
   signOutBtnText: { fontSize: 14, fontWeight: '600', color: 'rgba(255,255,255,0.5)' },
 
