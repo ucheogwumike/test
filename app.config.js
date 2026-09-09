@@ -314,7 +314,7 @@ module.exports = {
       ],
     },
     android: {
-      versionCode: 16,
+      versionCode: 17,
       minSdkVersion: 26,
       // minSdk 26 means every device uses the adaptive icon, so this block —
       // not `icon` — is what actually shows in the launcher.
