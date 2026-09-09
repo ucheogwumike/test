@@ -175,6 +175,55 @@ export const calendarApi = {
     }),
 };
 
+// ─── Apple Calendar (EventKit, device-push) ──────────────────────────────────
+//
+// No OAuth: the iOS app reads events on-device via EventKit and POSTs them to
+// `sync`. The read endpoints below mirror calendarApi's shape so the rest of
+// the app can treat either source identically once connected.
+
+export interface AppleCalendarEventPayload {
+  id: string;
+  title: string;
+  start: string;
+  end: string;
+  is_all_day: boolean;
+}
+
+export const appleCalendarApi = {
+  sync: (events: AppleCalendarEventPayload[]) =>
+    apiClient.post<ApiEnvelope>('/api/account/v1/connect/apple/calendar/sync', { events }),
+
+  getStatus: () =>
+    apiClient.get<ApiEnvelope<{ is_connected: boolean }>>('/api/account/v1/connect/apple/calendar/status'),
+
+  disconnect: () =>
+    apiClient.delete<ApiEnvelope>('/api/account/v1/connect/apple/calendar/disconnect'),
+
+  getMeetings: (start_date: string, end_date: string, config?: AxiosRequestConfig) =>
+    apiClient.get<ApiEnvelope>('/api/account/v1/connect/apple/calendar/meetings', {
+      ...config,
+      params: { start_date, end_date },
+    }),
+
+  getMeetingDensity: (date: string, config?: AxiosRequestConfig) =>
+    apiClient.get<ApiEnvelope>('/api/account/v1/connect/apple/calendar/meeting-density', {
+      ...config,
+      params: { date },
+    }),
+
+  saveWorkDetails: (payload: WorkDetails) =>
+    apiClient.post<ApiEnvelope>('/api/account/v1/connect/apple/calendar/work-details', payload),
+
+  getWorkDetails: (config?: AxiosRequestConfig) =>
+    apiClient.get<ApiEnvelope<{ work_details: WorkDetails }>>('/api/account/v1/connect/apple/calendar/work-details', config),
+
+  getAfterHours: (start_date: string, end_date: string, config?: AxiosRequestConfig) =>
+    apiClient.get<ApiEnvelope>('/api/account/v1/connect/apple/calendar/after-hours', {
+      ...config,
+      params: { start_date, end_date },
+    }),
+};
+
 // ─── iTunes ───────────────────────────────────────────────────────────────────
 
 export const itunesApi = {

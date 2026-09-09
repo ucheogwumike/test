@@ -272,7 +272,7 @@ module.exports = {
       ],
     },
     android: {
-      versionCode: 14,
+      versionCode: 15,
       minSdkVersion: 26,
       // minSdk 26 means every device uses the adaptive icon, so this block —
       // not `icon` — is what actually shows in the launcher.
@@ -358,6 +358,12 @@ module.exports = {
         'expo-contacts',
         {
           contactsPermission: 'Allow Reviel to access your contacts so you can reach out to someone you trust.',
+        },
+      ],
+      [
+        'expo-calendar',
+        {
+          calendarPermission: 'Reviel reads your calendar events to detect meeting overload and after-hours work pressure.',
         },
       ],
       [

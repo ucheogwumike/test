@@ -16,7 +16,7 @@ import {
   fetchHealthDataOrigins,
   setHealthPrimaryOrigin,
 } from '../../../store/slices/integrationsSlice';
-import type { HealthSource } from '../../../store/slices/integrationsSlice';
+import type { HealthSource, CalendarSource } from '../../../store/slices/integrationsSlice';
 import SettingsHeader from './SettingsHeader';
 import AppModal from '../../../components/AppModal';
 import type { SettingsNavProps } from './types';
@@ -71,8 +71,10 @@ const SERVICE_CONFIG: Record<ServiceKey, ServiceConfig> = {
 
 // ── Source picker option ───────────────────────────────────────────────────────
 
+type SourceValue = HealthSource | CalendarSource;
+
 interface SourceOption {
-  source: HealthSource;
+  source: SourceValue;
   icon: string;
   title: string;
   desc: string;
@@ -82,7 +84,7 @@ interface SourceOption {
 // iOS instead reads on-device via Apple HealthKit, or via the Google account
 // REST API for wearables (Fitbit, Garmin, etc.) that sync to Google Fit's cloud
 // rather than writing into Apple Health.
-const SOURCE_OPTIONS: SourceOption[] = Platform.OS === 'ios'
+const HEALTH_SOURCE_OPTIONS: SourceOption[] = Platform.OS === 'ios'
   ? [
       {
         source: 'healthkit',
@@ -103,6 +105,32 @@ const SOURCE_OPTIONS: SourceOption[] = Platform.OS === 'ios'
         icon: 'phone-portrait-outline',
         title: 'Android Health Connect',
         desc: 'Read directly from this device. Works offline — no Google account needed after setup.',
+      },
+    ];
+
+// Apple Calendar (EventKit) is iOS-only — it reads events directly off the
+// device and pushes them to the backend, no Google account involved.
+const CALENDAR_SOURCE_OPTIONS: SourceOption[] = Platform.OS === 'ios'
+  ? [
+      {
+        source: 'apple_calendar',
+        icon: 'calendar-outline',
+        title: 'Apple Calendar',
+        desc: 'Read directly from this device via EventKit. No Google account needed.',
+      },
+      {
+        source: 'api',
+        icon: 'cloud-outline',
+        title: 'Google Calendar',
+        desc: 'Connect via your Google account.',
+      },
+    ]
+  : [
+      {
+        source: 'api',
+        icon: 'cloud-outline',
+        title: 'Google Calendar',
+        desc: 'Connect via your Google account.',
       },
     ];
 
@@ -198,7 +226,9 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
   };
 
   const wasConnecting      = useRef(false);
-  const connectingSourceRef = useRef<HealthSource | null>(null);
+  const connectingSourceRef = useRef<SourceValue | null>(null);
+
+  const sourceOptions = service === 'health' ? HEALTH_SOURCE_OPTIONS : CALENDAR_SOURCE_OPTIONS;
 
   const confirmDisconnect = async () => {
     setConfirmVisible(false);
@@ -223,14 +253,15 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
   useEffect(() => {
     const sub = AppState.addEventListener('change', async (state) => {
       if (state === 'active' && wasConnecting.current) {
-        // Health Connect and HealthKit complete inline in handleHealthConnect
-        // (their permission request may resolve without an app background→
-        // foreground round-trip, e.g. when re-connecting after a revoke). Only
-        // OAuth-style flows (calendar, or Google Health 'api') finish via this
-        // AppState return.
+        // Health Connect, HealthKit, and Apple Calendar complete inline in their
+        // connect handlers (their permission request may resolve without an app
+        // background→foreground round-trip, e.g. when re-connecting after a
+        // revoke). Only OAuth-style flows (Google Calendar, Google Health 'api')
+        // finish via this AppState return.
         if (
-          service === 'health'
-          && (connectingSourceRef.current === 'health_connect' || connectingSourceRef.current === 'healthkit')
+          (service === 'health'
+            && (connectingSourceRef.current === 'health_connect' || connectingSourceRef.current === 'healthkit'))
+          || (service === 'calendar' && connectingSourceRef.current === 'apple_calendar')
         ) return;
         wasConnecting.current = false;
         setConnecting(false);
@@ -247,26 +278,31 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
     return () => sub.remove();
   }, [service]);
 
-  const pendingHealthSourceRef = useRef<HealthSource | null>(null);
+  const pendingSourceRef = useRef<SourceValue | null>(null);
 
-  const handleSourceOptionPress = (source: HealthSource) => {
-    if (Platform.OS === 'ios' && source === 'healthkit') {
-      // iOS won't present the HealthKit permission sheet while this picker
-      // Modal is still mid-dismiss-animation — it silently queues it, which
-      // reads as a long delay. Defer the actual connect call until the
+  const connectWithSource = (source: SourceValue) => {
+    if (service === 'health') handleHealthConnect(source as HealthSource);
+    else handleCalendarConnect(source as CalendarSource);
+  };
+
+  const handleSourceOptionPress = (source: SourceValue) => {
+    if (Platform.OS === 'ios' && (source === 'healthkit' || source === 'apple_calendar')) {
+      // iOS won't present the HealthKit/EventKit permission sheet while this
+      // picker Modal is still mid-dismiss-animation — it silently queues it,
+      // which reads as a long delay. Defer the actual connect call until the
       // Modal's onDismiss fires (iOS-only callback for "fully closed").
-      pendingHealthSourceRef.current = source;
+      pendingSourceRef.current = source;
       setSourcePickerVisible(false);
       return;
     }
     setSourcePickerVisible(false);
-    handleHealthConnect(source);
+    connectWithSource(source);
   };
 
   const handleSourcePickerDismissed = () => {
-    const source = pendingHealthSourceRef.current;
-    pendingHealthSourceRef.current = null;
-    if (source) handleHealthConnect(source);
+    const source = pendingSourceRef.current;
+    pendingSourceRef.current = null;
+    if (source) connectWithSource(source);
   };
 
   const handleHealthConnect = async (source: HealthSource) => {
@@ -307,25 +343,41 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
     // listener above detects when the user returns from the browser and checks status.
   };
 
-  const handleCalendarConnect = async () => {
-    console.log('Connecting calendar...');
+  const handleCalendarConnect = async (source: CalendarSource) => {
+    connectingSourceRef.current = source;
     setConnecting(true);
     wasConnecting.current = true;
-    const result = await dispatch(connectCalendar());
-    console.log('Calendar connect result:', result);
+    const result = await dispatch(connectCalendar({ source }));
     if ((result as any).meta?.requestStatus === 'rejected') {
       setConnecting(false);
       wasConnecting.current = false;
+      connectingSourceRef.current = null;
+      return;
     }
+
+    if (source === 'apple_calendar') {
+      // EventKit's permission request + on-device sync have already resolved
+      // here, so completion is deterministic — don't wait on an AppState
+      // round-trip that may never come.
+      wasConnecting.current = false;
+      connectingSourceRef.current = null;
+      setConnecting(false);
+      const statusResult = await fetchStatus();
+      if ((statusResult.payload as any)?.connected === true) {
+        navigate('integration-success', {
+          title: config.successTitle,
+          desc:  config.successDesc,
+        });
+      }
+      return;
+    }
+
+    // source === 'api': connectCalendar opened an OAuth URL; the AppState
+    // listener above detects when the user returns from the browser and checks status.
   };
 
   const handleConnectPress = () => {
-    if (service === 'health') {
-      setSourcePickerVisible(true);
-    } else {
-      console.log('Connecting calendar...');
-      handleCalendarConnect();
-    }
+    setSourcePickerVisible(true);
   };
 
   return (
@@ -481,7 +533,7 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
         buttons={[{ label: 'Got it' }]}
       />
 
-      {/* ── Health source picker ──────────────────────────────────────────── */}
+      {/* ── Source picker ─────────────────────────────────────────────────── */}
       <Modal
         transparent
         animationType="fade"
@@ -491,11 +543,13 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
       >
         <Pressable style={styles.pickerBackdrop} onPress={() => setSourcePickerVisible(false)}>
           <Pressable style={styles.pickerCard}>
-            <Text style={styles.pickerTitle}>How should we read your health data?</Text>
+            <Text style={styles.pickerTitle}>
+              {service === 'health' ? 'How should we read your health data?' : 'How should we read your calendar?'}
+            </Text>
             <Text style={styles.pickerSubtitle}>Choose your preferred data source</Text>
 
             <View style={styles.pickerOptions}>
-              {SOURCE_OPTIONS.map(opt => (
+              {sourceOptions.map(opt => (
                 <TouchableOpacity
                   key={opt.source}
                   style={styles.sourceOption}
