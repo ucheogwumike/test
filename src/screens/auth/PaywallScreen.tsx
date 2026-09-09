@@ -18,6 +18,13 @@ import type { PaywallScreenProps } from '../../types/navigation';
 
 const STORE_LABEL = Platform.OS === 'ios' ? 'App Store' : 'Google Play';
 
+// The intro offer terms are configured entirely store-side (App Store Connect
+// / Play Console) and never come back from the backend — iOS sells a plain
+// free trial, Android sells a $1 introductory price. trial_days from
+// GET /billing/plans is the Android/Stripe number; iOS's is fixed here since
+// nothing about it is queryable from the client.
+const IOS_TRIAL_DAYS = 3;
+
 interface PlanOption {
   key: string;
   name: string;
@@ -27,8 +34,10 @@ interface PlanOption {
   badge?: string;
 }
 
-const REMINDERS: { icon: string; title: string; body: string }[] = [
-  { icon: 'notifications-outline', title: "We'll remind you first", body: 'A note 2 days before your 14 days end. Never a surprise charge.' },
+const REMINDERS = (hasTrial: boolean, trialDays: number): { icon: string; title: string; body: string }[] => [
+  ...(hasTrial ? [
+    { icon: 'notifications-outline', title: "We'll remind you first", body: `A note 2 days before your ${trialDays} days end. Never a surprise charge.` },
+  ] : []),
   { icon: 'calendar-outline',      title: 'Cancel in one tap',       body: 'Anytime, right from settings, before your regular plan begins.' },
   { icon: 'lock-closed-outline',   title: 'Privacy',                 body: 'What you share always stays yours.' },
 ];
@@ -96,7 +105,12 @@ export default function PaywallScreen({}: PaywallScreenProps) {
       name: p.name,
       price: `$${p.price.amount.toFixed(2)}`,
       unit: p.price.interval ? ` / ${p.price.interval}` : '',
-      sub: p.trial_days > 0 ? `${p.trial_days} days for $1` : 'No trial',
+      // Whether *this* plan carries a trial at all comes from the backend
+      // (the yearly plan has none, on either store) — only the number of days
+      // and the "free" vs "$1" framing differ by platform.
+      sub: p.trial_days > 0
+        ? (Platform.OS === 'ios' ? `${IOS_TRIAL_DAYS} days free` : `${p.trial_days} days for $1`)
+        : 'No trial',
       badge: i === paid.length - 1 && paid.length > 1 ? 'Most Popular' : undefined,
     }));
   }, [plans]);
@@ -104,6 +118,13 @@ export default function PaywallScreen({}: PaywallScreenProps) {
   useEffect(() => {
     if (!plan && planOptions.length > 0) setPlan(planOptions[0].key);
   }, [planOptions, plan]);
+
+  // Hero copy/reminders describe whichever plan is currently selected — the
+  // yearly plan carries no trial on either store, so once it's selected the
+  // trial framing has to drop out rather than keep claiming one.
+  const selectedRawPlan = plans.find(p => p.key === plan) ?? plans.find(p => p.key !== 'free');
+  const hasTrial = (selectedRawPlan?.trial_days ?? 0) > 0;
+  const trialDays = Platform.OS === 'ios' ? IOS_TRIAL_DAYS : (selectedRawPlan?.trial_days ?? 0);
 
   const enterApp = () => {
     dispatch(confirmAuth());
@@ -243,17 +264,26 @@ export default function PaywallScreen({}: PaywallScreenProps) {
         <Text style={styles.eyebrow}>BEFORE YOU START</Text>
 
         <View style={styles.priceBadge}>
-          <Text style={styles.priceBadgeText}>$1 Today</Text>
+          <Text style={styles.priceBadgeText}>
+            {!hasTrial ? 'Premium' : Platform.OS === 'ios' ? `${trialDays} Days Free` : '$1 Today'}
+          </Text>
         </View>
 
-        <Text style={styles.heading}>14 days for $1</Text>
+        <Text style={styles.heading}>
+          {!hasTrial
+            ? 'Unlock Reviel Premium'
+            : Platform.OS === 'ios' ? `${trialDays} days, on us` : `${trialDays} days for $1`}
+        </Text>
         <Text style={styles.subtitle}>
-          Pay $1 today to use Reviel for 14 days. Your regular plan begins after that period, and you can cancel
-          anytime before then.
+          {!hasTrial
+            ? 'Subscribe now for full, unlimited access to Reviel.'
+            : Platform.OS === 'ios'
+              ? `Try Reviel free for ${trialDays} days. Your regular plan begins after that period, and you can cancel anytime before then.`
+              : `Pay $1 today to use Reviel for ${trialDays} days. Your regular plan begins after that period, and you can cancel anytime before then.`}
         </Text>
 
         <View style={styles.reminderGroup}>
-          {REMINDERS.map((r, i) => (
+          {REMINDERS(hasTrial, trialDays).map((r, i, arr) => (
             <View key={r.title}>
               <View style={styles.reminderRow}>
                 <View style={styles.reminderIcon}>
@@ -264,7 +294,7 @@ export default function PaywallScreen({}: PaywallScreenProps) {
                   <Text style={styles.reminderText}>{r.body}</Text>
                 </View>
               </View>
-              {i < REMINDERS.length - 1 && <View style={styles.reminderDivider} />}
+              {i < arr.length - 1 && <View style={styles.reminderDivider} />}
             </View>
           ))}
         </View>
@@ -317,7 +347,15 @@ export default function PaywallScreen({}: PaywallScreenProps) {
           })
         )}
 
-        <Text style={styles.cancelNote}>Cancel anytime before your regular plan begins</Text>
+        <Text style={styles.cancelNote}>
+          {hasTrial ? 'Cancel anytime before your regular plan begins' : 'Cancel anytime from settings'}
+        </Text>
+
+        <Text style={styles.disclaimerNote}>
+          {Platform.OS === 'ios'
+            ? `The ${IOS_TRIAL_DAYS}-day free trial is available to new subscribers only.`
+            : "The $1 introductory offer is available to new subscribers only."}
+        </Text>
 
         <View style={styles.footer}>
           {/* <TouchableOpacity
@@ -552,6 +590,7 @@ const styles = StyleSheet.create({
   planBilling: { fontSize: 12, color: 'rgba(255,255,255,0.5)' },
 
   cancelNote: { fontSize: 14, color: 'rgba(255,255,255,0.55)', textAlign: 'center', marginBottom: 22 },
+  disclaimerNote: { fontSize: 11, color: 'rgba(255,255,255,0.4)', textAlign: 'center', marginTop: -14, marginBottom: 22 },
 
   footer: { gap: 16 },
   primaryBtn: {
