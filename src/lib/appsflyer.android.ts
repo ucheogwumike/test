@@ -30,6 +30,8 @@ export function initAppsFlyer() {
   AppsFlyer.init({ devKey: APPSFLYER_DEV_KEY }).catch(e =>
     console.log('[AppsFlyer] init failed', e),
   );
+
+  AppsFlyer.enableDebug({ enabled: true }); // remove before shipping to production
   AppsFlyer.registerSessionReadyListener(() => {
     AppsFlyer.start().catch(e => console.log('[AppsFlyer] start failed', e));
   });
