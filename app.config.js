@@ -2,7 +2,7 @@ require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
 
-const { withAndroidManifest, withMainActivity, withAppBuildGradle, withDangerousMod } = require('@expo/config-plugins');
+const { withAndroidManifest, withMainActivity, withAppBuildGradle, withProjectBuildGradle, withDangerousMod } = require('@expo/config-plugins');
 
 // Permissions that plugins inject but Reviel does not use.
 const BLOCKED_PERMISSIONS = new Set([
@@ -238,6 +238,48 @@ const withPodfileModularHeaders = (config) => {
   ]);
 };
 
+// react-native-appsflyer's own android/build.gradle pins its kotlin-stdlib
+// dependency to a hardcoded fallback (2.4.10, a much newer Kotlin release
+// than this project's compiler) whenever the `kotlin_stdlib_version` root
+// ext property isn't set — the stdlib's metadata format then doesn't match
+// what the 2.1.20 compiler this project actually uses expects, and
+// compileDebugKotlin fails on basic stdlib symbols (mapOf, to, takeIf...).
+// Setting it here makes AppsFlyer's dependency resolve to the same Kotlin
+// version as everything else, whatever Expo pins that to.
+const withAppsFlyerKotlinStdlibFix = (config) => {
+  return withProjectBuildGradle(config, (mod) => {
+    if (mod.modResults.contents.includes('kotlin_stdlib_version')) return mod;
+
+    mod.modResults.contents += `\next.kotlin_stdlib_version = ext.has('kotlinVersion') ? ext.kotlinVersion : '2.1.20'\n`;
+    return mod;
+  });
+};
+
+// com.appsflyer:af-android-sdk's own AAR manifest declares android:dataExtractionRules
+// and android:fullBackupContent on <application>, which collides with
+// expo-secure-store's (secure_store_backup_rules.xml / secure_store_data_extraction_rules.xml)
+// — those exclude the SecureStore sharedpref domain (auth tokens) from Android's
+// cloud backup and device-transfer, so they must keep winning over AppsFlyer's,
+// not get silently dropped or fail the manifest merge.
+const withAppsFlyerManifestConflictFix = (config) => {
+  return withAndroidManifest(config, (mod) => {
+    const manifest = mod.modResults.manifest;
+    if (!manifest.$) manifest.$ = {};
+    manifest.$['xmlns:tools'] = 'http://schemas.android.com/tools';
+
+    const application = manifest.application?.[0];
+    if (!application?.$) return mod;
+
+    const needed = ['android:dataExtractionRules', 'android:fullBackupContent'];
+    const existing = application.$['tools:replace']
+      ? application.$['tools:replace'].split(',').map((s) => s.trim())
+      : [];
+    application.$['tools:replace'] = Array.from(new Set([...existing, ...needed])).join(',');
+
+    return mod;
+  });
+};
+
 const withMinSdkVersion26 = (config) => {
   return withAppBuildGradle(config, (mod) => {
     // expo-root-project Gradle plugin defaults minSdkVersion to 24.
@@ -380,6 +422,8 @@ module.exports = {
       withAndroidPermissions,
       withSingleTaskLaunchMode,
       withOnNewIntent,
+      withAppsFlyerKotlinStdlibFix,
+      withAppsFlyerManifestConflictFix,
       withMinSdkVersion26,
       withReleaseSigning,
       withPodfileModularHeaders,
