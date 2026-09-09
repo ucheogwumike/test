@@ -61,6 +61,10 @@
     <string>Reviel reads your calendar events to detect meeting overload and after-hours work pressure.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
     <string>Reviel reads your calendar events to detect meeting overload and after-hours work pressure.</string>
+    <key>NSRemindersUsageDescription</key>
+    <string>Reviel does not use Reminders.</string>
+    <key>NSRemindersFullAccessUsageDescription</key>
+    <string>Reviel does not use Reminders.</string>
     <key>NSContactsUsageDescription</key>
     <string>Allow Reviel to access your contacts so you can reach out to someone you trust.</string>
     <key>NSFaceIDUsageDescription</key>

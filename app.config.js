@@ -364,6 +364,10 @@ module.exports = {
         'expo-calendar',
         {
           calendarPermission: 'Reviel reads your calendar events to detect meeting overload and after-hours work pressure.',
+          // expo-calendar's native module probes Reminders permission status at
+          // startup even though this app never uses Reminders — without this
+          // key it crashes on launch (MissingCalendarPListValueException).
+          remindersPermission: 'Reviel does not use Reminders.',
         },
       ],
       [
