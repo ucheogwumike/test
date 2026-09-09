@@ -6,6 +6,7 @@ import type { User, LoginData, ReachOutContact, ConnectedIntegrationsMeta, Notif
 import { secureStore, AuthProvider } from '../../utils/secureStore';
 import { isTokenExpired } from '../../utils/jwt';
 import { scrubDevice, type ScrubResult } from '../../lib/deviceScrub';
+import { logAppsFlyerEvent, AFInAppEventType } from '../../lib/appsflyer';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import apiClient from '../../api/client';
 
@@ -257,6 +258,10 @@ export const verifyCode = createAsyncThunk<
         secureStore.saveUser(user),
         secureStore.saveAuthProvider('password'),
       ]);
+      // This is the only call site for verifyCode (see VerifyEmailScreen) —
+      // reaching here always means a brand-new signup just confirmed its
+      // email code, so this is registration completing, not a login.
+      logAppsFlyerEvent(AFInAppEventType.COMPLETE_REGISTRATION);
       return { user, loginData };
     } catch (error: any) {
       return rejectWithValue(

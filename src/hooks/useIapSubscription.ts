@@ -15,6 +15,18 @@ import { useAppSelector } from './useAppSelector';
 import { fetchUnifiedStatus, verifyApplePurchase, verifyGooglePlayPurchase } from '../store/slices/billingSlice';
 import { ALL_IAP_SKUS, ANDROID_SUBSCRIPTION_ID, planForPlanId, planIdForPlan } from '../constants/iap';
 import type { UnifiedSubscriptionStatus } from '../types/api';
+import { logAppsFlyerEvent, AFInAppEventType, AF_START_TRIAL, AF_SUBSCRIBE } from '../lib/appsflyer';
+
+/** Marketing-event info captured at purchase-request time (see subscribe()) —
+ *  the Purchase object handed back on success doesn't carry price/offer
+ *  details, so this is resolved from the catalogue before requestPurchase()
+ *  fires, then read back once the purchase actually completes. */
+interface PendingPurchaseEventInfo {
+  isTrial: boolean;
+  productId: string;
+  revenue: number;
+  currency: string;
+}
 
 export type IapOutcome = 'success' | 'cancelled' | 'pending' | 'failed';
 export interface IapResult {
@@ -48,10 +60,6 @@ function selectOfferAndroid(product: ProductSubscription, basePlanId: string) {
   return free ?? offers[0];
 }
 
-function pickOfferToken(product: ProductSubscription, basePlanId: string): string | undefined {
-  return selectOfferAndroid(product, basePlanId)?.offerTokenAndroid ?? undefined;
-}
-
 /**
  * Store-native subscription purchases via expo-iap — this replaces the old
  * Stripe Apple Pay / Google Pay wallet sheet.
@@ -77,14 +85,31 @@ export function useIapSubscription() {
   const settle = (result: IapResult) => {
     const resolve = pending.current;
     pending.current = null;
+    // Any attempt that didn't reach finalise()'s success branch (cancelled,
+    // failed, thrown) must not leave stale event info for some later,
+    // unrelated purchase to pick up.
+    if (result.outcome !== 'success') pendingEventInfo.current = null;
     resolve?.(result);
   };
+
+  // Set by subscribe() right before requestPurchase(), read once by finalise()
+  // when that same purchase completes. Restore/reconcile never set this, which
+  // is how finalise() tells "a purchase just happened" apart from "replaying
+  // one that already happened" (see fireEvents below).
+  const pendingEventInfo = useRef<PendingPurchaseEventInfo | null>(null);
 
   // Verify with the backend, then acknowledge with the store. Also runs for
   // purchases that arrive unsolicited — a restore, a deferred Android payment
   // that finally cleared, or a transaction the app never finished because it was
   // killed mid-flow — in which case `pending` is empty and settle() is a no-op.
-  const finalise = useCallback(async (purchase: Purchase) => {
+  //
+  // `fireEvents` is only true from the onPurchaseSuccess listener below — a
+  // genuinely new transaction the store just delivered. restore() and
+  // reconcilePurchases() call finalise() directly for purchases that already
+  // happened (possibly on a prior install/session), so they must never re-fire
+  // AppsFlyer's af_purchase/af_subscribe/af_start_trial or revenue gets
+  // double-counted every time the app resumes.
+  const finalise = useCallback(async (purchase: Purchase, opts?: { fireEvents?: boolean }) => {
     // Android slow payment methods (bank transfer, cash) land here before money
     // moves. Nothing to verify yet; the store re-delivers once it clears.
     if (purchase.purchaseState === 'pending') {
@@ -131,11 +156,28 @@ export function useIapSubscription() {
       // just gets re-delivered and re-verified (the backend must be idempotent).
       console.log('[IAP] finishTransaction failed', e);
     }
+
+    const eventInfo = pendingEventInfo.current;
+    pendingEventInfo.current = null;
+    if (opts?.fireEvents && eventInfo) {
+      if (eventInfo.isTrial) {
+        logAppsFlyerEvent(AF_START_TRIAL, { af_content_id: eventInfo.productId });
+      } else {
+        const values = {
+          af_content_id: eventInfo.productId,
+          af_currency: eventInfo.currency,
+          af_revenue: eventInfo.revenue,
+        };
+        logAppsFlyerEvent(AF_SUBSCRIBE, values);
+        logAppsFlyerEvent(AFInAppEventType.PURCHASE, values);
+      }
+    }
+
     settle({ outcome: 'success' });
   }, [dispatch]);
 
   const { connected, subscriptions, fetchProducts, requestPurchase } = useIAP({
-    onPurchaseSuccess: finalise,
+    onPurchaseSuccess: (purchase) => finalise(purchase, { fireEvents: true }),
     onPurchaseError: (error) => {
       if (error.code === ErrorCode.UserCancelled) { settle({ outcome: 'cancelled' }); return; }
       console.log('[IAP] purchase error', error.code, error.message);
@@ -194,9 +236,24 @@ export function useIapSubscription() {
     // No offer for this base plan means Play won't sell it to this user. Bail
     // rather than purchase without a token, which would charge them for
     // whichever plan Play picks by default.
-    const offerToken = pickOfferToken(product, planId);
+    const androidOffer = product.platform === 'android' ? selectOfferAndroid(product, planId) : undefined;
+    const offerToken = androidOffer?.offerTokenAndroid;
     if (product.platform === 'android' && !offerToken) {
       return { outcome: 'failed', message: 'That plan isn\'t available on your account right now.' };
+    }
+
+    // Stashed for finalise() to read once this purchase actually completes —
+    // the offer/pricing info isn't available from the Purchase object itself.
+    // Android only for now; logAppsFlyerEvent() no-ops on iOS regardless.
+    if (androidOffer) {
+      const phases = androidOffer.pricingPhasesAndroid?.pricingPhaseList ?? [];
+      const paidPhase = phases[phases.length - 1];
+      pendingEventInfo.current = {
+        isTrial: phases[0]?.priceAmountMicros === '0',
+        productId,
+        revenue: paidPhase ? Number(paidPhase.priceAmountMicros) / 1_000_000 : 0,
+        currency: paidPhase?.priceCurrencyCode ?? '',
+      };
     }
 
     // A user may hold at most one active subscription across all providers, so

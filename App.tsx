@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
@@ -10,10 +10,15 @@ import { store } from './src/store';
 import RootNavigator from './src/navigation';
 import { AnimatedSplashScreen } from './components/AnimatedSplashScreen';
 import AppBackground from './components/AppBackground';
+import { initAppsFlyer } from './src/lib/appsflyer';
 
 export default function App() {
   const [fontsLoaded] = useFonts(CANELA_FONTS);
   const [splashDone, setSplashDone] = useState(true);
+
+  // Only on actual mount — not index.ts, which also runs on headless
+  // background task launches where this component never renders.
+  useEffect(() => { initAppsFlyer(); }, []);
 
   if (!fontsLoaded) return null;
 

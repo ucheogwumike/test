@@ -88,6 +88,7 @@ android {
     namespace 'com.reviel.android'
     defaultConfig {
         missingDimensionStrategy "platform", "play"
+
         applicationId 'com.reviel.android'
         minSdkVersion 26
         targetSdk = rootProject.ext.targetSdkVersion
@@ -157,6 +158,7 @@ android {
 
 dependencies {
     implementation "io.github.hyochan.openiap:openiap-google:3.3.1"
+
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
 

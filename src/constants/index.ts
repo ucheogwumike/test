@@ -1,6 +1,9 @@
 export const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://server.reviel.app';
 export const API_KEY      = process.env.EXPO_PUBLIC_API_KEY ?? '';
 
+// AppsFlyer dev key (Android). Not secret — see .env for where this comes from.
+export const APPSFLYER_DEV_KEY = process.env.EXPO_PUBLIC_APPSFLYER_DEV_KEY ?? '';
+
 // Stripe's native SDK is gone — subscriptions are sold through StoreKit / Play
 // Billing (see src/hooks/useIapSubscription.ts), and the hosted Stripe Checkout
 // flow only ever needs a URL from the backend, never a publishable key.
