@@ -297,7 +297,7 @@ module.exports = {
     name: 'reviel',
     slug: 'reviel',
     scheme: 'reviel',
-    version: '1.0.5',
+    version: '1.0.6',
     orientation: 'default',
     icon: './assets/icon.png',
     userInterfaceStyle: 'light',
@@ -314,7 +314,7 @@ module.exports = {
       ],
     },
     android: {
-      versionCode: 17,
+      versionCode: 18,
       minSdkVersion: 26,
       // minSdk 26 means every device uses the adaptive icon, so this block —
       // not `icon` — is what actually shows in the launcher.
