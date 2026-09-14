@@ -335,6 +335,11 @@ module.exports = {
         'android.permission.health.READ_HEART_RATE_VARIABILITY',
         'android.permission.health.READ_SLEEP',
         'android.permission.health.READ_STEPS',
+        // Required by react-native-appsflyer for install attribution on
+        // Android 13+ — without it the advertising ID is zeroed out and
+        // Play Console flags a mismatch against the Play Console ad-ID
+        // declaration (Data safety section).
+        'com.google.android.gms.permission.AD_ID',
       ],
       intentFilters: [
         {
