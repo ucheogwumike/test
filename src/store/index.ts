@@ -8,6 +8,7 @@ import chatHistoryReducer  from './slices/chatHistorySlice';
 import notificationsReducer from './slices/notificationsSlice';
 import billingReducer      from './slices/billingSlice';
 import checkinReducer      from './slices/checkinSlice';
+import referralReducer     from './slices/referralSlice';
 import { setUnauthorizedHandler } from '../api/client';
 
 const combinedReducer = combineReducers({
@@ -19,6 +20,7 @@ const combinedReducer = combineReducers({
   notifications: notificationsReducer,
   billing:       billingReducer,
   checkin:       checkinReducer,
+  referral:      referralReducer,
 });
 
 // End-of-session actions: pass undefined so every slice resets to its own

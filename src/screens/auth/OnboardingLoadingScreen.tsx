@@ -67,7 +67,7 @@ export default function OnboardingLoadingScreen({ navigation, route }: Onboardin
   }, []);
 
   const handleStart = useCallback(() => {
-    navigation.navigate('Paywall');
+    navigation.navigate('ReferralCode');
   }, [navigation]);
 
   // ── Render ─────────────────────────────────────────────────────────────────

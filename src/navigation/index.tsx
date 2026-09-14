@@ -32,6 +32,7 @@ import AppNavigator from './AppNavigator';
 import YoureInScreen from '../screens/auth/YoureInScreen';
 import OnboardingChatScreen from '../screens/auth/OnboardingChatScreen';
 import OnboardingLoadingScreen from '../screens/auth/OnboardingLoadingScreen';
+import ReferralCodeScreen from '../screens/auth/ReferralCodeScreen';
 import PaywallScreen from '../screens/auth/PaywallScreen';
 
 // Shown when a logged-in user is missing user_registration_stat
@@ -42,6 +43,7 @@ function SetupNavigator() {
       <SetupStack.Screen name="YoureIn"                  component={YoureInScreen as any} />
       <SetupStack.Screen name="OnboardingChat"           component={OnboardingChatScreen as any} />
       <SetupStack.Screen name="OnboardingLoading"        component={OnboardingLoadingScreen as any} />
+      <SetupStack.Screen name="ReferralCode"              component={ReferralCodeScreen as any} />
       <SetupStack.Screen name="Paywall"                  component={PaywallScreen as any} />
     </SetupStack.Navigator>
   );

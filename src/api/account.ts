@@ -20,6 +20,8 @@ import type {
   AppleVerifyPayload,
   CouponInfo,
   BillingPlansCatalogue,
+  ReferralValidation,
+  ReferralRedemption,
   CheckinTimer,
   CheckinRoutine,
   CheckinPriority,
@@ -381,6 +383,20 @@ export const billingApi = {
     apiClient.post<ApiEnvelope<{ cancel_at_period_end: boolean; current_period_end: string | null }>>(
       '/api/account/v1/billing/cancel',
     ),
+};
+
+// ─── Referral ─────────────────────────────────────────────────────────────────
+
+export const referralApi = {
+  // Looks up a referral code before the paywall, without redeeming it, so the
+  // onboarding screen can confirm it's real (and whose) before the user pays.
+  validate: (code: string) =>
+    apiClient.post<ApiEnvelope<ReferralValidation>>('/api/account/v1/referral/validate', { code }),
+
+  // Redeems a previously-validated code once the user has an active subscription.
+  // 400 with a clear message on invalid/self/already-redeemed.
+  redeem: (code: string) =>
+    apiClient.post<ApiEnvelope<ReferralRedemption>>('/api/account/v1/referral/redeem', { code }),
 };
 
 // ─── Subscriptions (cross-provider) ──────────────────────────────────────────

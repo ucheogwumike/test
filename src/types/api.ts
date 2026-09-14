@@ -232,6 +232,22 @@ export interface BillingPlansCatalogue {
   plans: BillingPlan[];
 }
 
+// ─── Referral ─────────────────────────────────────────────────────────────────
+
+/** Response data of POST /referral/validate — checked before the paywall, without redeeming it. */
+export interface ReferralValidation {
+  valid: boolean;
+  partnerName: string | null;
+  partnerId: string | null;
+}
+
+/** Response data of POST /referral/redeem — called once the user has an active subscription. */
+export interface ReferralRedemption {
+  partnerName: string;
+  referralId: string;
+  status: string;
+}
+
 // ─── Auth ─────────────────────────────────────────────────────────────────────
 
 export interface LoginData {

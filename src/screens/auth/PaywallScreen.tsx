@@ -9,6 +9,7 @@ import {
   startCheckout, validateCoupon, confirmSubscriptionActive,
   fetchPlans, debugForceActiveSubscription, fetchUnifiedStatus,
 } from '../../store/slices/billingSlice';
+import { redeemReferralCode } from '../../store/slices/referralSlice';
 import { openBillingUrl } from '../../lib/billingCheckout';
 import { googlePlayApi } from '../../api/account';
 import { useIapSubscription } from '../../hooks/useIapSubscription';
@@ -129,6 +130,10 @@ export default function PaywallScreen({}: PaywallScreenProps) {
   const enterApp = () => {
     dispatch(confirmAuth());
     dispatch(markSetupComplete());
+    // No-ops if no code was validated on the pre-paywall referral screen.
+    // Fire-and-forget: a failed/invalid redemption must never block entry
+    // (the thunk itself captures the error into referral.redeemError).
+    dispatch(redeemReferralCode());
   };
 
   const goToPatterns = () => {

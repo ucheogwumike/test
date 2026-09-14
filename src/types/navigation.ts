@@ -19,6 +19,7 @@ export type AuthStackParamList = {
     hardestHours: string;
     supportCircle: string[];
   };
+  ReferralCode: undefined;
   Paywall: undefined;
   ForgotPassword: undefined;
   ResetPassword: { token: string; userId: string };
@@ -40,6 +41,7 @@ export type VerifyEmailScreenProps = NativeStackScreenProps<AuthStackParamList, 
 export type YoureInScreenProps          = NativeStackScreenProps<AuthStackParamList, 'YoureIn'>;
 export type OnboardingChatScreenProps    = NativeStackScreenProps<AuthStackParamList, 'OnboardingChat'>;
 export type OnboardingLoadingScreenProps = NativeStackScreenProps<AuthStackParamList, 'OnboardingLoading'>;
+export type ReferralCodeScreenProps      = NativeStackScreenProps<AuthStackParamList, 'ReferralCode'>;
 export type PaywallScreenProps           = NativeStackScreenProps<AuthStackParamList, 'Paywall'>;
 export type ForgotPasswordScreenProps    = NativeStackScreenProps<AuthStackParamList, 'ForgotPassword'>;
 export type ResetPasswordScreenProps     = NativeStackScreenProps<AuthStackParamList, 'ResetPassword'>;

@@ -13,6 +13,7 @@ import VerifyEmailScreen       from '../screens/auth/VerifyEmailScreen';
 import YoureInScreen           from '../screens/auth/YoureInScreen';
 import OnboardingChatScreen    from '../screens/auth/OnboardingChatScreen';
 import OnboardingLoadingScreen from '../screens/auth/OnboardingLoadingScreen';
+import ReferralCodeScreen      from '../screens/auth/ReferralCodeScreen';
 import PaywallScreen           from '../screens/auth/PaywallScreen';
 import ForgotPasswordScreen    from '../screens/auth/ForgotPasswordScreen';
 import ResetPasswordScreen     from '../screens/auth/ResetPasswordScreen';
@@ -60,6 +61,8 @@ export default function AuthNavigator() {
       <Stack.Screen name="OnboardingChat"    component={OnboardingChatScreen}
         options={{ gestureEnabled: false }} />
       <Stack.Screen name="OnboardingLoading" component={OnboardingLoadingScreen}
+        options={{ gestureEnabled: false }} />
+      <Stack.Screen name="ReferralCode" component={ReferralCodeScreen}
         options={{ gestureEnabled: false }} />
       <Stack.Screen name="Paywall"      component={PaywallScreen}
         options={{ gestureEnabled: false }} />
