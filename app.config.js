@@ -297,14 +297,14 @@ module.exports = {
     name: 'reviel',
     slug: 'reviel',
     scheme: 'reviel',
-    version: '1.0.6',
+    version: '1.0.7',
     orientation: 'default',
     icon: './assets/icon.png',
     userInterfaceStyle: 'light',
     ios: {
       supportsTablet: true,
       bundleIdentifier: 'com.reviel.ios',
-      buildNumber: '5',
+      buildNumber: '6',
       googleServicesFile: './GoogleService-Info.plist',
       usesAppleSignIn: true,
       config: {
