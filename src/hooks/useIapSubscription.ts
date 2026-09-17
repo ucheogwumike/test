@@ -244,7 +244,6 @@ export function useIapSubscription() {
 
     // Stashed for finalise() to read once this purchase actually completes —
     // the offer/pricing info isn't available from the Purchase object itself.
-    // Android only for now; logAppsFlyerEvent() no-ops on iOS regardless.
     if (androidOffer) {
       const phases = androidOffer.pricingPhasesAndroid?.pricingPhaseList ?? [];
       const paidPhase = phases[phases.length - 1];
@@ -253,6 +252,17 @@ export function useIapSubscription() {
         productId,
         revenue: paidPhase ? Number(paidPhase.priceAmountMicros) / 1_000_000 : 0,
         currency: paidPhase?.priceCurrencyCode ?? '',
+      };
+    } else if (product.platform === 'ios') {
+      // iOS prices the product directly rather than a per-offer price list —
+      // introductoryPricePaymentModeIOS reflects the product's configured
+      // intro offer, not this specific user's real-time eligibility for it,
+      // but that's the same precision the Android base-plan check above relies on.
+      pendingEventInfo.current = {
+        isTrial: product.introductoryPricePaymentModeIOS === 'free-trial',
+        productId,
+        revenue: product.price ?? 0,
+        currency: product.currency,
       };
     }
 

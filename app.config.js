@@ -304,8 +304,14 @@ module.exports = {
     ios: {
       supportsTablet: true,
       bundleIdentifier: 'com.reviel.ios',
+      buildNumber: '5',
       googleServicesFile: './GoogleService-Info.plist',
       usesAppleSignIn: true,
+      config: {
+        // No non-exempt encryption used; without this declared here, every
+        // App Store submission asks the export-compliance question manually.
+        usesNonExemptEncryption: false,
+      },
       associatedDomains: [
         'applinks:server.reviel.app',
         'applinks:development.reviel.app',
@@ -376,6 +382,12 @@ module.exports = {
       ],
       'expo-iap',
       'react-native-appsflyer',
+      [
+        'expo-tracking-transparency',
+        {
+          userTrackingPermission: 'Reviel uses this to measure how you found the app and improve it — it does not identify you to advertisers.',
+        },
+      ],
       'expo-secure-store',
       'expo-web-browser',
       'expo-speech-recognition',

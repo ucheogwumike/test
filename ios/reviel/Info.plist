@@ -8,6 +8,8 @@
     </array>
     <key>CADisableMinimumFrameDurationOnPhone</key>
     <true/>
+    <key>CFBundleAllowMixedLocalizations</key>
+    <true/>
     <key>CFBundleDevelopmentRegion</key>
     <string>$(DEVELOPMENT_LANGUAGE)</string>
     <key>CFBundleDisplayName</key>
@@ -57,14 +59,10 @@
       <key>NSAllowsLocalNetworking</key>
       <true/>
     </dict>
-    <key>NSCalendarsUsageDescription</key>
-    <string>Reviel reads your calendar events to detect meeting overload and after-hours work pressure.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
     <string>Reviel reads your calendar events to detect meeting overload and after-hours work pressure.</string>
-    <key>NSRemindersUsageDescription</key>
-    <string>Reviel does not use Reminders.</string>
-    <key>NSRemindersFullAccessUsageDescription</key>
-    <string>Reviel does not use Reminders.</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>Reviel reads your calendar events to detect meeting overload and after-hours work pressure.</string>
     <key>NSContactsUsageDescription</key>
     <string>Allow Reviel to access your contacts so you can reach out to someone you trust.</string>
     <key>NSFaceIDUsageDescription</key>
@@ -81,8 +79,14 @@
     <string>Allow Reviel to use your location to show your local weather.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Allow $(PRODUCT_NAME) to use the microphone.</string>
+    <key>NSRemindersFullAccessUsageDescription</key>
+    <string>Reviel does not use Reminders.</string>
+    <key>NSRemindersUsageDescription</key>
+    <string>Reviel does not use Reminders.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>Allow $(PRODUCT_NAME) to use speech recognition.</string>
+    <key>NSUserTrackingUsageDescription</key>
+    <string>Reviel uses this to measure how you found the app and improve it — it does not identify you to advertisers.</string>
     <key>RCTNewArchEnabled</key>
     <true/>
     <key>UIAppFonts</key>

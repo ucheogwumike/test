@@ -4,8 +4,10 @@
   <dict>
     <key>aps-environment</key>
     <string>development</string>
-    <key>com.apple.developer.healthkit</key>
-    <true/>
+    <key>com.apple.developer.applesignin</key>
+    <array>
+      <string>Default</string>
+    </array>
     <key>com.apple.developer.associated-domains</key>
     <array>
       <string>applinks:server.reviel.app</string>
@@ -13,5 +15,7 @@
       <string>webcredentials:server.reviel.app</string>
       <string>webcredentials:development.reviel.app</string>
     </array>
+    <key>com.apple.developer.healthkit</key>
+    <true/>
   </dict>
 </plist>

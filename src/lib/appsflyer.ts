@@ -1,13 +1,13 @@
 /**
- * No-op stub for every platform except Android — Metro resolves
- * appsflyer.android.ts there instead of this file automatically.
+ * No-op stub for every platform except Android/iOS — Metro resolves
+ * appsflyer.android.ts / appsflyer.ios.ts there instead of this file
+ * automatically. In practice this only matters for web.
  *
  * This has to stay a separate platform file rather than a Platform.OS check
  * inside one shared module: react-native-appsflyer throws at *import* time
  * (TurboModuleRegistry.getEnforcing) if the native module isn't linked, and
- * the iOS side of this SDK isn't wired up yet — a runtime guard wouldn't
- * stop that import from crashing the iOS app on launch. Splitting the file
- * keeps the real package out of the iOS/web bundle entirely.
+ * it isn't on web — a runtime guard wouldn't stop that import from crashing
+ * the web bundle. Splitting the file keeps the real package out of it entirely.
  */
 export function initAppsFlyer() {}
 
