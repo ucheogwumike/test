@@ -304,13 +304,20 @@ module.exports = {
     ios: {
       supportsTablet: true,
       bundleIdentifier: 'com.reviel.ios',
-      buildNumber: '6',
+      buildNumber: '8',
       googleServicesFile: './GoogleService-Info.plist',
       usesAppleSignIn: true,
       config: {
         // No non-exempt encryption used; without this declared here, every
         // App Store submission asks the export-compliance question manually.
         usesNonExemptEncryption: false,
+      },
+      infoPlist: {
+        // Apple's binary scanner (error 90683) flags linked-but-unused Photos
+        // framework symbols — most likely pulled in by AppsFlyer's cross-promotion /
+        // share-invite helpers — and rejects the upload without this string
+        // regardless of whether the app actually calls those APIs.
+        NSPhotoLibraryUsageDescription: 'Reviel does not access your photo library.',
       },
       associatedDomains: [
         'applinks:server.reviel.app',

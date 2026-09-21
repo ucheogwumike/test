@@ -45,7 +45,7 @@
       </dict>
     </array>
     <key>CFBundleVersion</key>
-    <string>6</string>
+    <string>8</string>
     <key>ITSAppUsesNonExemptEncryption</key>
     <false/>
     <key>LSMinimumSystemVersion</key>
@@ -79,6 +79,8 @@
     <string>Allow Reviel to use your location to show your local weather.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Allow $(PRODUCT_NAME) to use the microphone.</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>Reviel does not access your photo library.</string>
     <key>NSRemindersFullAccessUsageDescription</key>
     <string>Reviel does not use Reminders.</string>
     <key>NSRemindersUsageDescription</key>

@@ -238,7 +238,7 @@ const COPING_FUNCTIONS = new Set([
   'cryingPermission', 'scribbleRelease', 'unsendableLetterWriting', 'eftTapping',
   'shakeOutTension', 'movementReset', 'bilateralWalk', 'progressiveMuscleRelaxation',
   'sensoryReset', 'iceGrounding', 'soundGrounding', 'aromatherapyAnchor',
-  'tasteAnchor', 'coldFaceImmersion',
+  'tasteAnchor', 'coldFaceImmersion', 'quickResponse',
 ]);
 
 // Silence detection: auto-send after this many ms of no new transcript
