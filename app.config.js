@@ -304,7 +304,7 @@ module.exports = {
     ios: {
       supportsTablet: true,
       bundleIdentifier: 'com.reviel.ios',
-      buildNumber: '8',
+      buildNumber: '10',
       googleServicesFile: './GoogleService-Info.plist',
       usesAppleSignIn: true,
       config: {

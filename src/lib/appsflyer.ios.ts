@@ -20,16 +20,24 @@ let started = false;
  * init/start: asking afterwards would mean the SDK's first session already
  * ran without ever getting a chance at the IDFA.
  *
+ * The ATT request must fire unconditionally, even when APPSFLYER_DEV_KEY is
+ * missing (e.g. not configured in the build's environment) — the app links
+ * the AppTrackingTransparency framework and declares NSUserTrackingUsageDescription
+ * regardless, so App Review expects to see the prompt (Guideline 2.1). Only
+ * the AppsFlyer SDK itself is conditional on the dev key.
+ *
  * Call once from the app root on mount — not from index.ts, which also runs
  * on headless background task launches where App never mounts.
  */
 export function initAppsFlyer() {
-  if (started || !APPSFLYER_DEV_KEY) return;
+  if (started) return;
   started = true;
 
   requestTrackingPermissionsAsync()
     .catch(e => console.log('[AppsFlyer] ATT request failed', e))
     .finally(() => {
+      if (!APPSFLYER_DEV_KEY) return;
+
       AppsFlyer.init({ devKey: APPSFLYER_DEV_KEY, appId: APPSFLYER_IOS_APP_ID }).catch(e =>
         console.log('[AppsFlyer] init failed', e),
       );
