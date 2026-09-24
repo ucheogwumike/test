@@ -4,7 +4,8 @@ import {
   StyleSheet, Modal, Pressable, ActivityIndicator,
   Image, TextInput, Platform,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { BlurView } from 'expo-blur';
+import { X, Trash, Clock, CaretLeft, Sun, BellSimple, Gear, Microphone, ArrowUp, CloudSlash } from 'phosphor-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
@@ -13,6 +14,8 @@ import { seedHistoryMessages, endChatSession } from '../../../store/slices/intel
 import type { ChatMessage } from '../../../store/slices/intelligenceSlice';
 import type { ChatSession } from '../../../api/account';
 import type { IntelligenceResponse } from '../../../types/api';
+import colors from '../../../constants/colors';
+import { CanelaText, Archivo } from '../../../constants/fonts';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -71,19 +74,26 @@ interface DeleteModalProps {
 
 function ConfirmationModal({ visible, onCancel, onConfirm, title, subtitle }: DeleteModalProps) {
   return (
-    <Modal transparent animationType="fade" visible={visible} onRequestClose={onCancel}>
-      <Pressable style={styles.modalBackdrop} onPress={onCancel}>
-        <Pressable style={styles.modalCard}>
-          <TouchableOpacity
-            style={styles.modalClose}
-            onPress={onCancel}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          >
-            <Ionicons name="close" size={18} color="rgba(0,0,0,0.4)" />
-          </TouchableOpacity>
+    <Modal transparent animationType="slide" visible={visible} onRequestClose={onCancel}>
+      <View style={styles.modalRoot}>
+        <Pressable style={styles.modalBackdrop} onPress={onCancel} />
+        <BlurView intensity={42} tint="dark" style={styles.modalSheet}>
+          <View style={styles.modalHomeIndicatorArea}>
+            <View style={styles.modalHomeIndicator} />
+          </View>
+          <View style={styles.modalSheetHeader}>
+            <Text style={styles.modalSheetTitle}>Delete Session</Text>
+            <TouchableOpacity
+              style={styles.modalClose}
+              onPress={onCancel}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <X size={13} color={colors.paper} weight="regular" />
+            </TouchableOpacity>
+          </View>
 
           <View style={styles.modalIconWrap}>
-            <Ionicons name="trash-outline" size={28} color="#ef4444" />
+            <Trash size={48} color={colors.paper} weight="regular" />
           </View>
 
           <Text style={styles.modalTitle}>{title}</Text>
@@ -92,8 +102,8 @@ function ConfirmationModal({ visible, onCancel, onConfirm, title, subtitle }: De
           <TouchableOpacity style={styles.modalDeleteBtn} onPress={onConfirm} activeOpacity={0.85}>
             <Text style={styles.modalDeleteText}>Confirm</Text>
           </TouchableOpacity>
-        </Pressable>
-      </Pressable>
+        </BlurView>
+      </View>
     </Modal>
   );
 }
@@ -118,7 +128,7 @@ function SessionCard({
     <TouchableOpacity style={styles.card} activeOpacity={0.85} onPress={onPress}>
       <View style={styles.cardTop}>
         <View style={styles.timeRow}>
-          <Ionicons name="time-outline" size={13} color="rgba(255,255,255,0.45)" />
+          <Clock size={13} color={colors.frostText} weight="regular" />
           <Text style={styles.timeText}>
             {formatTime(group.created_at)}
           </Text>
@@ -131,7 +141,7 @@ function SessionCard({
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           activeOpacity={0.6}
         >
-          <Ionicons name="trash-outline" size={16} color="rgba(255,255,255,0.35)" />
+          <Trash size={16} color={colors.muted} weight="regular" />
         </TouchableOpacity>
       </View>
 
@@ -265,7 +275,7 @@ export default function HistoryTab({ onOpenTheme, onOpenSettings, onContinueChat
               activeOpacity={0.7}
               style={styles.backBtn}
             >
-              <Ionicons name="chevron-back" size={24} color="#ffffff" />
+              <CaretLeft size={24} color={colors.paper} weight="regular" />
             </TouchableOpacity>
             <Image
               source={require('../../../../assets/Reviel.png')}
@@ -277,19 +287,19 @@ export default function HistoryTab({ onOpenTheme, onOpenSettings, onContinueChat
           <View style={styles.headerActions}>
             <TouchableOpacity style={styles.headerBtn} activeOpacity={0.7} onPress={onOpenTheme}>
               <View style={styles.headerIconWrap}>
-                <Ionicons name="sunny-outline" size={20} color="rgba(255,255,255,0.9)" />
+                <Sun size={20} color={colors.paper} weight="regular" />
               </View>
               <Text style={styles.headerBtnLabel}>Theme</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.headerBtn} activeOpacity={0.7}>
               <View style={styles.headerIconWrap}>
-                <Ionicons name="notifications-outline" size={20} color="rgba(255,255,255,0.9)" />
+                <BellSimple size={20} color={colors.paper} weight="regular" />
               </View>
               <Text style={styles.headerBtnLabel}>Notification</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.headerBtn} activeOpacity={0.7} onPress={onOpenSettings}>
               <View style={styles.headerIconWrap}>
-                <Ionicons name="settings-outline" size={20} color="rgba(255,255,255,0.9)" />
+                <Gear size={20} color={colors.paper} weight="regular" />
               </View>
               <Text style={styles.headerBtnLabel}>Settings</Text>
             </TouchableOpacity>
@@ -336,17 +346,17 @@ export default function HistoryTab({ onOpenTheme, onOpenSettings, onContinueChat
               <TextInput
                 style={styles.textInputMock}
                 placeholder="Take your time..."
-                placeholderTextColor="rgba(255,255,255,0.4)"
+                placeholderTextColor={colors.muted}
                 editable={false}
                 pointerEvents="none"
               />
             </TouchableOpacity>
             <View style={styles.inputButtons}>
               <TouchableOpacity style={styles.inputActionBtn} activeOpacity={0.7}>
-                <Ionicons name="mic-outline" size={20} color="rgba(255,255,255,0.7)" />
+                <Microphone size={20} color={colors.paper} weight="regular" />
               </TouchableOpacity>
               <TouchableOpacity style={styles.sendBtnMock} activeOpacity={0.7}>
-                <Ionicons name="arrow-up" size={18} color="#0d253f" />
+                <ArrowUp size={18} color={colors.paper} weight="bold" />
               </TouchableOpacity>
             </View>
           </View>
@@ -374,11 +384,11 @@ export default function HistoryTab({ onOpenTheme, onOpenSettings, onContinueChat
 
       {isLoading ? (
         <View style={styles.centerWrap}>
-          <ActivityIndicator color="rgba(255,255,255,0.6)" />
+          <ActivityIndicator color={colors.cloud} />
         </View>
       ) : error ? (
         <View style={styles.centerWrap}>
-          <Ionicons name="cloud-offline-outline" size={36} color="rgba(255,255,255,0.25)" />
+          <CloudSlash size={36} color={colors.frostText} weight="regular" />
           <Text style={styles.emptyText}>Couldn't load history</Text>
           <TouchableOpacity onPress={() => dispatch(fetchChatHistory())} activeOpacity={0.7}>
             <Text style={styles.retryText}>Tap to retry</Text>
@@ -386,7 +396,7 @@ export default function HistoryTab({ onOpenTheme, onOpenSettings, onContinueChat
         </View>
       ) : dateGroups.length === 0 ? (
         <View style={styles.centerWrap}>
-          <Ionicons name="time-outline" size={40} color="rgba(255,255,255,0.25)" />
+          <Clock size={40} color={colors.frostText} weight="regular" />
           <Text style={styles.emptyText}>Your conversation history will appear here.</Text>
         </View>
       ) : (
@@ -440,25 +450,27 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     paddingBottom: 16,
   },
   headerTitle: {
-    fontSize: 26,
-    fontWeight: '700',
-    color: '#ffffff',
-    letterSpacing: -0.3,
+    fontFamily: CanelaText.Medium,
+    fontSize: 24,
+    color: colors.paper,
   },
   clearBtn: {
-    backgroundColor: 'rgba(255,255,255,0.15)',
-    borderRadius: 20,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
+    minHeight: 32,
+    backgroundColor: colors.glassStrong,
+    borderWidth: 1,
+    borderColor: colors.glassSeaBorder,
+    borderRadius: 18,
+    paddingHorizontal: 13,
+    justifyContent: 'center',
   },
   clearBtnText: {
-    color: '#ffffff',
+    color: colors.paper,
+    fontFamily: Archivo.Regular,
     fontSize: 12,
-    fontWeight: '600',
   },
 
   centerWrap: {
@@ -469,14 +481,16 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   emptyText: {
+    fontFamily: Archivo.Regular,
     fontSize: 15,
-    color: 'rgba(255,255,255,0.4)',
+    color: colors.frostText,
     textAlign: 'center',
     lineHeight: 22,
   },
   retryText: {
+    fontFamily: Archivo.Medium,
     fontSize: 14,
-    color: 'rgba(255,255,255,0.6)',
+    color: colors.cloud,
     textDecorationLine: 'underline',
   },
 
@@ -486,10 +500,9 @@ const styles = StyleSheet.create({
   },
 
   dateLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: 'rgba(255,255,255,0.45)',
-    letterSpacing: 0.4,
+    fontFamily: Archivo.Medium,
+    fontSize: 14,
+    color: colors.paper,
     marginTop: 18,
     marginBottom: 8,
     paddingHorizontal: 4,
@@ -497,10 +510,10 @@ const styles = StyleSheet.create({
 
   // ─── Card Design ────────────────────────────────────────────────────────────
   card: {
-    backgroundColor: 'rgba(15, 23, 42, 0.35)',
+    backgroundColor: colors.frostHistory,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+    borderColor: colors.glassSeaBorder,
     padding: 16,
     marginBottom: 10,
   },
@@ -516,19 +529,21 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   timeText: {
+    fontFamily: Archivo.Medium,
     fontSize: 12,
-    color: 'rgba(255,255,255,0.45)',
+    color: colors.frostText,
   },
   cardQuery: {
+    fontFamily: Archivo.SemiBold,
     fontSize: 14,
-    fontWeight: '700',
-    color: '#ffffff',
+    color: colors.paper,
     lineHeight: 20,
     marginBottom: 4,
   },
   cardResponse: {
+    fontFamily: Archivo.Regular,
     fontSize: 13,
-    color: 'rgba(255,255,255,0.5)',
+    color: colors.cloud,
     lineHeight: 18,
   },
 
@@ -540,7 +555,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingBottom: 12,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255,255,255,0.05)',
+    borderBottomColor: colors.glassBorder,
   },
   headerLeft: {
     flexDirection: 'row',
@@ -567,15 +582,16 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: 21,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: colors.glass,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
+    borderColor: colors.glassBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   headerBtnLabel: {
+    fontFamily: Archivo.Regular,
     fontSize: 10,
-    color: 'rgba(255,255,255,0.65)',
+    color: colors.frostText,
     letterSpacing: 0.2,
   },
 
@@ -598,28 +614,29 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   bubbleUser: {
-    backgroundColor: 'rgba(51, 75, 100, 0.55)',
-    borderRadius: 16,
-    borderBottomRightRadius: 4,
+    backgroundColor: colors.glassSea,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: colors.glassNavigationBorder,
     paddingHorizontal: 16,
     paddingVertical: 12,
-    maxWidth: '85%',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.06)',
+    maxWidth: '88%',
   },
   bubbleUserText: {
+    fontFamily: Archivo.Regular,
     fontSize: 14,
-    color: '#ffffff',
+    color: colors.paper,
     lineHeight: 20,
   },
   bubbleAI: {
-    maxWidth: '85%',
+    maxWidth: '90%',
     marginVertical: 4,
   },
   bubbleAIText: {
-    fontSize: 15,
-    color: '#ffffff',
-    lineHeight: 22,
+    fontFamily: Archivo.Regular,
+    fontSize: 17,
+    color: colors.paper,
+    lineHeight: 25,
   },
 
   // ─── Input Bar Mock ─────────────────────────────────────────────────────────
@@ -630,10 +647,10 @@ const styles = StyleSheet.create({
   inputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: colors.glassSea,
     borderRadius: 24,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: colors.glassSeaBorder,
     height: 48,
     paddingHorizontal: 16,
     justifyContent: 'space-between',
@@ -643,7 +660,8 @@ const styles = StyleSheet.create({
   },
   textInputMock: {
     flex: 1,
-    color: '#ffffff',
+    fontFamily: Archivo.Regular,
+    color: colors.paper,
     fontSize: 14,
   },
   inputButtons: {
@@ -658,73 +676,102 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: '#ffffff',
+    backgroundColor: colors.glassSeaStrong,
+    borderWidth: 1,
+    borderColor: colors.glassSeaBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
 
-  // ─── Modals ─────────────────────────────────────────────────────────────────
-  modalBackdrop: {
+  // ─── Modals (frosted bottom sheet, matching reference's delete-session sheet) ──
+  modalRoot: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 32,
+    justifyContent: 'flex-end',
   },
-  modalCard: {
-    width: '100%',
-    maxWidth: 420,
-    backgroundColor: '#ffffff',
-    borderRadius: 20,
-    padding: 24,
+  modalBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: colors.modalBackdrop,
+  },
+  modalSheet: {
+    minHeight: 380,
+    paddingHorizontal: 16,
+    borderTopLeftRadius: 30,
+    borderTopRightRadius: 30,
+    overflow: 'hidden',
+    backgroundColor: colors.glassChrome,
+  },
+  modalHomeIndicatorArea: {
+    height: 24,
     alignItems: 'center',
+    justifyContent: 'flex-end',
+    paddingBottom: 8,
+  },
+  modalHomeIndicator: {
+    width: 100,
+    height: 5,
+    borderRadius: 100,
+    backgroundColor: colors.paper,
+  },
+  modalSheetHeader: {
+    height: 32,
+    marginTop: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  modalSheetTitle: {
+    fontFamily: CanelaText.Medium,
+    fontSize: 16,
+    color: colors.paper,
   },
   modalClose: {
-    position: 'absolute',
-    top: 14,
-    right: 14,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(0,0,0,0.07)',
+    width: 32,
+    height: 32,
     alignItems: 'center',
     justifyContent: 'center',
   },
   modalIconWrap: {
-    width: 64,
-    height: 64,
-    borderRadius: 16,
-    backgroundColor: 'rgba(239,68,68,0.12)',
+    width: 88,
+    height: 88,
+    borderRadius: 44,
+    backgroundColor: colors.frostHistory,
+    borderWidth: 1,
+    borderColor: colors.glassNavigationBorder,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 18,
-    marginTop: 8,
+    alignSelf: 'center',
+    marginTop: 16,
   },
   modalTitle: {
+    fontFamily: CanelaText.Medium,
     fontSize: 16,
-    fontWeight: '700',
-    color: '#0f172a',
+    color: colors.paper,
     textAlign: 'center',
-    lineHeight: 22,
-    marginBottom: 10,
+    lineHeight: 21,
+    marginTop: 20,
   },
   modalSub: {
-    fontSize: 13,
-    color: '#64748b',
+    fontFamily: Archivo.Regular,
+    fontSize: 14,
+    color: colors.paper,
     textAlign: 'center',
-    lineHeight: 19,
-    marginBottom: 24,
+    lineHeight: 20,
+    marginTop: 16,
   },
   modalDeleteBtn: {
     width: '100%',
-    backgroundColor: '#ef4444',
-    borderRadius: 50,
-    paddingVertical: 15,
+    height: 48,
+    marginTop: 20,
+    borderRadius: 100,
+    borderWidth: 1,
+    borderColor: colors.frostBorder,
+    backgroundColor: colors.dangerAction,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   modalDeleteText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#ffffff',
+    fontFamily: Archivo.Bold,
+    fontSize: 14,
+    color: colors.paper,
   },
 });

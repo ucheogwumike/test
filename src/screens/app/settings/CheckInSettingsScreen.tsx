@@ -3,16 +3,18 @@ import {
   View, Text, ScrollView, TouchableOpacity, Switch,
   ActivityIndicator, Modal, Pressable, StyleSheet,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Clock, Trash, Plus } from 'phosphor-react-native';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import {
   fetchCheckinTimers, addCheckinTimer, updateCheckinTimer, removeCheckinTimer,
 } from '../../../store/slices/checkinSlice';
 import AppModal, { ModalButton } from '../../../components/AppModal';
-import SettingsHeader from './SettingsHeader';
+import GlassHeader from '../../../components/GlassHeader';
 import type { SettingsNavProps } from './types';
 import type { CheckinTimer, CheckinRoutine, CheckinPriority } from '../../../types/api';
+import colors from '../../../constants/colors';
+import { CanelaText, Archivo } from '../../../constants/fonts';
 
 const MAX_ACTIVE = 6;
 
@@ -28,13 +30,13 @@ const ROUTINES: { key: CheckinRoutine; label: string }[] = [
 ];
 
 const PRIORITIES: { key: CheckinPriority; label: string; color: string }[] = [
-  { key: 'Urgent', label: 'Urgent', color: '#FF6464' },
-  { key: 'Important', label: 'Important', color: '#E7B34B' },
-  { key: 'Mild', label: 'Mild', color: '#63A6E8' },
+  { key: 'Urgent', label: 'Urgent', color: colors.notificationDanger },
+  { key: 'Important', label: 'Important', color: colors.sand },
+  { key: 'Mild', label: 'Mild', color: colors.notificationInfo },
 ];
 
 function priorityColor(p: CheckinPriority) {
-  return PRIORITIES.find(x => x.key === p)?.color ?? '#63A6E8';
+  return PRIORITIES.find(x => x.key === p)?.color ?? colors.notificationInfo;
 }
 
 const ROUTINE_LABEL: Record<CheckinRoutine, string> = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly' };
@@ -128,7 +130,7 @@ export default function CheckInSettingsScreen({ goBack }: SettingsNavProps) {
 
   return (
     <View style={{ flex: 1 }}>
-      <SettingsHeader title="Check-In" onBack={goBack} />
+      <GlassHeader title="Check-In" onBack={goBack} />
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <Text style={styles.subheading}>
           Reviel reaches out at the times you set below — a gentle nudge to check in with
@@ -136,10 +138,10 @@ export default function CheckInSettingsScreen({ goBack }: SettingsNavProps) {
         </Text>
 
         {isLoading && timers.length === 0 ? (
-          <ActivityIndicator style={{ marginTop: 24 }} color="rgba(255,255,255,0.6)" />
+          <ActivityIndicator style={{ marginTop: 24 }} color={colors.cloud} />
         ) : visibleTimers.length === 0 ? (
           <View style={styles.notice}>
-            <Ionicons name="alarm-outline" size={18} color="rgba(255,255,255,0.5)" />
+            <Clock size={18} color={colors.frostText} weight="regular" />
             <Text style={styles.noticeText}>No check-ins set yet.</Text>
           </View>
         ) : (
@@ -164,8 +166,8 @@ export default function CheckInSettingsScreen({ goBack }: SettingsNavProps) {
                   <Switch
                     value={t.status !== 'cancelled'}
                     onValueChange={(v) => togglePaused(t, v)}
-                    trackColor={{ false: 'rgba(255,255,255,0.15)', true: 'rgba(120,180,255,0.7)' }}
-                    thumbColor="#ffffff"
+                    trackColor={{ false: 'rgba(255,255,255,0.15)', true: colors.sand }}
+                    thumbColor={colors.paper}
                   />
                   <TouchableOpacity
                     style={styles.deleteBtn}
@@ -173,7 +175,7 @@ export default function CheckInSettingsScreen({ goBack }: SettingsNavProps) {
                     hitSlop={8}
                     activeOpacity={0.7}
                   >
-                    <Ionicons name="trash-outline" size={17} color="rgba(255,100,100,0.8)" />
+                    <Trash size={17} color={colors.sand} weight="regular" />
                   </TouchableOpacity>
                   {i < visibleTimers.length - 1 && <View style={styles.divider} />}
                 </TouchableOpacity>
@@ -188,7 +190,7 @@ export default function CheckInSettingsScreen({ goBack }: SettingsNavProps) {
           activeOpacity={0.85}
           disabled={atCap}
         >
-          <Ionicons name="add" size={18} color={atCap ? 'rgba(255,255,255,0.35)' : '#fff'} />
+          <Plus size={18} color={atCap ? colors.frostText : colors.paper} weight="bold" />
           <Text style={[styles.addBtnText, atCap && styles.addBtnTextDisabled]}>
             {atCap ? `Max ${MAX_ACTIVE} active check-ins` : 'Add check-in'}
           </Text>
@@ -267,7 +269,7 @@ export default function CheckInSettingsScreen({ goBack }: SettingsNavProps) {
                 disabled={saving || !formTime}
               >
                 {saving
-                  ? <ActivityIndicator size="small" color="#ffffff" />
+                  ? <ActivityIndicator size="small" color={colors.paper} />
                   : <Text style={styles.formBtnText}>Save</Text>}
               </TouchableOpacity>
             </View>
@@ -288,20 +290,20 @@ export default function CheckInSettingsScreen({ goBack }: SettingsNavProps) {
 
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
-  content: { paddingHorizontal: 20, paddingBottom: 40 },
+  content: { paddingHorizontal: 16, paddingTop: 24, paddingBottom: 40 },
 
-  subheading: { fontSize: 14, color: 'rgba(255,255,255,0.5)', lineHeight: 21, marginBottom: 22 },
+  subheading: { fontFamily: Archivo.Regular, fontSize: 14, color: colors.cloud, lineHeight: 21, marginBottom: 22 },
 
   notice: {
     flexDirection: 'row', alignItems: 'center', gap: 12,
-    backgroundColor: 'rgba(255,255,255,0.06)', borderRadius: 14,
-    borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)', padding: 16,
+    backgroundColor: colors.frost, borderRadius: 14,
+    borderWidth: 1, borderColor: colors.frostBorder, padding: 16,
   },
-  noticeText: { flex: 1, fontSize: 13, color: 'rgba(255,255,255,0.6)', lineHeight: 19 },
+  noticeText: { flex: 1, fontFamily: Archivo.Regular, fontSize: 13, color: colors.cloud, lineHeight: 19 },
 
   list: {
-    backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: 16,
-    borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)', overflow: 'hidden',
+    backgroundColor: colors.frostOption, borderRadius: 16,
+    borderWidth: 1, borderColor: colors.frostBorder, overflow: 'hidden',
   },
   row: {
     flexDirection: 'row', alignItems: 'center',
@@ -309,54 +311,54 @@ const styles = StyleSheet.create({
   },
   priorityDot: { width: 8, height: 8, borderRadius: 4 },
   rowBody: { flex: 1, gap: 2 },
-  rowTitle: { fontSize: 16, fontWeight: '600', color: '#fff' },
-  rowSub: { fontSize: 12, color: 'rgba(255,255,255,0.5)' },
+  rowTitle: { fontFamily: CanelaText.Medium, fontSize: 16, color: colors.paper },
+  rowSub: { fontFamily: Archivo.Regular, fontSize: 12, color: colors.cloud },
   deleteBtn: { paddingLeft: 4 },
   divider: {
     position: 'absolute', bottom: 0, left: 14, right: 0, height: 1,
-    backgroundColor: 'rgba(255,255,255,0.07)',
+    backgroundColor: colors.frostBorder,
   },
 
   addBtn: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-    backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 50,
-    borderWidth: 1, borderColor: 'rgba(255,255,255,0.16)',
-    paddingVertical: 15, marginTop: 18,
+    height: 49, borderRadius: 25,
+    borderWidth: 1, borderColor: colors.paper,
+    marginTop: 18,
   },
-  addBtnDisabled: { borderColor: 'rgba(255,255,255,0.08)' },
-  addBtnText: { fontSize: 15, fontWeight: '600', color: '#fff' },
-  addBtnTextDisabled: { color: 'rgba(255,255,255,0.35)' },
+  addBtnDisabled: { borderColor: colors.frostBorder },
+  addBtnText: { fontFamily: Archivo.SemiBold, fontSize: 14, color: colors.paper },
+  addBtnTextDisabled: { color: colors.frostText },
 
   // form modal
-  formBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.65)', alignItems: 'center', justifyContent: 'center', padding: 24 },
+  formBackdrop: { flex: 1, backgroundColor: colors.modalBackdrop, alignItems: 'center', justifyContent: 'center', padding: 24 },
   formCard: {
-    width: '100%', maxWidth: 420, backgroundColor: '#111d35', borderRadius: 20,
-    borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)', padding: 20,
+    width: '100%', maxWidth: 420, backgroundColor: colors.seaDeep, borderRadius: 20,
+    borderWidth: 1, borderColor: colors.glassBorder, padding: 20,
   },
-  formTitle: { fontSize: 17, fontWeight: '700', color: '#fff', textAlign: 'center', marginBottom: 18 },
-  formLabel: { fontSize: 12, fontWeight: '600', color: 'rgba(255,255,255,0.5)', letterSpacing: 0.6, marginBottom: 10, marginTop: 4 },
+  formTitle: { fontFamily: CanelaText.Medium, fontSize: 17, color: colors.paper, textAlign: 'center', marginBottom: 18 },
+  formLabel: { fontFamily: Archivo.SemiBold, fontSize: 12, color: colors.cloud, letterSpacing: 0.6, marginBottom: 10, marginTop: 4 },
 
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 6 },
   chip: {
     paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.08)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)',
+    backgroundColor: colors.frost, borderWidth: 1, borderColor: colors.frostBorder,
   },
-  chipActive: { backgroundColor: 'rgba(120,180,255,0.9)', borderColor: 'rgba(120,180,255,0.9)' },
-  chipText: { fontSize: 13, fontWeight: '600', color: 'rgba(255,255,255,0.8)' },
-  chipTextActive: { color: '#08162A' },
+  chipActive: { backgroundColor: colors.sand, borderColor: colors.sand },
+  chipText: { fontFamily: Archivo.SemiBold, fontSize: 13, color: colors.paper },
+  chipTextActive: { color: colors.ink },
 
   segmentRow: { flexDirection: 'row', gap: 8, marginBottom: 6 },
   segment: {
     flex: 1, alignItems: 'center', paddingVertical: 10, borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.08)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)',
+    backgroundColor: colors.frost, borderWidth: 1, borderColor: colors.frostBorder,
   },
-  segmentActive: { backgroundColor: 'rgba(120,180,255,0.9)', borderColor: 'rgba(120,180,255,0.9)' },
-  segmentText: { fontSize: 13, fontWeight: '600', color: 'rgba(255,255,255,0.8)' },
-  segmentTextActive: { color: '#08162A' },
+  segmentActive: { backgroundColor: colors.sand, borderColor: colors.sand },
+  segmentText: { fontFamily: Archivo.SemiBold, fontSize: 13, color: colors.paper },
+  segmentTextActive: { color: colors.ink },
 
-  formBtnRow: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.1)', marginTop: 18, paddingTop: 4 },
+  formBtnRow: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: colors.glassBorder, marginTop: 18, paddingTop: 4 },
   formBtn: { flex: 1, paddingVertical: 14, alignItems: 'center', justifyContent: 'center' },
-  formBtnDivider: { borderRightWidth: 1, borderRightColor: 'rgba(255,255,255,0.1)' },
-  formBtnText: { fontSize: 16, fontWeight: '600', color: '#ffffff' },
-  formBtnTextCancel: { fontSize: 16, fontWeight: '400', color: 'rgba(255,255,255,0.5)' },
+  formBtnDivider: { borderRightWidth: 1, borderRightColor: colors.glassBorder },
+  formBtnText: { fontFamily: Archivo.SemiBold, fontSize: 16, color: colors.paper },
+  formBtnTextCancel: { fontFamily: Archivo.Regular, fontSize: 16, color: colors.cloud },
 });

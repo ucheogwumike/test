@@ -31,7 +31,10 @@ import AuthNavigator from './AuthNavigator';
 import AppNavigator from './AppNavigator';
 import YoureInScreen from '../screens/auth/YoureInScreen';
 import OnboardingChatScreen from '../screens/auth/OnboardingChatScreen';
+import PostOnboardingChatScreen from '../screens/auth/PostOnboardingChatScreen';
 import OnboardingLoadingScreen from '../screens/auth/OnboardingLoadingScreen';
+import PostOnboardingWizardScreen from '../screens/auth/PostOnboardingWizardScreen';
+import ConnectSourcesScreen from '../screens/auth/ConnectSourcesScreen';
 import ReferralCodeScreen from '../screens/auth/ReferralCodeScreen';
 import PaywallScreen from '../screens/auth/PaywallScreen';
 
@@ -42,9 +45,12 @@ function SetupNavigator() {
     <SetupStack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' }, gestureEnabled: false }}>
       <SetupStack.Screen name="YoureIn"                  component={YoureInScreen as any} />
       <SetupStack.Screen name="OnboardingChat"           component={OnboardingChatScreen as any} />
+      <SetupStack.Screen name="PostOnboardingChat"        component={PostOnboardingChatScreen as any} />
       <SetupStack.Screen name="OnboardingLoading"        component={OnboardingLoadingScreen as any} />
       <SetupStack.Screen name="ReferralCode"              component={ReferralCodeScreen as any} />
       <SetupStack.Screen name="Paywall"                  component={PaywallScreen as any} />
+      <SetupStack.Screen name="PostOnboardingWizard"      component={PostOnboardingWizardScreen as any} />
+      <SetupStack.Screen name="ConnectSources"            component={ConnectSourcesScreen as any} />
     </SetupStack.Navigator>
   );
 }

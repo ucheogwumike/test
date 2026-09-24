@@ -3,10 +3,12 @@ import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
   KeyboardAvoidingView, Platform, ActivityIndicator,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { ArrowLeft, CheckCircle } from 'phosphor-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { authApi } from '../../api/auth';
 import type { ResetPasswordScreenProps } from '../../types/navigation';
+import colors from '../../constants/colors';
+import { CanelaText, Archivo } from '../../constants/fonts';
 
 export default function ResetPasswordScreen({ navigation, route }: ResetPasswordScreenProps) {
   const { token } = route.params;
@@ -43,10 +45,11 @@ export default function ResetPasswordScreen({ navigation, route }: ResetPassword
       style={styles.container}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
+      <View style={styles.overlay} pointerEvents="none" />
       <View style={[styles.inner, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 32 }]}>
         {/* Back */}
         <TouchableOpacity style={styles.backButton} onPress={() => navigation.navigate('SignIn')}>
-          <Ionicons name="arrow-back" size={20} color="rgba(255,255,255,0.9)" />
+          <ArrowLeft size={20} color={colors.paper} weight="regular" />
         </TouchableOpacity>
 
         <Text style={styles.title}>Set New Password</Text>
@@ -55,8 +58,8 @@ export default function ResetPasswordScreen({ navigation, route }: ResetPassword
         {/* Success banner */}
         {done && (
           <View style={styles.successBanner}>
-            <Ionicons name="checkmark-circle" size={18} color="#ffffff" style={{ marginRight: 8 }} />
-            <Text style={styles.successText}>Password updated — sign in with your new password</Text>
+            <CheckCircle size={16} color={colors.successForeground} weight="fill" />
+            <Text style={styles.successText}>Password updated. Sign in with your new password</Text>
           </View>
         )}
 
@@ -72,7 +75,7 @@ export default function ResetPasswordScreen({ navigation, route }: ResetPassword
         <TextInput
           style={[styles.input, done && styles.inputSent]}
           placeholder="Enter a new password"
-          placeholderTextColor="rgba(255,255,255,0.45)"
+          placeholderTextColor={colors.muted}
           value={password}
           onChangeText={setPassword}
           secureTextEntry
@@ -88,7 +91,7 @@ export default function ResetPasswordScreen({ navigation, route }: ResetPassword
         <TextInput
           style={[styles.input, done && styles.inputSent]}
           placeholder="Re-enter your new password"
-          placeholderTextColor="rgba(255,255,255,0.45)"
+          placeholderTextColor={colors.muted}
           value={confirmPassword}
           onChangeText={setConfirmPassword}
           secureTextEntry
@@ -107,7 +110,7 @@ export default function ResetPasswordScreen({ navigation, route }: ResetPassword
           activeOpacity={0.85}
         >
           {loading ? (
-            <ActivityIndicator color="#1b3f6a" />
+            <ActivityIndicator color={colors.sea} />
           ) : (
             <Text style={[styles.sendText, (!canSend && !done) && styles.sendTextDisabled]}>
               {done ? 'Continue to Sign in' : 'Reset Password'}
@@ -125,97 +128,110 @@ export default function ResetPasswordScreen({ navigation, route }: ResetPassword
   );
 }
 
-const INPUT_BG = 'rgba(255,255,255,0.14)';
-const INPUT_BORDER = 'rgba(255,255,255,0.2)';
-
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  inner: { flex: 1, paddingHorizontal: 24 },
+  overlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: colors.seaDeep,
+    opacity: 0.3,
+  },
+  inner: { flex: 1, paddingHorizontal: 16 },
 
   backButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.15)',
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.cloud,
+    backgroundColor: colors.sea,
     alignItems: 'center',
     justifyContent: 'center',
+    opacity: 0.82,
     marginBottom: 28,
   },
 
   title: {
-    fontSize: 30,
-    fontWeight: '800',
-    color: '#ffffff',
+    fontFamily: CanelaText.Medium,
+    fontSize: 24,
+    lineHeight: 30,
+    color: colors.paper,
     marginBottom: 8,
-    letterSpacing: -0.3,
   },
   subtitle: {
-    fontSize: 15,
-    color: 'rgba(255,255,255,0.7)',
-    lineHeight: 22,
+    fontFamily: Archivo.Regular,
+    fontSize: 14,
+    lineHeight: 20,
+    color: colors.paper,
     marginBottom: 24,
   },
 
   successBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(34,197,94,0.75)',
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 13,
+    gap: 8,
+    backgroundColor: colors.success,
+    borderRadius: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     marginBottom: 20,
   },
-  successText: { color: '#ffffff', fontSize: 14, fontWeight: '500', flex: 1 },
+  successText: { color: colors.successForeground, fontFamily: Archivo.Medium, fontSize: 11, flex: 1 },
 
   errorBox: {
-    backgroundColor: 'rgba(239,68,68,0.18)',
-    borderRadius: 12,
+    backgroundColor: colors.notificationDangerSurface,
+    borderRadius: colors.radius,
     padding: 12,
     marginBottom: 16,
   },
-  errorText: { color: '#fca5a5', fontSize: 14 },
+  errorText: { color: colors.notificationDanger, fontFamily: Archivo.Regular, fontSize: 14 },
 
   label: {
-    color: 'rgba(255,255,255,0.85)',
+    color: colors.paper,
+    fontFamily: Archivo.Medium,
     fontSize: 14,
-    fontWeight: '500',
-    marginBottom: 8,
+    lineHeight: 20,
+    marginBottom: 9,
   },
   input: {
-    backgroundColor: INPUT_BG,
-    borderRadius: 14,
+    backgroundColor: colors.sea,
+    borderRadius: 24,
+    height: 48,
     paddingHorizontal: 16,
-    paddingVertical: 15,
-    fontSize: 16,
-    color: '#ffffff',
+    fontFamily: Archivo.Regular,
+    fontSize: 14,
+    color: colors.paper,
     borderWidth: 1,
-    borderColor: INPUT_BORDER,
+    borderColor: colors.paper,
   },
   inputSent: {
-    color: 'rgba(255,255,255,0.6)',
+    opacity: 0.78,
   },
 
   spacer: { flex: 1 },
 
   sendButton: {
-    backgroundColor: '#ffffff',
-    borderRadius: 100,
-    paddingVertical: 18,
+    backgroundColor: colors.paper,
+    borderRadius: 24,
+    height: 48,
     alignItems: 'center',
+    justifyContent: 'center',
     marginBottom: 16,
   },
   sendButtonDisabled: {
-    backgroundColor: 'rgba(255,255,255,0.25)',
+    borderWidth: 1,
+    borderColor: colors.cloud,
+    backgroundColor: colors.seaDeep,
+    opacity: 0.72,
   },
   sendText: {
-    fontSize: 17,
-    fontWeight: '600',
-    color: '#1b3f6a',
+    fontFamily: Archivo.Bold,
+    fontSize: 14,
+    color: colors.sea,
   },
   sendTextDisabled: {
-    color: 'rgba(255,255,255,0.65)',
+    color: colors.paper,
   },
 
   backLink: { alignItems: 'center', paddingVertical: 4 },
-  backLinkText: { fontSize: 15, color: 'rgba(255,255,255,0.75)', fontWeight: '500' },
+  backLinkText: { fontFamily: Archivo.Bold, fontSize: 14, color: colors.paper },
 });

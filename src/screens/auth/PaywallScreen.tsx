@@ -1,10 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, Platform, Modal, TextInput, Pressable, RefreshControl } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import {
+  BellSimple, CalendarBlank, LockSimple, Check, AppleLogo, Storefront,
+  type IconProps as PhosphorIconProps,
+} from 'phosphor-react-native';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { useAppSelector } from '../../hooks/useAppSelector';
-import { confirmAuth, markSetupComplete, logout } from '../../store/slices/authSlice';
+import { confirmAuth, logout } from '../../store/slices/authSlice';
 import {
   startCheckout, validateCoupon, confirmSubscriptionActive,
   fetchPlans, debugForceActiveSubscription, fetchUnifiedStatus,
@@ -16,6 +19,10 @@ import { useIapSubscription } from '../../hooks/useIapSubscription';
 import AppModal, { ModalButton } from '../../components/AppModal';
 import PaymentSuccessScreen from './PaymentSuccessScreen';
 import type { PaywallScreenProps } from '../../types/navigation';
+import colors from '../../constants/colors';
+import { CanelaText, Archivo } from '../../constants/fonts';
+
+type IconComp = React.FC<PhosphorIconProps>;
 
 const STORE_LABEL = Platform.OS === 'ios' ? 'App Store' : 'Google Play';
 
@@ -35,12 +42,12 @@ interface PlanOption {
   badge?: string;
 }
 
-const REMINDERS = (hasTrial: boolean, trialDays: number): { icon: string; title: string; body: string }[] => [
+const REMINDERS = (hasTrial: boolean, trialDays: number): { Icon: IconComp; title: string; body: string }[] => [
   ...(hasTrial ? [
-    { icon: 'notifications-outline', title: "We'll remind you first", body: `A note 2 days before your ${trialDays} days end. Never a surprise charge.` },
+    { Icon: BellSimple, title: "We'll remind you first", body: `A note 2 days before your ${trialDays} days end. Never a surprise charge.` },
   ] : []),
-  { icon: 'calendar-outline',      title: 'Cancel in one tap',       body: 'Anytime, right from settings, before your regular plan begins.' },
-  { icon: 'lock-closed-outline',   title: 'Privacy',                 body: 'What you share always stays yours.' },
+  { Icon: CalendarBlank, title: 'Cancel in one tap',       body: 'Anytime, right from settings, before your regular plan begins.' },
+  { Icon: LockSimple,    title: 'Privacy',                 body: 'What you share always stays yours.' },
 ];
 
 const FEATURES = [
@@ -53,9 +60,10 @@ const FEATURES = [
   'I learn who you are, and grow with you over time',
 ];
 
-export default function PaywallScreen({}: PaywallScreenProps) {
+export default function PaywallScreen({ navigation }: PaywallScreenProps) {
   const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
+  const setupComplete = useAppSelector(s => s.auth.setupComplete);
   const [busy, setBusy] = useState(false);
   const [paymentSuccess, setPaymentSuccess] = useState(false);
 
@@ -127,13 +135,19 @@ export default function PaywallScreen({}: PaywallScreenProps) {
   const hasTrial = (selectedRawPlan?.trial_days ?? 0) > 0;
   const trialDays = Platform.OS === 'ios' ? IOS_TRIAL_DAYS : (selectedRawPlan?.trial_days ?? 0);
 
+  // setupComplete is already true here for a resubscribe (this screen also
+  // serves SubscribeNavigator, for a lapsed/never-subscribed but fully
+  // onboarded user) — those people skip straight into the app. A first-time
+  // signup (setupComplete false/null) goes on to the post-onboarding wizard
+  // instead, which is what finishes the job (see its own confirmAuth/
+  // markSetupComplete/redeemReferralCode call).
   const enterApp = () => {
-    dispatch(confirmAuth());
-    dispatch(markSetupComplete());
-    // No-ops if no code was validated on the pre-paywall referral screen.
-    // Fire-and-forget: a failed/invalid redemption must never block entry
-    // (the thunk itself captures the error into referral.redeemError).
-    dispatch(redeemReferralCode());
+    if (setupComplete === true) {
+      dispatch(confirmAuth());
+      dispatch(redeemReferralCode());
+      return;
+    }
+    navigation.navigate('PostOnboardingWizard');
   };
 
   const goToPatterns = () => {
@@ -264,7 +278,7 @@ export default function PaywallScreen({}: PaywallScreenProps) {
         style={styles.scroll}
         contentContainerStyle={{ paddingTop: insets.top + 20, paddingBottom: insets.bottom + 20 }}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#ffffff" />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.paper} />}
       >
         <Text style={styles.eyebrow}>BEFORE YOU START</Text>
 
@@ -292,7 +306,7 @@ export default function PaywallScreen({}: PaywallScreenProps) {
             <View key={r.title}>
               <View style={styles.reminderRow}>
                 <View style={styles.reminderIcon}>
-                  <Ionicons name={r.icon as any} size={18} color="rgba(255,255,255,0.85)" />
+                  <r.Icon size={18} color={colors.sand} weight="regular" />
                 </View>
                 <View style={styles.reminderBody}>
                   <Text style={styles.reminderTitle}>{r.title}</Text>
@@ -309,7 +323,7 @@ export default function PaywallScreen({}: PaywallScreenProps) {
           {FEATURES.map(f => (
             <View key={f} style={styles.featureRow}>
               <View style={styles.featureCheck}>
-                <Ionicons name="checkmark" size={13} color="#1b3f6a" />
+                <Check size={13} color={colors.ink} weight="bold" />
               </View>
               <Text style={styles.featureText}>{f}</Text>
             </View>
@@ -318,7 +332,7 @@ export default function PaywallScreen({}: PaywallScreenProps) {
 
         {planOptions.length === 0 ? (
           plansLoading
-            ? <ActivityIndicator size="small" color="#ffffff" style={{ marginBottom: 14 }} />
+            ? <ActivityIndicator size="small" color={colors.paper} style={{ marginBottom: 14 }} />
             : <Text style={styles.cancelNote}>Couldn't load plans right now.</Text>
         ) : (
           planOptions.map(opt => {
@@ -370,7 +384,7 @@ export default function PaywallScreen({}: PaywallScreenProps) {
             disabled={busy || !plan}
           >
             {busy
-              ? <ActivityIndicator size="small" color="#1b3f6a" />
+              ? <ActivityIndicator size="small" color={colors.ink} />
               : <Text style={styles.primaryBtnText}>Start 14 days — $1 today</Text>}
           </TouchableOpacity> */}
           <TouchableOpacity
@@ -381,8 +395,8 @@ export default function PaywallScreen({}: PaywallScreenProps) {
           >
             <View style={styles.walletBtnRow}>
               {Platform.OS === 'ios'
-                ? <Ionicons name="logo-apple" size={18} color="#ffffff" />
-                : <Ionicons name="logo-google-playstore" size={18} color="#ffffff" />}
+                ? <AppleLogo size={18} color={colors.paper} weight="fill" />
+                : <Storefront size={18} color={colors.paper} weight="regular" />}
               <Text style={styles.walletBtnText}>Subscribe with {STORE_LABEL}</Text>
             </View>
           </TouchableOpacity>
@@ -446,7 +460,7 @@ export default function PaywallScreen({}: PaywallScreenProps) {
               value={couponCode}
               onChangeText={setCouponCode}
               placeholder="Coupon code"
-              placeholderTextColor="rgba(255,255,255,0.35)"
+              placeholderTextColor={colors.muted}
               autoCapitalize="characters"
               autoCorrect={false}
               editable={!couponBusy}
@@ -467,7 +481,7 @@ export default function PaywallScreen({}: PaywallScreenProps) {
                 disabled={couponBusy || !couponCode.trim()}
               >
                 {couponBusy
-                  ? <ActivityIndicator size="small" color="#ffffff" />
+                  ? <ActivityIndicator size="small" color={colors.paper} />
                   : <Text style={styles.couponBtnText}>Apply</Text>}
               </TouchableOpacity>
             </View>
@@ -478,52 +492,53 @@ export default function PaywallScreen({}: PaywallScreenProps) {
   );
 }
 
-const GOLD = '#d9b56a';
+const GOLD = colors.sand;
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(6, 14, 28, 0.5)' },
-  scroll: { flex: 1, paddingHorizontal: 22 },
+  overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: colors.seaDeep, opacity: 0.45 },
+  scroll: { flex: 1, paddingHorizontal: 16 },
 
   eyebrow: {
+    fontFamily: Archivo.SemiBold,
     fontSize: 12,
-    fontWeight: '600',
     letterSpacing: 2.5,
-    color: 'rgba(255,255,255,0.55)',
+    color: colors.frostText,
     textAlign: 'center',
     marginBottom: 16,
   },
   priceBadge: {
     alignSelf: 'center',
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: colors.frostOption,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.35)',
+    borderColor: colors.glassBorder,
     borderRadius: 100,
     paddingHorizontal: 16,
     paddingVertical: 6,
     marginBottom: 18,
   },
-  priceBadgeText: { color: '#ffffff', fontSize: 13, fontWeight: '700' },
+  priceBadgeText: { color: colors.paper, fontFamily: Archivo.Bold, fontSize: 13 },
   heading: {
-    fontSize: 44,
-    fontWeight: '800',
-    color: '#ffffff',
+    fontFamily: CanelaText.Medium,
+    fontSize: 40,
+    color: colors.paper,
     textAlign: 'center',
-    letterSpacing: -1,
+    letterSpacing: -0.6,
     marginBottom: 16,
   },
   subtitle: {
+    fontFamily: Archivo.Regular,
     fontSize: 15,
     lineHeight: 22,
-    color: 'rgba(255,255,255,0.72)',
+    color: colors.cloud,
     textAlign: 'center',
     marginBottom: 26,
   },
 
   reminderGroup: {
-    backgroundColor: 'rgba(255,255,255,0.07)',
+    backgroundColor: colors.glass,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
+    borderColor: colors.glassSeaBorder,
     borderRadius: 18,
     marginBottom: 26,
   },
@@ -535,19 +550,19 @@ const styles = StyleSheet.create({
   },
   reminderIcon: {
     width: 36, height: 36, borderRadius: 10,
-    backgroundColor: 'rgba(10,20,35,0.5)',
+    backgroundColor: colors.frost,
     alignItems: 'center', justifyContent: 'center',
   },
   reminderBody: { flex: 1, gap: 3 },
-  reminderTitle: { fontSize: 15, fontWeight: '700', color: '#ffffff' },
-  reminderText: { fontSize: 13, lineHeight: 19, color: 'rgba(255,255,255,0.6)' },
-  reminderDivider: { height: 1, backgroundColor: 'rgba(255,255,255,0.08)', marginHorizontal: 16 },
+  reminderTitle: { fontFamily: CanelaText.Medium, fontSize: 15, color: colors.paper },
+  reminderText: { fontFamily: Archivo.Regular, fontSize: 13, lineHeight: 19, color: colors.cloud },
+  reminderDivider: { height: 1, backgroundColor: colors.glassBorder, marginHorizontal: 16 },
 
   sectionLabel: {
+    fontFamily: Archivo.Bold,
     fontSize: 12,
-    fontWeight: '700',
     letterSpacing: 1.2,
-    color: 'rgba(255,255,255,0.55)',
+    color: colors.frostText,
     marginBottom: 14,
   },
   featureList: { gap: 14, marginBottom: 26 },
@@ -557,13 +572,13 @@ const styles = StyleSheet.create({
     backgroundColor: GOLD,
     alignItems: 'center', justifyContent: 'center',
   },
-  featureText: { flex: 1, fontSize: 15, fontWeight: '600', color: '#ffffff' },
+  featureText: { flex: 1, fontFamily: Archivo.SemiBold, fontSize: 15, color: colors.paper },
 
   planCard: {
-    backgroundColor: 'rgba(10,20,35,0.4)',
+    backgroundColor: colors.frostOption,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
-    borderRadius: 18,
+    borderColor: colors.glassBorder,
+    borderRadius: 8,
     padding: 18,
     marginBottom: 14,
     gap: 14,
@@ -579,48 +594,47 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderBottomLeftRadius: 12,
   },
-  mostPopularText: { fontSize: 11, fontWeight: '700', color: '#1b3f6a' },
+  mostPopularText: { fontFamily: Archivo.Bold, fontSize: 11, color: colors.ink },
   planTopRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   radio: {
     width: 22, height: 22, borderRadius: 11,
-    borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.4)',
+    borderWidth: 1.5, borderColor: colors.glassBorder,
     alignItems: 'center', justifyContent: 'center',
   },
   radioActive: { borderColor: GOLD },
   radioDot: { width: 11, height: 11, borderRadius: 6, backgroundColor: GOLD },
-  planLabel: { flex: 1, fontSize: 17, fontWeight: '700', color: '#ffffff' },
+  planLabel: { flex: 1, fontFamily: Archivo.SemiBold, fontSize: 17, color: colors.paper },
   planBottomRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
-  planPrice: { fontSize: 24, fontWeight: '800', color: '#ffffff' },
-  planPriceUnit: { fontSize: 13, fontWeight: '500', color: 'rgba(255,255,255,0.55)' },
-  planBilling: { fontSize: 12, color: 'rgba(255,255,255,0.5)' },
+  planPrice: { fontFamily: Archivo.SemiBold, fontSize: 24, color: colors.paper },
+  planPriceUnit: { fontFamily: Archivo.Regular, fontSize: 13, color: colors.frostText },
+  planBilling: { fontFamily: Archivo.Regular, fontSize: 12, color: colors.frostText },
 
-  cancelNote: { fontSize: 14, color: 'rgba(255,255,255,0.55)', textAlign: 'center', marginBottom: 22 },
-  disclaimerNote: { fontSize: 11, color: 'rgba(255,255,255,0.4)', textAlign: 'center', marginTop: -14, marginBottom: 22 },
+  cancelNote: { fontFamily: Archivo.Regular, fontSize: 14, color: colors.frostText, textAlign: 'center', marginBottom: 22 },
+  disclaimerNote: { fontFamily: Archivo.Regular, fontSize: 11, color: colors.frostText, textAlign: 'center', marginTop: -14, marginBottom: 22 },
 
   footer: { gap: 16 },
   primaryBtn: {
-    backgroundColor: '#ffffff',
-    borderRadius: 100,
-    paddingVertical: 18,
+    backgroundColor: colors.paper,
+    borderRadius: 24,
+    height: 48,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  primaryBtnText: { fontSize: 16, fontWeight: '700', color: '#1b3f6a' },
+  primaryBtnText: { fontFamily: Archivo.Bold, fontSize: 14, color: colors.sea },
   walletBtn: {
-    // backgroundColor: '#000000',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.3)',
-    borderRadius: 100,
+    borderColor: colors.glassBorder,
+    borderRadius: 24,
     alignItems: 'center',
-     paddingVertical: 8,
+    paddingVertical: 8,
   },
   walletBtnRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  walletBtnText: { fontSize: 15, fontWeight: '700', color: '#ffffff' },
+  walletBtnText: { fontFamily: Archivo.Bold, fontSize: 15, color: colors.paper },
   signOutBtn: { alignItems: 'center', marginTop: 4 },
-  signOutBtnText: { fontSize: 14, fontWeight: '600', color: 'rgba(255,255,255,0.5)' },
+  signOutBtnText: { fontFamily: Archivo.SemiBold, fontSize: 14, color: colors.frostText },
 
   couponBackdrop: {
     flex: 1,
-    // backgroundColor: 'rgba(0,0,0,0.65)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 32,
@@ -628,23 +642,24 @@ const styles = StyleSheet.create({
   couponCard: {
     width: '100%',
     maxWidth: 420,
-    backgroundColor: '#111d35',
+    backgroundColor: colors.seaDeep,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
+    borderColor: colors.glassBorder,
     overflow: 'hidden',
   },
   couponTitle: {
+    fontFamily: CanelaText.Medium,
     fontSize: 17,
-    fontWeight: '700',
-    color: '#ffffff',
+    color: colors.paper,
     textAlign: 'center',
     paddingTop: 24,
     paddingHorizontal: 20,
   },
   couponSubtitle: {
+    fontFamily: Archivo.Regular,
     fontSize: 14,
-    color: 'rgba(255,255,255,0.6)',
+    color: colors.cloud,
     textAlign: 'center',
     paddingHorizontal: 20,
     paddingTop: 6,
@@ -653,20 +668,21 @@ const styles = StyleSheet.create({
   couponInput: {
     marginTop: 18,
     marginHorizontal: 20,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: colors.sea,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
-    borderRadius: 12,
+    borderColor: colors.paper,
+    borderRadius: 24,
     paddingHorizontal: 14,
     paddingVertical: 12,
+    fontFamily: Archivo.Medium,
     fontSize: 16,
-    color: '#ffffff',
+    color: colors.paper,
     letterSpacing: 1,
   },
   couponBtnRow: {
     flexDirection: 'row',
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.1)',
+    borderTopColor: colors.glassBorder,
     marginTop: 22,
   },
   couponBtn: {
@@ -677,8 +693,8 @@ const styles = StyleSheet.create({
   },
   couponBtnDivider: {
     borderRightWidth: 1,
-    borderRightColor: 'rgba(255,255,255,0.1)',
+    borderRightColor: colors.glassBorder,
   },
-  couponBtnText: { fontSize: 16, fontWeight: '600', color: '#ffffff' },
-  couponBtnTextCancel: { fontSize: 16, fontWeight: '400', color: 'rgba(255,255,255,0.5)' },
+  couponBtnText: { fontFamily: Archivo.SemiBold, fontSize: 16, color: colors.paper },
+  couponBtnTextCancel: { fontFamily: Archivo.Regular, fontSize: 16, color: colors.frostText },
 });

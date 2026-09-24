@@ -3,12 +3,15 @@ import {
   View, Text, TextInput, TouchableOpacity, ScrollView,
   StyleSheet, ActivityIndicator, KeyboardAvoidingView, Platform,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Eye, EyeSlash } from 'phosphor-react-native';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { deleteAccount, finalizeAccountDeletion } from '../../../store/slices/authSlice';
 import AppModal, { ModalButton } from '../../../components/AppModal';
-import SettingsHeader from './SettingsHeader';
+import GlassHeader from '../../../components/GlassHeader';
 import type { SettingsNavProps } from './types';
+import colors from '../../../constants/colors';
+import { CanelaText, Archivo } from '../../../constants/fonts';
+import { styles as ui } from './SettingsUI';
 
 export default function DeleteAccountConfirmScreen({ goBack }: SettingsNavProps) {
   const dispatch = useAppDispatch();
@@ -53,7 +56,7 @@ export default function DeleteAccountConfirmScreen({ goBack }: SettingsNavProps)
       style={{ flex: 1 }}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
-      <SettingsHeader title="Delete Account" onBack={goBack} />
+      <GlassHeader title="Delete Account" onBack={goBack} />
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.content}
@@ -65,26 +68,26 @@ export default function DeleteAccountConfirmScreen({ goBack }: SettingsNavProps)
           Enter your password to confirm.
         </Text>
 
-        <View style={styles.card}>
-          <View style={styles.fieldBlock}>
-            <Text style={styles.fieldLabel}>Password</Text>
-            <View style={styles.fieldRow}>
+        <View style={ui.formStack}>
+          <View style={ui.fieldGroup}>
+            <Text style={ui.fieldLabel}>Password</Text>
+            <View style={ui.inputShell}>
               <TextInput
-                style={styles.fieldInput}
+                style={ui.input}
                 value={password}
                 onChangeText={setPassword}
                 secureTextEntry={!showPassword}
                 placeholder="Password"
-                placeholderTextColor="rgba(255,255,255,0.25)"
+                placeholderTextColor={colors.muted}
                 autoCorrect={false}
                 autoCapitalize="none"
               />
               <TouchableOpacity onPress={() => setShowPassword(v => !v)} activeOpacity={0.7} style={styles.eyeBtn}>
-                <Ionicons
-                  name={showPassword ? 'eye-outline' : 'eye-off-outline'}
-                  size={19}
-                  color="rgba(255,255,255,0.45)"
-                />
+                {showPassword ? (
+                  <Eye size={19} color={colors.cloud} weight="regular" />
+                ) : (
+                  <EyeSlash size={19} color={colors.cloud} weight="regular" />
+                )}
               </TouchableOpacity>
             </View>
           </View>
@@ -97,7 +100,7 @@ export default function DeleteAccountConfirmScreen({ goBack }: SettingsNavProps)
           disabled={loading}
         >
           {loading
-            ? <ActivityIndicator size="small" color="#ffffff" />
+            ? <ActivityIndicator size="small" color={colors.paper} />
             : <Text style={styles.deleteBtnText}>Permanently Delete Account</Text>
           }
         </TouchableOpacity>
@@ -117,61 +120,35 @@ export default function DeleteAccountConfirmScreen({ goBack }: SettingsNavProps)
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
   content: {
-    paddingHorizontal: 20,
-    paddingTop: 8,
+    paddingHorizontal: 16,
+    paddingTop: 24,
     paddingBottom: 40,
   },
 
   warning: {
+    fontFamily: Archivo.Regular,
     fontSize: 13,
     lineHeight: 19,
-    color: 'rgba(255,255,255,0.6)',
+    color: colors.cloud,
     marginBottom: 20,
   },
 
-  card: {
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-    marginBottom: 24,
-    overflow: 'hidden',
-  },
-  fieldBlock: {
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
-  fieldLabel: {
-    fontSize: 11,
-    color: 'rgba(255,255,255,0.45)',
-    letterSpacing: 0.3,
-    marginBottom: 6,
-  },
-  fieldRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  fieldInput: {
-    flex: 1,
-    fontSize: 15,
-    fontWeight: '500',
-    color: '#ffffff',
-    height: 36,
-  },
   eyeBtn: {
     padding: 4,
   },
 
   deleteBtn: {
-    backgroundColor: 'rgba(255,80,80,0.85)',
-    borderRadius: 50,
-    paddingVertical: 16,
+    height: 50,
+    backgroundColor: colors.dangerAction,
+    borderRadius: 25,
     alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 24,
   },
-  deleteBtnDisabled: { opacity: 0.5 },
+  deleteBtnDisabled: { opacity: 0.55 },
   deleteBtnText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#ffffff',
+    fontFamily: Archivo.Bold,
+    fontSize: 14,
+    color: colors.paper,
   },
 });

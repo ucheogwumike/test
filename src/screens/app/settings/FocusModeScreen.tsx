@@ -3,11 +3,13 @@ import {
   View, Text, ScrollView, TouchableOpacity,
   Switch, ActivityIndicator, AppState, Linking, StyleSheet,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { LockKey, Info, DeviceMobile } from 'phosphor-react-native';
 import FocusMode from 'expo-focus-mode';
-import SettingsHeader from './SettingsHeader';
+import GlassHeader from '../../../components/GlassHeader';
 import type { SettingsNavProps } from './types';
 import { FocusPrefs, loadFocusPrefs, saveFocusPrefs } from '../../../lib/focusPrefs';
+import colors from '../../../constants/colors';
+import { CanelaText, Archivo } from '../../../constants/fonts';
 
 const IOS_STEPS = [
   'Open the Shortcuts app and go to the Automation tab.',
@@ -60,15 +62,15 @@ export default function FocusModeScreen({ goBack }: SettingsNavProps) {
   if (!prefs) {
     return (
       <View style={{ flex: 1 }}>
-        <SettingsHeader title="Focus" onBack={goBack} />
-        <ActivityIndicator style={{ marginTop: 40 }} color="rgba(255,255,255,0.6)" />
+        <GlassHeader title="Focus" onBack={goBack} />
+        <ActivityIndicator style={{ marginTop: 40 }} color={colors.cloud} />
       </View>
     );
   }
 
   return (
     <View style={{ flex: 1 }}>
-      <SettingsHeader title="Focus" onBack={goBack} />
+      <GlassHeader title="Focus" onBack={goBack} />
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <Text style={styles.subheading}>
           Keep other apps quiet while you're here, so the time you spend with Reviel
@@ -85,14 +87,14 @@ export default function FocusModeScreen({ goBack }: SettingsNavProps) {
               <Switch
                 value={prefs.enabled}
                 onValueChange={toggle}
-                trackColor={{ false: 'rgba(255,255,255,0.15)', true: 'rgba(160,100,255,0.7)' }}
-                thumbColor="#ffffff"
+                trackColor={{ false: 'rgba(255,255,255,0.15)', true: colors.sand }}
+                thumbColor={colors.paper}
               />
             </View>
 
             {prefs.enabled && !hasAccess && (
               <TouchableOpacity style={styles.permCard} onPress={requestAccess} activeOpacity={0.85}>
-                <Ionicons name="lock-closed-outline" size={18} color="#fff" />
+                <LockKey size={18} color={colors.paper} weight="regular" />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.permTitle}>Permission needed</Text>
                   <Text style={styles.permSub}>Give Reviel Do Not Disturb access to silence other apps.</Text>
@@ -102,7 +104,7 @@ export default function FocusModeScreen({ goBack }: SettingsNavProps) {
             )}
 
             <View style={styles.note}>
-              <Ionicons name="information-circle-outline" size={16} color="rgba(255,255,255,0.5)" />
+              <Info size={16} color={colors.frostText} weight="regular" />
               <Text style={styles.noteText}>
                 Alarms and calls still come through. Notifications aren't deleted — they'll
                 be waiting in your shade afterwards.
@@ -112,7 +114,7 @@ export default function FocusModeScreen({ goBack }: SettingsNavProps) {
         ) : (
           <>
             <View style={styles.note}>
-              <Ionicons name="phone-portrait-outline" size={16} color="rgba(255,255,255,0.5)" />
+              <DeviceMobile size={16} color={colors.frostText} weight="regular" />
               <Text style={styles.noteText}>
                 iOS doesn't let apps turn on Focus for you. You can set it up once with a
                 Shortcuts automation and it'll happen automatically from then on.
@@ -145,75 +147,77 @@ export default function FocusModeScreen({ goBack }: SettingsNavProps) {
 
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
-  content: { paddingHorizontal: 20, paddingBottom: 40 },
+  content: { paddingHorizontal: 16, paddingTop: 24, paddingBottom: 40 },
 
-  subheading: { fontSize: 14, color: 'rgba(255,255,255,0.5)', lineHeight: 21, marginBottom: 22 },
+  subheading: { fontFamily: Archivo.Regular, fontSize: 14, color: colors.cloud, lineHeight: 21, marginBottom: 22 },
 
   masterRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: colors.frostOption,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: colors.frostBorder,
     padding: 16,
     gap: 12,
   },
   masterBody: { flex: 1, gap: 3 },
-  masterTitle: { fontSize: 16, fontWeight: '600', color: '#fff' },
-  masterSub: { fontSize: 12, color: 'rgba(255,255,255,0.5)' },
+  masterTitle: { fontFamily: CanelaText.Medium, fontSize: 16, color: colors.paper },
+  masterSub: { fontFamily: Archivo.Regular, fontSize: 12, color: colors.cloud },
 
   permCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: 'rgba(160,100,255,0.15)',
+    backgroundColor: colors.frostOption,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: 'rgba(160,100,255,0.35)',
+    borderColor: colors.sand,
     padding: 14,
     marginTop: 12,
   },
-  permTitle: { fontSize: 14, fontWeight: '600', color: '#fff' },
-  permSub: { fontSize: 12, color: 'rgba(255,255,255,0.6)', marginTop: 2 },
-  permAction: { fontSize: 14, fontWeight: '700', color: '#fff' },
+  permTitle: { fontFamily: Archivo.SemiBold, fontSize: 14, color: colors.paper },
+  permSub: { fontFamily: Archivo.Regular, fontSize: 12, color: colors.cloud, marginTop: 2 },
+  permAction: { fontFamily: Archivo.Bold, fontSize: 14, color: colors.sand },
 
   note: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 10,
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: colors.frost,
     borderRadius: 12,
     padding: 14,
     marginTop: 16,
   },
-  noteText: { flex: 1, fontSize: 12, color: 'rgba(255,255,255,0.5)', lineHeight: 18 },
+  noteText: { flex: 1, fontFamily: Archivo.Regular, fontSize: 12, color: colors.cloud, lineHeight: 18 },
 
-  sectionTitle: { fontSize: 15, fontWeight: '600', color: '#fff', marginTop: 28, marginBottom: 12 },
+  sectionTitle: { fontFamily: CanelaText.Medium, fontSize: 16, color: colors.paper, marginTop: 28, marginBottom: 12 },
   stepList: {
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: colors.frostOption,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: colors.frostBorder,
     padding: 16,
     gap: 14,
   },
   stepRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
   stepNum: {
     width: 22, height: 22, borderRadius: 11,
-    backgroundColor: 'rgba(160,100,255,0.8)',
+    backgroundColor: colors.sand,
     alignItems: 'center', justifyContent: 'center',
     marginTop: 1,
   },
-  stepNumText: { fontSize: 12, fontWeight: '700', color: '#fff' },
-  stepText: { flex: 1, fontSize: 14, color: 'rgba(255,255,255,0.8)', lineHeight: 20 },
+  stepNumText: { fontFamily: Archivo.Bold, fontSize: 12, color: colors.ink },
+  stepText: { flex: 1, fontFamily: Archivo.Regular, fontSize: 14, color: colors.cloud, lineHeight: 20 },
 
   primaryBtn: {
-    backgroundColor: 'rgba(255,255,255,0.92)',
-    borderRadius: 50,
-    paddingVertical: 16,
+    height: 49,
+    borderRadius: 25,
+    borderWidth: 1,
+    borderColor: colors.paper,
     alignItems: 'center',
+    justifyContent: 'center',
     marginTop: 20,
   },
-  primaryBtnText: { fontSize: 15, fontWeight: '700', color: '#08162A' },
+  primaryBtnText: { fontFamily: Archivo.SemiBold, fontSize: 14, color: colors.paper },
 });

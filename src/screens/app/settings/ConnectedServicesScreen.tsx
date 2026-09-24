@@ -3,7 +3,7 @@ import {
   View, Text, ScrollView, TouchableOpacity,
   ActivityIndicator, AppState, Platform, StyleSheet,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Heart, CalendarBlank, DeviceMobile, MusicNotes, Check, type IconProps as PhosphorIconProps } from 'phosphor-react-native';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import {
@@ -13,13 +13,16 @@ import {
   fetchItunesStatus,
 } from '../../../store/slices/integrationsSlice';
 import { loadScreenTimePrefs } from '../../../lib/screenTimePrefs';
-import SettingsHeader from './SettingsHeader';
+import GlassHeader from '../../../components/GlassHeader';
 import type { SettingsNavProps } from './types';
+import colors from '../../../constants/colors';
+import { styles as ui } from './SettingsUI';
+
+type IconComp = React.FC<PhosphorIconProps>;
 
 interface ServiceCard {
   key: string;
-  icon: string;
-  color: string;
+  Icon: IconComp;
   title: string;
   subtitle: string;
   connected: boolean;
@@ -31,35 +34,29 @@ interface ServiceCard {
 function ServiceRow({ card, onPress }: { card: ServiceCard; onPress: () => void }) {
   return (
     <TouchableOpacity
-      style={styles.card}
+      style={ui.serviceCard}
       onPress={card.available ? onPress : undefined}
       activeOpacity={card.available ? 0.75 : 1}
     >
-      <View style={[styles.iconWrap, { backgroundColor: card.color }]}>
-        <Ionicons name={card.icon as any} size={22} color="#ffffff" />
+      <View style={ui.serviceIcon}>
+        <card.Icon size={20} color={colors.paper} weight="regular" />
       </View>
-      <View style={styles.cardBody}>
-        <Text style={styles.cardTitle}>{card.title}</Text>
-        <Text style={styles.cardSubtitle}>{card.subtitle}</Text>
+      <View style={ui.serviceCopy}>
+        <Text style={ui.serviceLabel}>{card.title}</Text>
+        <Text style={ui.serviceDetail}>{card.subtitle}</Text>
       </View>
-      <View style={styles.cardRight}>
-        {card.loading ? (
-          <ActivityIndicator size="small" color="rgba(255,255,255,0.6)" />
-        ) : !card.available ? (
-          <View style={styles.comingSoon}>
-            <Text style={styles.comingSoonText}>Soon</Text>
-          </View>
-        ) : card.connected ? (
-          <View style={styles.connectedBadge}>
-            <View style={styles.greenDot} />
-            <Text style={styles.connectedText}>Connected</Text>
-          </View>
-        ) : (
-          <View style={styles.connectBtn}>
-            <Text style={styles.connectText}>Connect</Text>
-          </View>
-        )}
-      </View>
+      {card.loading ? (
+        <ActivityIndicator size="small" color={colors.cloud} />
+      ) : !card.available ? (
+        <View style={styles.comingSoon}>
+          <Text style={styles.comingSoonText}>Soon</Text>
+        </View>
+      ) : (
+        <View style={[ui.smallActionButton, card.connected && ui.smallActionButtonConnected]}>
+          {card.connected ? <Check size={14} color={colors.paper} weight="bold" /> : null}
+          <Text style={ui.smallActionText}>{card.connected ? 'Connected' : 'Connect'}</Text>
+        </View>
+      )}
     </TouchableOpacity>
   );
 }
@@ -91,8 +88,7 @@ export default function ConnectedServicesScreen({ navigate, goBack }: SettingsNa
   const cards: ServiceCard[] = [
     {
       key: 'health',
-      icon: 'fitness-outline',
-      color: 'rgba(80,180,120,0.5)',
+      Icon: Heart,
       // The detail screen's own source picker offers Apple Health (iOS) or
       // Health Connect (Android) alongside the Google account API, so this one
       // card covers all of them — no separate "Apple HealthKit" card needed.
@@ -105,8 +101,7 @@ export default function ConnectedServicesScreen({ navigate, goBack }: SettingsNa
     },
     {
       key: 'calendar',
-      icon: 'calendar-outline',
-      color: 'rgba(80,130,255,0.5)',
+      Icon: CalendarBlank,
       title: 'Calendar',
       subtitle: 'Meeting load tracking',
       connected: calendar.connected,
@@ -116,8 +111,7 @@ export default function ConnectedServicesScreen({ navigate, goBack }: SettingsNa
     },
     {
       key: 'screentime',
-      icon: 'phone-portrait-outline',
-      color: 'rgba(160,100,255,0.4)',
+      Icon: DeviceMobile,
       title: 'Screen Time',
       subtitle: 'Late-night usage & doomscrolling',
       connected: screenTimeOn,
@@ -127,8 +121,7 @@ export default function ConnectedServicesScreen({ navigate, goBack }: SettingsNa
     },
     {
       key: 'music',
-      icon: 'musical-notes-outline',
-      color: 'rgba(255,160,40,0.5)',
+      Icon: MusicNotes,
       title: 'Music App',
       subtitle: 'Let music support you',
       connected: spotify.connected || itunes.connected,
@@ -150,17 +143,17 @@ export default function ConnectedServicesScreen({ navigate, goBack }: SettingsNa
 
   return (
     <View style={{ flex: 1 }}>
-      <SettingsHeader title="Connected Services" onBack={goBack} />
+      <GlassHeader title="Connected Services" onBack={goBack} />
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        <Text style={styles.heading}>Let's Connect your World</Text>
-        <Text style={styles.subheading}>
+        <Text style={ui.pageHeading}>Let's Connect your World</Text>
+        <Text style={ui.pageDescription}>
           Reviel becomes more intelligent with each data source you connect. Every one is optional.
         </Text>
-        <View style={styles.list}>
+        <View style={ui.serviceList}>
           {cards.map(card => (
             <ServiceRow key={card.key} card={card} onPress={() => handlePress(card)} />
           ))}
@@ -173,98 +166,22 @@ export default function ConnectedServicesScreen({ navigate, goBack }: SettingsNa
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
   content: {
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
+    paddingTop: 24,
     paddingBottom: 40,
   },
 
-  heading: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: '#ffffff',
-    marginBottom: 10,
-  },
-  subheading: {
-    fontSize: 14,
-    color: 'rgba(255,255,255,0.55)',
-    lineHeight: 21,
-    marginBottom: 28,
-  },
-
-  list: { gap: 10 },
-
-  card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-    padding: 14,
-    gap: 14,
-  },
-  iconWrap: {
-    width: 46,
-    height: 46,
-    borderRadius: 14,
+  comingSoon: {
+    minWidth: 82,
+    minHeight: 36,
+    paddingHorizontal: 10,
+    borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  cardBody: {
-    flex: 1,
-    gap: 3,
-  },
-  cardTitle: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#ffffff',
-  },
-  cardSubtitle: {
-    fontSize: 12,
-    color: 'rgba(255,255,255,0.5)',
-  },
-  cardRight: {
-    alignItems: 'flex-end',
-  },
-
-  connectedBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  greenDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#4ade80',
-  },
-  connectedText: {
-    fontSize: 13,
-    color: '#4ade80',
-    fontWeight: '500',
-  },
-  connectBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.15)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.25)',
-  },
-  connectText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#ffffff',
-  },
-  comingSoon: {
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: colors.frost,
   },
   comingSoonText: {
-    fontSize: 12,
-    color: 'rgba(255,255,255,0.3)',
+    fontSize: 11,
+    color: colors.frostText,
   },
 });

@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { ArrowLeft, CloudSlash, BellSimple } from 'phosphor-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { useAppSelector } from '../../hooks/useAppSelector';
 import { fetchNotificationHistory } from '../../store/slices/notificationsSlice';
 import type { NotificationHistoryScreenProps } from '../../types/navigation';
 import type { NotificationHistoryItem } from '../../types/api';
+import colors from '../../constants/colors';
+import { CanelaText, Archivo } from '../../constants/fonts';
 
 function formatDateLabel(iso: string): string {
   const date = new Date(iso);
@@ -66,18 +68,18 @@ export default function NotificationHistoryScreen({ navigation }: NotificationHi
     <View style={[styles.root, { paddingTop: insets.top + 12 }]}>
       <View style={styles.header}>
         <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()}>
-          <Ionicons name="arrow-back" size={20} color="rgba(255,255,255,0.9)" />
+          <ArrowLeft size={18} color={colors.paper} weight="regular" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Notifications</Text>
       </View>
 
       {historyLoading ? (
         <View style={styles.centerWrap}>
-          <ActivityIndicator color="rgba(255,255,255,0.6)" />
+          <ActivityIndicator color={colors.cloud} />
         </View>
       ) : historyError ? (
         <View style={styles.centerWrap}>
-          <Ionicons name="cloud-offline-outline" size={36} color="rgba(255,255,255,0.25)" />
+          <CloudSlash size={36} color={colors.frostText} weight="regular" />
           <Text style={styles.emptyText}>Couldn't load notifications</Text>
           <TouchableOpacity onPress={() => dispatch(fetchNotificationHistory())} activeOpacity={0.7}>
             <Text style={styles.retryText}>Tap to retry</Text>
@@ -85,7 +87,7 @@ export default function NotificationHistoryScreen({ navigation }: NotificationHi
         </View>
       ) : groups.length === 0 ? (
         <View style={styles.centerWrap}>
-          <Ionicons name="notifications-outline" size={40} color="rgba(255,255,255,0.25)" />
+          <BellSimple size={40} color={colors.frostText} weight="regular" />
           <Text style={styles.emptyText}>Your notifications will appear here.</Text>
         </View>
       ) : (
@@ -115,28 +117,32 @@ const styles = StyleSheet.create({
   // This screen is pushed straight over the app's full-screen background
   // video with a transparent nav container, so it needs its own dark scrim
   // (matching SettingsNavigator's overlay) or text loses contrast against it.
-  root: { flex: 1, backgroundColor: 'rgba(4, 12, 28, 0.88)' },
+  root: { flex: 1, backgroundColor: colors.notificationPanel },
 
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
-    paddingHorizontal: 20,
-    paddingBottom: 16,
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+    backgroundColor: colors.notificationHeader,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.notificationDivider,
   },
   backButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.15)',
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: colors.notificationAction,
+    borderWidth: 1,
+    borderColor: colors.glassSeaBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   headerTitle: {
-    fontSize: 22,
-    fontWeight: '700',
-    color: '#ffffff',
-    letterSpacing: -0.3,
+    fontFamily: CanelaText.Medium,
+    fontSize: 18,
+    color: colors.paper,
   },
 
   centerWrap: {
@@ -147,14 +153,16 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   emptyText: {
+    fontFamily: Archivo.Regular,
     fontSize: 15,
-    color: 'rgba(255,255,255,0.4)',
+    color: colors.frostText,
     textAlign: 'center',
     lineHeight: 22,
   },
   retryText: {
+    fontFamily: Archivo.Medium,
     fontSize: 14,
-    color: 'rgba(255,255,255,0.6)',
+    color: colors.cloud,
     textDecorationLine: 'underline',
   },
 
@@ -163,9 +171,9 @@ const styles = StyleSheet.create({
     paddingTop: 4,
   },
   dateLabel: {
+    fontFamily: Archivo.SemiBold,
     fontSize: 12,
-    fontWeight: '600',
-    color: 'rgba(255,255,255,0.45)',
+    color: colors.frostText,
     letterSpacing: 0.4,
     marginTop: 20,
     marginBottom: 8,
@@ -173,10 +181,10 @@ const styles = StyleSheet.create({
   },
 
   card: {
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: colors.notificationAction,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: colors.glassSeaBorder,
     padding: 14,
     marginBottom: 10,
   },
@@ -195,22 +203,24 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 3.5,
-    backgroundColor: '#5ea1ff',
+    backgroundColor: colors.notificationBlue,
   },
   cardCategory: {
+    fontFamily: Archivo.SemiBold,
     fontSize: 12,
-    fontWeight: '600',
-    color: 'rgba(255,255,255,0.5)',
+    color: colors.cloud,
     textTransform: 'uppercase',
     letterSpacing: 0.4,
   },
   cardTime: {
+    fontFamily: Archivo.Regular,
     fontSize: 12,
-    color: 'rgba(255,255,255,0.45)',
+    color: colors.muted,
   },
   cardBody: {
+    fontFamily: CanelaText.Medium,
     fontSize: 14,
-    color: 'rgba(255,255,255,0.85)',
-    lineHeight: 20,
+    color: colors.paper,
+    lineHeight: 18,
   },
 });

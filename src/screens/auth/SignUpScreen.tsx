@@ -11,7 +11,7 @@ import {
   ActivityIndicator,
   Linking,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { ArrowLeft, Eye, EyeSlash, Check } from "phosphor-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppDispatch } from "../../hooks/useAppDispatch";
 import { useAppSelector } from "../../hooks/useAppSelector";
@@ -23,6 +23,8 @@ import {
 } from "../../store/slices/authSlice";
 import { authApi } from "../../api/auth";
 import type { SignUpScreenProps } from "../../types/navigation";
+import colors from "../../constants/colors";
+import { CanelaText, Archivo } from "../../constants/fonts";
 
 const PRIVACY_URL = "https://www.reviel.app/privacy";
 const TERMS_URL = "https://www.reviel.app/terms";
@@ -114,7 +116,7 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
           onPress={() => navigation.goBack()}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
         >
-          <Ionicons name="arrow-back" size={20} color="rgba(255,255,255,0.9)" />
+          <ArrowLeft size={20} color={colors.paper} weight="bold" />
         </TouchableOpacity>
 
         <Text style={styles.title}>Create your account</Text>
@@ -131,7 +133,7 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
         <TextInput
           style={styles.input}
           placeholder="Enter your first name"
-          placeholderTextColor="rgba(255,255,255,0.45)"
+          placeholderTextColor={colors.muted}
           value={firstName}
           onChangeText={setFirstName}
           autoCapitalize="words"
@@ -142,7 +144,7 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
         <TextInput
           style={styles.input}
           placeholder="Enter your last name"
-          placeholderTextColor="rgba(255,255,255,0.45)"
+          placeholderTextColor={colors.muted}
           value={lastName}
           onChangeText={setLastName}
           autoCapitalize="words"
@@ -153,7 +155,7 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
         <TextInput
           style={styles.input}
           placeholder="Enter a valid email address"
-          placeholderTextColor="rgba(255,255,255,0.45)"
+          placeholderTextColor={colors.muted}
           value={email}
           onChangeText={setEmail}
           keyboardType="email-address"
@@ -167,7 +169,7 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
           <TextInput
             style={styles.inputFlex}
             placeholder="Create a password"
-            placeholderTextColor="rgba(255,255,255,0.45)"
+            placeholderTextColor={colors.muted}
             value={password}
             onChangeText={setPassword}
             secureTextEntry={!showPassword}
@@ -177,11 +179,11 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
             onPress={() => setShowPassword(!showPassword)}
             style={styles.eyeBtn}
           >
-            <Ionicons
-              name={showPassword ? "eye" : "eye-off"}
-              size={20}
-              color="rgba(255,255,255,0.55)"
-            />
+            {showPassword ? (
+              <Eye size={20} color={colors.paper} weight="bold" />
+            ) : (
+              <EyeSlash size={20} color={colors.paper} weight="bold" />
+            )}
           </TouchableOpacity>
         </View>
 
@@ -191,7 +193,7 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
           <TextInput
             style={styles.inputFlex}
             placeholder="Confirm your password"
-            placeholderTextColor="rgba(255,255,255,0.45)"
+            placeholderTextColor={colors.muted}
             value={confirmPassword}
             onChangeText={setConfirmPassword}
             secureTextEntry={!showConfirm}
@@ -201,11 +203,11 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
             onPress={() => setShowConfirm(!showConfirm)}
             style={styles.eyeBtn}
           >
-            <Ionicons
-              name={showConfirm ? "eye" : "eye-off"}
-              size={20}
-              color="rgba(255,255,255,0.55)"
-            />
+            {showConfirm ? (
+              <Eye size={20} color={colors.paper} weight="bold" />
+            ) : (
+              <EyeSlash size={20} color={colors.paper} weight="bold" />
+            )}
           </TouchableOpacity>
         </View>
 
@@ -219,7 +221,7 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
             style={[styles.checkbox, termsAccepted && styles.checkboxChecked]}
           >
             {termsAccepted && (
-              <Ionicons name="checkmark" size={13} color="#1b3f6a" />
+              <Check size={13} color={colors.ink} weight="bold" />
             )}
           </View>
           <Text style={styles.termsText}>
@@ -245,7 +247,7 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
           activeOpacity={0.85}
         >
           {isLoading ? (
-            <ActivityIndicator color="#1b3f6a" />
+            <ActivityIndicator color={colors.sea} />
           ) : (
             <Text style={styles.continueText}>Continue</Text>
           )}
@@ -265,79 +267,83 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
   );
 }
 
-const INPUT_BG = "rgba(255,255,255,0.14)";
-const INPUT_BORDER = "rgba(255,255,255,0.2)";
-
 const styles = StyleSheet.create({
   container: { flex: 1 },
   overlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: "rgba(4, 12, 28, 0.72)",
+    backgroundColor: colors.seaDeep,
+    opacity: 0.3,
   },
-  inner: { paddingHorizontal: 24 },
+  inner: { paddingHorizontal: 16 },
 
   backButton: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: "rgba(255,255,255,0.15)",
+    backgroundColor: colors.frost,
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 28,
+    marginBottom: 24,
   },
 
   title: {
-    fontSize: 30,
-    fontWeight: "800",
-    color: "#ffffff",
+    fontFamily: CanelaText.Medium,
+    fontSize: 24,
+    lineHeight: 30,
+    color: colors.paper,
     marginBottom: 8,
-    letterSpacing: -0.3,
   },
   subtitle: {
+    fontFamily: Archivo.Regular,
     fontSize: 16,
-    color: "rgba(255,255,255,0.7)",
+    lineHeight: 24,
+    color: colors.paper,
     marginBottom: 28,
   },
 
   errorBox: {
-    backgroundColor: "rgba(239,68,68,0.18)",
-    borderRadius: 12,
+    backgroundColor: colors.notificationDangerSurface,
+    borderRadius: colors.radius,
     padding: 12,
     marginBottom: 16,
   },
-  errorText: { color: "#fca5a5", fontSize: 14 },
+  errorText: { color: colors.notificationDanger, fontFamily: Archivo.Regular, fontSize: 14 },
 
   label: {
-    color: "rgba(255,255,255,0.85)",
+    color: colors.paper,
+    fontFamily: Archivo.Medium,
     fontSize: 14,
-    fontWeight: "500",
-    marginBottom: 8,
+    lineHeight: 20,
+    marginBottom: 9,
     marginTop: 16,
   },
   input: {
-    backgroundColor: INPUT_BG,
-    borderRadius: 14,
+    backgroundColor: colors.sea,
+    borderRadius: 24,
+    height: 48,
     paddingHorizontal: 16,
-    paddingVertical: 15,
-    fontSize: 16,
-    color: "#ffffff",
+    fontFamily: Archivo.Regular,
+    fontSize: 14,
+    color: colors.paper,
     borderWidth: 1,
-    borderColor: INPUT_BORDER,
+    borderColor: colors.paper,
   },
   inputRow: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: INPUT_BG,
-    borderRadius: 14,
+    backgroundColor: colors.sea,
+    borderRadius: 24,
+    height: 48,
     borderWidth: 1,
-    borderColor: INPUT_BORDER,
+    borderColor: colors.paper,
   },
   inputFlex: {
     flex: 1,
+    height: "100%",
     paddingHorizontal: 16,
-    paddingVertical: 15,
-    fontSize: 16,
-    color: "#ffffff",
+    fontFamily: Archivo.Regular,
+    fontSize: 14,
+    color: colors.paper,
   },
   eyeBtn: { paddingHorizontal: 14 },
 
@@ -352,36 +358,38 @@ const styles = StyleSheet.create({
     width: 20,
     height: 20,
     borderRadius: 4,
-    borderWidth: 1.5,
-    borderColor: "rgba(255,255,255,0.5)",
+    borderWidth: 1,
+    borderColor: colors.muted,
     alignItems: "center",
     justifyContent: "center",
     marginTop: 1,
     flexShrink: 0,
   },
   checkboxChecked: {
-    backgroundColor: "#ffffff",
-    borderColor: "#ffffff",
+    backgroundColor: colors.paper,
+    borderColor: colors.paper,
   },
   termsText: {
     flex: 1,
+    fontFamily: Archivo.Regular,
     fontSize: 14,
-    color: "rgba(255,255,255,0.75)",
+    color: colors.paper,
     lineHeight: 20,
   },
-  termsLink: { color: "#ffffff", fontWeight: "600" },
+  termsLink: { color: colors.cloud, fontFamily: Archivo.SemiBold, textDecorationLine: "underline" },
 
   continueButton: {
-    backgroundColor: "#ffffff",
-    borderRadius: 100,
-    paddingVertical: 18,
+    backgroundColor: colors.paper,
+    borderRadius: 24,
+    height: 48,
     alignItems: "center",
+    justifyContent: "center",
     marginBottom: 20,
   },
-  disabled: { opacity: 0.5 },
-  continueText: { fontSize: 17, fontWeight: "600", color: "#1b3f6a" },
+  disabled: { opacity: 0.55 },
+  continueText: { fontFamily: Archivo.Bold, fontSize: 14, color: colors.sea },
 
   signInLink: { alignItems: "center" },
-  signInText: { fontSize: 15, color: "rgba(255,255,255,0.65)" },
-  signInBold: { color: "#ffffff", fontWeight: "600" },
+  signInText: { fontFamily: Archivo.Regular, fontSize: 14, color: colors.paper },
+  signInBold: { fontFamily: Archivo.Medium, color: colors.paper, textDecorationLine: "underline" },
 });

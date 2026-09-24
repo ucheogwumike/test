@@ -8,8 +8,10 @@ import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import { updateProfile } from '../../../store/slices/authSlice';
 import AppModal, { ModalButton } from '../../../components/AppModal';
-import SettingsHeader from './SettingsHeader';
+import GlassHeader from '../../../components/GlassHeader';
 import type { SettingsNavProps } from './types';
+import colors from '../../../constants/colors';
+import { SectionLabel, RowDivider, styles as ui } from './SettingsUI';
 
 export default function EditProfileScreen({ goBack }: SettingsNavProps) {
   const dispatch = useAppDispatch();
@@ -52,7 +54,7 @@ export default function EditProfileScreen({ goBack }: SettingsNavProps) {
       style={{ flex: 1 }}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
-      <SettingsHeader title="Edit Profile" onBack={goBack} />
+      <GlassHeader title="Edit Profile" onBack={goBack} />
 
       <ScrollView
         style={styles.scroll}
@@ -61,55 +63,58 @@ export default function EditProfileScreen({ goBack }: SettingsNavProps) {
         keyboardShouldPersistTaps="handled"
       >
         {/* Avatar */}
-        <View style={styles.avatarWrap}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{initials}</Text>
+        <View style={ui.profileHero}>
+          <View style={ui.largeAvatar}>
+            <Text style={ui.largeAvatarText}>{initials}</Text>
           </View>
-          <Text style={styles.name}>{[firstName, lastName].filter(Boolean).join(' ') || 'Your Name'}</Text>
-          <Text style={styles.email}>{user?.email}</Text>
+          <Text style={ui.profileHeroName}>{[firstName, lastName].filter(Boolean).join(' ') || 'Your Name'}</Text>
+          <Text style={ui.profileHeroEmail}>{user?.email}</Text>
         </View>
 
         {/* Personal Details */}
-        <Text style={styles.sectionLabel}>PERSONAL DETAILS</Text>
-        <View style={styles.card}>
-          <View style={styles.fieldWrap}>
-            <Text style={styles.fieldLabel}>First Name</Text>
-            <TextInput
-              style={styles.fieldInput}
-              value={firstName}
-              onChangeText={setFirstName}
-              placeholder="First name"
-              placeholderTextColor="rgba(255,255,255,0.3)"
-            />
+        <SectionLabel>PERSONAL DETAILS</SectionLabel>
+        <View style={ui.formStack}>
+          <View style={ui.fieldGroup}>
+            <Text style={ui.fieldLabel}>First Name</Text>
+            <View style={ui.inputShell}>
+              <TextInput
+                style={ui.input}
+                value={firstName}
+                onChangeText={setFirstName}
+                placeholder="First name"
+                placeholderTextColor={colors.muted}
+              />
+            </View>
           </View>
-          <View style={styles.divider} />
-          <View style={styles.fieldWrap}>
-            <Text style={styles.fieldLabel}>Last Name</Text>
-            <TextInput
-              style={styles.fieldInput}
-              value={lastName}
-              onChangeText={setLastName}
-              placeholder="Last name"
-              placeholderTextColor="rgba(255,255,255,0.3)"
-            />
+          <View style={ui.fieldGroup}>
+            <Text style={ui.fieldLabel}>Last Name</Text>
+            <View style={ui.inputShell}>
+              <TextInput
+                style={ui.input}
+                value={lastName}
+                onChangeText={setLastName}
+                placeholder="Last name"
+                placeholderTextColor={colors.muted}
+              />
+            </View>
           </View>
-          <View style={styles.divider} />
-          <View style={styles.fieldWrap}>
-            <Text style={styles.fieldLabel}>Email Address</Text>
-            <Text style={styles.fieldReadOnly}>{user?.email}</Text>
-            <Text style={styles.readOnlyHint}>Read only</Text>
+          <View style={ui.fieldGroup}>
+            <Text style={ui.fieldLabel}>Email Address</Text>
+            <View style={[ui.inputShell, ui.inputShellReadOnly]}>
+              <Text style={ui.input}>{user?.email}</Text>
+            </View>
           </View>
         </View>
 
         <TouchableOpacity
-          style={[styles.saveBtn, isLoading && styles.saveBtnDisabled]}
+          style={[ui.primaryButton, isLoading && ui.primaryButtonDisabled]}
           onPress={handleSave}
           activeOpacity={0.8}
           disabled={isLoading}
         >
           {isLoading
-            ? <ActivityIndicator size="small" color="rgba(0,0,0,0.6)" />
-            : <Text style={styles.saveBtnText}>Save Changes</Text>
+            ? <ActivityIndicator size="small" color={colors.seaDeep} />
+            : <Text style={ui.primaryButtonText}>Save Changes</Text>
           }
         </TouchableOpacity>
       </ScrollView>
@@ -128,99 +133,8 @@ export default function EditProfileScreen({ goBack }: SettingsNavProps) {
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
   content: {
-    paddingHorizontal: 20,
-    paddingBottom: 40,
-  },
-
-  avatarWrap: {
-    alignItems: 'center',
-    paddingVertical: 24,
-    gap: 6,
-  },
-  avatar: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: 'rgba(255,255,255,0.18)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 8,
-  },
-  avatarText: {
-    fontSize: 26,
-    fontWeight: '700',
-    color: '#ffffff',
-  },
-  name: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: '#ffffff',
-  },
-  email: {
-    fontSize: 13,
-    color: 'rgba(255,255,255,0.5)',
-  },
-
-  sectionLabel: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: 'rgba(255,255,255,0.4)',
-    letterSpacing: 1.2,
-    marginBottom: 8,
-    marginLeft: 4,
-  },
-
-  card: {
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-    marginBottom: 32,
-    overflow: 'hidden',
-  },
-  fieldWrap: {
     paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
-  fieldLabel: {
-    fontSize: 11,
-    color: 'rgba(255,255,255,0.45)',
-    letterSpacing: 0.3,
-    marginBottom: 4,
-  },
-  fieldInput: {
-    fontSize: 15,
-    fontWeight: '500',
-    color: '#ffffff',
-  },
-  fieldReadOnly: {
-    fontSize: 15,
-    fontWeight: '500',
-    color: 'rgba(255,255,255,0.6)',
-  },
-  readOnlyHint: {
-    fontSize: 11,
-    color: 'rgba(255,255,255,0.3)',
-    marginTop: 2,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: 'rgba(255,255,255,0.07)',
-    marginHorizontal: 16,
-  },
-
-  saveBtn: {
-    backgroundColor: 'rgba(255,255,255,0.92)',
-    borderRadius: 50,
-    paddingVertical: 16,
-    alignItems: 'center',
-  },
-  saveBtnDisabled: {
-    opacity: 0.5,
-  },
-  saveBtnText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#08162A',
+    paddingTop: 24,
+    paddingBottom: 40,
   },
 });

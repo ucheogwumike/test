@@ -14,11 +14,15 @@ import * as healthConnect from '../../services/healthConnect';
 import * as healthKit from '../../services/healthKit';
 import * as appleCalendar from '../../services/appleCalendar';
 import { syncIntegrationMeta } from './authSlice';
+import { addLocalDays, localDateKey } from '../../utils/dates';
 import type {
   HRVData,
   HeartRateData,
   StepsData,
   SleepData,
+  SleepDay,
+  RestingHRDay,
+  StepDayCurve,
   Meeting,
   WorkDetails,
   MeetingDensity,
@@ -47,6 +51,15 @@ interface IntegrationsState {
     steps: StepsData | null;
     todaySteps: StepsData | null;
     sleep: SleepData | null;
+    // Longer-window aggregate ("your usual") and per-day HRV — used by Patterns
+    // for real baselines; kept separate so they never clobber `sleep`/`hrv`.
+    sleepBaseline: SleepData | null;
+    hrvHistory: HRVData[];
+    // Per-day series read straight from Apple Health / Health Connect. Empty
+    // for the Fitbit-API source, which has no per-day endpoint yet.
+    restingHRHistory: RestingHRDay[];
+    sleepDaily: SleepDay[];
+    stepCurve: StepDayCurve[];
     source: HealthSource | null;
     // Health Connect writers seen on-device, and the one pinned as source of truth.
     dataOrigins: string[];
@@ -82,7 +95,7 @@ const serviceBase = (): ServiceState => ({
 });
 
 const initialState: IntegrationsState = {
-  googleHealth: { ...serviceBase(), hrv: null, heartRate: null, steps: null, todaySteps: null, sleep: null, source: null, dataOrigins: [], primaryOrigin: null },
+  googleHealth: { ...serviceBase(), hrv: null, heartRate: null, steps: null, todaySteps: null, sleep: null, sleepBaseline: null, hrvHistory: [], restingHRHistory: [], sleepDaily: [], stepCurve: [], source: null, dataOrigins: [], primaryOrigin: null },
   spotify:      { ...serviceBase(), listening: null },
   calendar:     { ...serviceBase(), meetings: [], todayMeetings: [], workDetails: null, meetingDensity: null, afterHours: [], todayAfterHours: [], source: null },
   itunes:       { ...serviceBase(), developerToken: null },
@@ -266,6 +279,105 @@ export const fetchSleep = createAsyncThunk<SleepData, { days?: number }>(
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
+  },
+);
+
+// Multi-night aggregate used as "your usual" for last night's sleep. Same
+// per-source read as fetchSleep, stored separately so it can't overwrite it.
+export const fetchSleepBaseline = createAsyncThunk<SleepData, { days: number }>(
+  'integrations/googleHealth/sleepBaseline',
+  async ({ days }, { getState, rejectWithValue }) => {
+    const source = (getState() as any).integrations.googleHealth.source as HealthSource | null;
+    try {
+      if (source === 'health_connect') {
+        const result = await healthConnect.readSleep(days);
+        if (!result) return rejectWithValue('No sleep data');
+        return result;
+      }
+      if (source === 'healthkit') {
+        const result = await healthKit.readSleep(days);
+        if (!result) return rejectWithValue('No sleep data');
+        return result;
+      }
+      const { data } = await googleHealthApi.getSleep(days);
+      return data.data as unknown as SleepData;
+    } catch (e: any) {
+      return rejectWithValue(e.response?.data?.message ?? 'Failed');
+    }
+  },
+);
+
+// One HRV reading per day for the last `days` days (oldest first), skipping
+// days with no data. Powers the Patterns HRV trend and its real baseline.
+// Apple Health / Health Connect answer with a single range query; only the
+// Fitbit-API source still needs one request per day until the backend grows a
+// range endpoint.
+export const fetchHRVHistory = createAsyncThunk<HRVData[], { days: number }>(
+  'integrations/googleHealth/hrvHistory',
+  async ({ days }, { getState }) => {
+    const source = (getState() as any).integrations.googleHealth.source as HealthSource | null;
+    if (source === 'health_connect') return healthConnect.readHRVDaily(days);
+    if (source === 'healthkit') return healthKit.readHRVDaily(days);
+
+    const dates = Array.from({ length: days }, (_, i) => localDateKey(addLocalDays(new Date(), -(days - 1 - i))));
+    const readOne = async (date: string): Promise<HRVData | null> => {
+      const { data } = await googleHealthApi.getHRV(date);
+      const raw = data.data as any;
+      if (raw?.avg_hrv_rmssd_ms == null) return null;
+      return { date: (raw.date as string) ?? date, value: raw.avg_hrv_rmssd_ms as number };
+    };
+    const settled = await Promise.allSettled(dates.map(readOne));
+    return settled.flatMap(r => (r.status === 'fulfilled' && r.value ? [r.value] : []));
+  },
+);
+
+// True resting heart rate per day (not a 24h average). Apple Health and Health
+// Connect only — the Fitbit-API source has no per-day endpoint, so it stays empty.
+export const fetchRestingHRHistory = createAsyncThunk<RestingHRDay[], { days: number }>(
+  'integrations/googleHealth/restingHRHistory',
+  async ({ days }, { getState }) => {
+    const source = (getState() as any).integrations.googleHealth.source as HealthSource | null;
+    try {
+      if (source === 'healthkit') {
+        await healthKit.ensureRestingHeartRateAccess();
+        return await healthKit.readRestingHeartRateDaily(days);
+      }
+      if (source === 'health_connect') return await healthConnect.readRestingHeartRateDaily(days);
+    } catch (e) {
+      console.log('[Patterns] resting HR read failed', e);
+    }
+    return [];
+  },
+);
+
+// Per-night sleep for the last `days` days (Apple Health / Health Connect only).
+export const fetchSleepDaily = createAsyncThunk<SleepDay[], { days: number }>(
+  'integrations/googleHealth/sleepDaily',
+  async ({ days }, { getState }) => {
+    const source = (getState() as any).integrations.googleHealth.source as HealthSource | null;
+    try {
+      if (source === 'healthkit') return await healthKit.readSleepDaily(days);
+      if (source === 'health_connect') return await healthConnect.readSleepDaily(days);
+    } catch (e) {
+      console.log('[Patterns] sleep history read failed', e);
+    }
+    return [];
+  },
+);
+
+// Previous days' steps at this same time of day, plus full-day totals
+// (Apple Health / Health Connect only).
+export const fetchStepCurve = createAsyncThunk<StepDayCurve[], { days: number }>(
+  'integrations/googleHealth/stepCurve',
+  async ({ days }, { getState }) => {
+    const source = (getState() as any).integrations.googleHealth.source as HealthSource | null;
+    try {
+      if (source === 'healthkit') return await healthKit.readStepCurve(days);
+      if (source === 'health_connect') return await healthConnect.readStepCurve(days);
+    } catch (e) {
+      console.log('[Patterns] step curve read failed', e);
+    }
+    return [];
   },
 );
 
@@ -703,6 +815,11 @@ const integrationsSlice = createSlice({
         s.googleHealth.source = null;
         s.googleHealth.dataOrigins = [];
         s.googleHealth.primaryOrigin = null;
+        s.googleHealth.sleepBaseline = null;
+        s.googleHealth.hrvHistory = [];
+        s.googleHealth.restingHRHistory = [];
+        s.googleHealth.sleepDaily = [];
+        s.googleHealth.stepCurve = [];
       })
 
       .addCase(fetchHealthDataOrigins.fulfilled, (s, a) => {
@@ -731,6 +848,17 @@ const integrationsSlice = createSlice({
       .addCase(fetchSleep.pending,   (s) => { s.googleHealth.isLoading = true;  s.googleHealth.error = null; })
       .addCase(fetchSleep.fulfilled, (s, a) => { s.googleHealth.isLoading = false; s.googleHealth.sleep = a.payload; })
       .addCase(fetchSleep.rejected,  (s, a) => { s.googleHealth.isLoading = false; s.googleHealth.error = a.payload as string; })
+
+      .addCase(fetchSleepBaseline.fulfilled, (s, a) => { s.googleHealth.sleepBaseline = a.payload; })
+      .addCase(fetchSleepBaseline.rejected,  (s) =>    { s.googleHealth.sleepBaseline = null; })
+      .addCase(fetchHRVHistory.fulfilled,    (s, a) => { s.googleHealth.hrvHistory = a.payload; })
+      .addCase(fetchHRVHistory.rejected,     (s) =>    { s.googleHealth.hrvHistory = []; })
+      .addCase(fetchRestingHRHistory.fulfilled, (s, a) => { s.googleHealth.restingHRHistory = a.payload; })
+      .addCase(fetchRestingHRHistory.rejected,  (s) =>    { s.googleHealth.restingHRHistory = []; })
+      .addCase(fetchSleepDaily.fulfilled,       (s, a) => { s.googleHealth.sleepDaily = a.payload; })
+      .addCase(fetchSleepDaily.rejected,        (s) =>    { s.googleHealth.sleepDaily = []; })
+      .addCase(fetchStepCurve.fulfilled,        (s, a) => { s.googleHealth.stepCurve = a.payload; })
+      .addCase(fetchStepCurve.rejected,         (s) =>    { s.googleHealth.stepCurve = []; })
 
       // ── Spotify ────────────────────────────────────────────────────────────
       .addCase(fetchSpotifyStatus.pending,   (s) => { s.spotify.isLoading = true;  s.spotify.error = null; })

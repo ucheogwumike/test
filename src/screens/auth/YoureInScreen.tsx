@@ -2,6 +2,8 @@ import React, { useEffect, useRef } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Animated, Easing } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { YoureInScreenProps } from '../../types/navigation';
+import colors from '../../constants/colors';
+import { CanelaText, Archivo } from '../../constants/fonts';
 
 const LINES = [
   "I'm built to listen, not to fix.",
@@ -112,17 +114,17 @@ const styles = StyleSheet.create({
   },
   overlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(4, 12, 28, 0.35)',
+    backgroundColor: colors.seaDeep,
+    opacity: 0.65,
   },
 
   label: {
-    // position: 'absolute',
     left: 0,
     right: 0,
-    fontSize: 11,
-    fontWeight: '600',
-    color: 'rgba(255,255,255,0.5)',
-    letterSpacing: 3.5,
+    fontFamily: Archivo.Medium,
+    fontSize: 13,
+    color: colors.frostText,
+    letterSpacing: 1.5,
     textAlign: 'center',
   },
 
@@ -133,11 +135,11 @@ const styles = StyleSheet.create({
   },
 
   heading: {
-    fontSize: 44,
-    fontWeight: '800',
-    color: '#ffffff',
-    lineHeight: 52,
-    letterSpacing: -0.5,
+    fontFamily: CanelaText.Medium,
+    fontSize: 42,
+    lineHeight: 48,
+    color: colors.paper,
+    letterSpacing: -0.2,
     marginBottom: 40,
     textAlign: 'center',
   },
@@ -147,21 +149,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   line: {
-    fontSize: 17,
-    color: 'rgba(255,255,255,0.75)',
+    fontFamily: Archivo.Regular,
+    fontSize: 18,
     lineHeight: 26,
+    color: colors.cloud,
     textAlign: 'center',
   },
 
   readyBtn: {
-    backgroundColor: '#ffffff',
-    borderRadius: 100,
-    paddingVertical: 18,
+    backgroundColor: colors.paper,
+    borderRadius: 26,
+    height: 52,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   readyText: {
-    fontSize: 17,
-    fontWeight: '600',
-    color: '#1b3f6a',
+    fontFamily: Archivo.SemiBold,
+    fontSize: 16,
+    color: colors.seaDeep,
+    letterSpacing: 0.3,
   },
 });

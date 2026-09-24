@@ -311,6 +311,30 @@ export interface SleepData {
   sources_found: number;
 }
 
+/** One night of sleep, keyed by the local date you woke up on. */
+export interface SleepDay {
+  date: string;
+  total_minutes: number;
+  stage_minutes: SleepStageMinutes;
+}
+
+/** A day's resting heart rate as reported by the health platform (local date). */
+export interface RestingHRDay {
+  date: string;
+  bpm: number;
+}
+
+/**
+ * A previous day's steps at the same clock time as "now" (`by_now`) next to its
+ * full-day total — lets Patterns compare today against *your own* usual pace
+ * instead of a linear guess.
+ */
+export interface StepDayCurve {
+  date: string;
+  by_now: number;
+  total: number;
+}
+
 export interface HeartRateReading {
   time: string;
   bpm: number;
@@ -526,6 +550,22 @@ export interface IntelligenceResponse {
 export interface CompletionStatus {
   completed: boolean;
   data?: unknown;
+}
+
+/**
+ * Response from POST /api/intelligence/v2/reviel/onboarding — the personalized
+ * reflection shown after the pre-onboarding questionnaire (OnboardingChatScreen).
+ */
+export interface OnboardingReflection {
+  headline: string;
+  reflection: string;
+}
+
+/** light_path's meaning isn't defined yet — carried through but unused for now. */
+export interface OnboardingReflectionEnvelope {
+  success: boolean;
+  light_path: boolean;
+  data: OnboardingReflection;
 }
 
 // ─── Notifications ────────────────────────────────────────────────────────────

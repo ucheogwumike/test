@@ -2,10 +2,12 @@ import React, { useState } from 'react';
 import {
   View, Text, Image, TouchableOpacity, StyleSheet, ScrollView,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { CaretLeft, Heart } from 'phosphor-react-native';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import { logFunctionUsage } from '../../../store/slices/intelligenceSlice';
+import colors from '../../../constants/colors';
+import { CanelaText, Archivo } from '../../../constants/fonts';
 
 interface Step {
   title: string;
@@ -70,7 +72,7 @@ export default function CopingExercise({ onBack }: Props) {
     <View style={styles.container}>
       <View style={styles.header}>
         <TouchableOpacity style={styles.backBtn} onPress={onBack} activeOpacity={0.7}>
-          <Ionicons name="chevron-back" size={22} color="rgba(255,255,255,0.9)" />
+          <CaretLeft size={20} color={colors.paper} weight="regular" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Coping Exercises</Text>
         <View style={styles.headerSpacer} />
@@ -88,7 +90,7 @@ export default function CopingExercise({ onBack }: Props) {
         ) : (
           <View style={[styles.iconWrap, isFirst && styles.iconWrapLarge]}>
             {isFirst ? (
-              <Ionicons name="body-outline" size={44} color="rgba(255,255,255,0.45)" />
+              <Heart size={40} color={colors.frostText} weight="regular" />
             ) : (
               <Text style={styles.stepNum}>{step}</Text>
             )}
@@ -129,16 +131,16 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: colors.glass,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
+    borderColor: colors.glassBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   headerTitle: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: '#fff',
+    fontFamily: CanelaText.Medium,
+    fontSize: 17,
+    color: colors.paper,
     letterSpacing: 0.2,
   },
   headerSpacer: {
@@ -156,7 +158,7 @@ const styles = StyleSheet.create({
   imageWrap: {
     width: '100%',
     aspectRatio: 1.5,
-    borderRadius: 20,
+    borderRadius: 12,
     overflow: 'hidden',
     marginTop: 4,
   },
@@ -168,9 +170,9 @@ const styles = StyleSheet.create({
     width: 72,
     height: 72,
     borderRadius: 36,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: colors.frostOption,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
+    borderColor: colors.frostBorder,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 12,
@@ -182,22 +184,23 @@ const styles = StyleSheet.create({
     marginTop: 20,
   },
   stepNum: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: 'rgba(255,255,255,0.7)',
+    fontFamily: CanelaText.Medium,
+    fontSize: 22,
+    color: colors.paper,
   },
   title: {
+    fontFamily: CanelaText.Medium,
     fontSize: 22,
-    fontWeight: '700',
-    color: '#fff',
+    color: colors.paper,
     textAlign: 'center',
-    lineHeight: 32,
+    lineHeight: 29,
   },
   description: {
+    fontFamily: Archivo.Regular,
     fontSize: 15,
-    color: 'rgba(255,255,255,0.6)',
+    color: colors.cloud,
     textAlign: 'center',
-    lineHeight: 24,
+    lineHeight: 22,
   },
   actions: {
     alignSelf: 'stretch',
@@ -205,27 +208,30 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   nextBtn: {
-    paddingVertical: 16,
-    borderRadius: 50,
-    backgroundColor: 'rgba(255,255,255,0.9)',
+    height: 49,
+    borderRadius: 25,
+    borderWidth: 1,
+    borderColor: colors.paper,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   nextBtnText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#0a1220',
+    fontFamily: Archivo.SemiBold,
+    fontSize: 14,
+    color: colors.paper,
   },
   doneBtn: {
-    paddingVertical: 14,
-    borderRadius: 50,
-    backgroundColor: 'rgba(255,255,255,0.07)',
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.glass,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
+    borderColor: colors.glassBorder,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   doneBtnText: {
-    fontSize: 15,
-    fontWeight: '500',
-    color: 'rgba(255,255,255,0.7)',
+    fontFamily: Archivo.Medium,
+    fontSize: 14,
+    color: colors.cloud,
   },
 });

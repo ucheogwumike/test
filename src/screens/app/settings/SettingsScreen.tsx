@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity,
-  Switch, StyleSheet, Image, AppState, Linking,
+  StyleSheet, Image, AppState, Linking,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { ArrowLeft, PencilSimple, Heartbeat, CreditCard, Clock, Moon, LockKey, ShieldCheck, EnvelopeSimple, SignOut, Trash } from 'phosphor-react-native';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import { logout, deleteAccount, finalizeAccountDeletion, syncNotificationPrefsMeta } from '../../../store/slices/authSlice';
@@ -16,49 +16,11 @@ import { getPushPermissionStatus, registerForPushNotifications } from '../../../
 import { notificationsApi } from '../../../api/account';
 import AppModal, { ModalButton } from '../../../components/AppModal';
 import type { SettingsNavProps } from './types';
+import colors from '../../../constants/colors';
+import { SectionLabel, GlassCard, SettingsRow, ToggleRow, RowDivider, styles as ui } from './SettingsUI';
 
 interface Props extends SettingsNavProps {
   onClose: () => void;
-}
-
-function SectionLabel({ label }: { label: string }) {
-  return <Text style={styles.sectionLabel}>{label}</Text>;
-}
-
-function NavRow({
-  icon, title, subtitle, onPress,
-}: { icon: string; title: string; subtitle?: string; onPress: () => void }) {
-  return (
-    <TouchableOpacity style={styles.row} onPress={onPress} activeOpacity={0.7}>
-      <View style={styles.rowIcon}>
-        <Ionicons name={icon as any} size={19} color="rgba(255,255,255,0.88)" />
-      </View>
-      <View style={styles.rowBody}>
-        <Text style={styles.rowTitle}>{title}</Text>
-        {subtitle ? <Text style={styles.rowSubtitle}>{subtitle}</Text> : null}
-      </View>
-      <Ionicons name="chevron-forward" size={17} color="rgba(255,255,255,0.28)" />
-    </TouchableOpacity>
-  );
-}
-
-function ToggleRow({
-  title, subtitle, value, onChange,
-}: { title: string; subtitle: string; value: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <View style={styles.row}>
-      <View style={styles.rowBody}>
-        <Text style={styles.rowTitle}>{title}</Text>
-        <Text style={styles.rowSubtitle}>{subtitle}</Text>
-      </View>
-      <Switch
-        value={value}
-        onValueChange={onChange}
-        trackColor={{ false: 'rgba(255,255,255,0.15)', true: 'rgba(120,180,255,0.7)' }}
-        thumbColor="#ffffff"
-      />
-    </View>
-  );
 }
 
 export default function SettingsScreen({ navigate, goBack }: Props) {
@@ -244,7 +206,7 @@ export default function SettingsScreen({ navigate, goBack }: Props) {
         {/* Back + logo area */}
         <View style={styles.handleRow}>
           <TouchableOpacity style={styles.backBtn} onPress={goBack} activeOpacity={0.7}>
-            <Ionicons name="chevron-back" size={22} color="#ffffff" />
+            <ArrowLeft size={18} color={colors.paper} weight="regular" />
           </TouchableOpacity>
           <Image
             source={require('../../../../assets/Reviel.png')}
@@ -255,87 +217,78 @@ export default function SettingsScreen({ navigate, goBack }: Props) {
         </View>
 
         {/* Profile */}
-        <View style={styles.profileCard}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{initials}</Text>
+        <TouchableOpacity style={ui.profileCard} onPress={() => navigate('edit-profile')} activeOpacity={0.85}>
+          <View style={ui.avatar}>
+            <Text style={ui.avatarText}>{initials}</Text>
           </View>
-          <View style={styles.profileInfo}>
-            <Text style={styles.profileName}>{fullName}</Text>
-            <Text style={styles.profileEmail}>{user?.email}</Text>
+          <View style={ui.profileCopy}>
+            <Text style={ui.profileName}>{fullName}</Text>
+            <Text style={ui.profileEmail}>{user?.email}</Text>
           </View>
-          <TouchableOpacity style={styles.editBtn} onPress={() => navigate('edit-profile')} activeOpacity={0.7}>
-            <Ionicons name="pencil-outline" size={18} color="rgba(255,255,255,0.7)" />
-          </TouchableOpacity>
-        </View>
+          <PencilSimple size={17} color={colors.cloud} weight="regular" />
+        </TouchableOpacity>
 
         {/* Integrations */}
-        <SectionLabel label="INTEGRATIONS" />
-        <View style={styles.card}>
-          <NavRow
-            icon="link-outline"
-            title="Connected Services"
-            subtitle={connectedLabels.length > 0 ? connectedLabels.join(' • ') : 'No services connected'}
+        <SectionLabel>INTEGRATIONS</SectionLabel>
+        <GlassCard>
+          <SettingsRow
+            label="Connected Services"
+            detail={connectedLabels.length > 0 ? connectedLabels.join(' • ') : 'No services connected'}
+            Icon={Heartbeat}
             onPress={() => navigate('connected-services')}
           />
-        </View>
+        </GlassCard>
 
         {/* Subscription */}
-        <SectionLabel label="SUBSCRIPTION MANAGEMENT" />
-        <View style={styles.card}>
-          <NavRow
-            icon="card-outline"
-            title="Subscription Details"
-            subtitle="Manage your subscription"
+        <SectionLabel>SUBSCRIPTION MANAGEMENT</SectionLabel>
+        <GlassCard>
+          <SettingsRow
+            label="Subscription Details"
+            detail="Manage your subscription"
+            Icon={CreditCard}
             onPress={() => navigate('subscription')}
           />
-        </View>
+        </GlassCard>
 
         {/* Notifications */}
-        <SectionLabel label="NOTIFICATIONS" />
-        <View style={styles.card}>
-          <ToggleRow title="Push notifications"   subtitle="Enable all notifications"   value={pushEnabled}        onChange={handlePushToggle} />
-          <View style={styles.divider} />
-          <ToggleRow title="Weekly Report"         subtitle="Delivered every Monday"     value={weeklyReport}       onChange={setWeeklyReport} />
-          <View style={styles.divider} />
-          <ToggleRow title="Breathing Reminders"   subtitle="Gentle daily nudges"        value={breathingReminders} onChange={setBreathingReminders} />
-          <View style={styles.divider} />
-          <ToggleRow title="Screen time alerts"    subtitle="Late-night usage nudges"    value={screenTimeAlerts}   onChange={setScreenTimeAlerts} />
-          <View style={styles.divider} />
-          <NavRow
-            icon="alarm-outline"
-            title="Check-In"
-            subtitle="Times Reviel checks in with you"
+        <SectionLabel>NOTIFICATIONS</SectionLabel>
+        <GlassCard>
+          <ToggleRow label="Push notifications"   detail="Enable all notifications"   value={pushEnabled}        onValueChange={handlePushToggle} />
+          <RowDivider />
+          <ToggleRow label="Weekly Report"         detail="Delivered every Monday"     value={weeklyReport}       onValueChange={setWeeklyReport} />
+          <RowDivider />
+          <ToggleRow label="Breathing Reminders"   detail="Gentle daily nudges"        value={breathingReminders} onValueChange={setBreathingReminders} />
+          <RowDivider />
+          <ToggleRow label="Screen time alerts"    detail="Late-night usage nudges"    value={screenTimeAlerts}   onValueChange={setScreenTimeAlerts} />
+          <RowDivider />
+          <SettingsRow
+            label="Check-In"
+            detail="Times Reviel checks in with you"
+            Icon={Clock}
             onPress={() => navigate('check-in')}
           />
-          <View style={styles.divider} />
-          <NavRow
-            icon="moon-outline"
-            title="Focus"
-            subtitle="Silence other apps while you're here"
+          <RowDivider />
+          <SettingsRow
+            label="Focus"
+            detail="Silence other apps while you're here"
+            Icon={Moon}
             onPress={() => navigate('focus-mode')}
           />
-        </View>
+        </GlassCard>
 
         {/* Account */}
-        <SectionLabel label="ACCOUNT" />
-        <View style={styles.card}>
-          <NavRow icon="lock-closed-outline"    title="Change Password" onPress={() => navigate('change-password')} />
-          <View style={styles.divider} />
-          <NavRow icon="document-text-outline"  title="Data & Privacy"  onPress={() => navigate('data-privacy')} />
-          <View style={styles.divider} />
-          <NavRow icon="help-circle-outline"    title="Help & Support"  onPress={() => navigate('help-support')} />
-        </View>
-
-        {/* Sign Out */}
-        <TouchableOpacity style={styles.signOutBtn} onPress={handleSignOut} activeOpacity={0.8}>
-          <Ionicons name="log-out-outline" size={18} color="#ff6464" />
-          <Text style={styles.signOutText}>Sign Out</Text>
-        </TouchableOpacity>
-
-        {/* Delete Account */}
-        <TouchableOpacity style={styles.deleteBtn} onPress={handleDeleteAccount} activeOpacity={0.6}>
-          <Text style={styles.deleteText}>Delete Account</Text>
-        </TouchableOpacity>
+        <SectionLabel>ACCOUNT</SectionLabel>
+        <GlassCard>
+          <SettingsRow label="Change Password" Icon={LockKey}        onPress={() => navigate('change-password')} />
+          <RowDivider />
+          <SettingsRow label="Data & Privacy"  Icon={ShieldCheck}    onPress={() => navigate('data-privacy')} />
+          <RowDivider />
+          <SettingsRow label="Help & Support"  Icon={EnvelopeSimple} onPress={() => navigate('help-support')} />
+          <RowDivider />
+          <SettingsRow label="Sign Out" Icon={SignOut} destructive onPress={handleSignOut} />
+          <RowDivider />
+          <SettingsRow label="Delete Account" Icon={Trash} destructive onPress={handleDeleteAccount} />
+        </GlassCard>
       </ScrollView>
 
       <AppModal
@@ -352,7 +305,7 @@ export default function SettingsScreen({ navigate, goBack }: Props) {
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
   content: {
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     paddingBottom: 48,
   },
 
@@ -364,148 +317,20 @@ const styles = StyleSheet.create({
     paddingBottom: 16,
   },
   backBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: colors.glassSea,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: colors.glassSeaBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   backBtnSpacer: {
-    width: 38,
+    width: 32,
   },
   logo: {
     width: 80,
     height: 36,
-  },
-
-  profileCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
-    padding: 16,
-    marginBottom: 24,
-    gap: 14,
-  },
-  avatar: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    backgroundColor: 'rgba(255,255,255,0.18)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarText: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#ffffff',
-  },
-  profileInfo: {
-    flex: 1,
-    gap: 3,
-  },
-  profileName: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#ffffff',
-  },
-  profileEmail: {
-    fontSize: 13,
-    color: 'rgba(255,255,255,0.5)',
-  },
-  editBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  sectionLabel: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: 'rgba(255,255,255,0.4)',
-    letterSpacing: 1.2,
-    marginBottom: 8,
-    marginLeft: 4,
-    marginTop: 4,
-  },
-
-  card: {
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-    marginBottom: 20,
-    overflow: 'hidden',
-  },
-
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 13,
-    gap: 12,
-  },
-  rowIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  rowBody: {
-    flex: 1,
-    gap: 2,
-  },
-  rowTitle: {
-    fontSize: 15,
-    fontWeight: '500',
-    color: '#ffffff',
-  },
-  rowSubtitle: {
-    fontSize: 12,
-    color: 'rgba(255,255,255,0.45)',
-  },
-
-  divider: {
-    height: 1,
-    backgroundColor: 'rgba(255,255,255,0.07)',
-    marginLeft: 64,
-  },
-
-  signOutBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderRadius: 50,
-    borderWidth: 1,
-    borderColor: 'rgba(255,80,80,0.25)',
-    paddingVertical: 16,
-    marginTop: 8,
-    marginBottom: 16,
-  },
-  signOutText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#ff6464',
-  },
-
-  deleteBtn: {
-    alignItems: 'center',
-    paddingVertical: 8,
-  },
-  deleteText: {
-    fontSize: 13,
-    color: 'rgba(255,100,100,0.45)',
   },
 });

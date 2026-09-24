@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, ScrollView } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { ArrowLeft, CloudSlash } from 'phosphor-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { useAppSelector } from '../../hooks/useAppSelector';
@@ -8,6 +8,8 @@ import { fetchNotificationReveal, clearReveal } from '../../store/slices/notific
 import { parseNotificationReveal } from '../../utils/notificationMessage';
 import type { NotificationRevealScreenProps } from '../../types/navigation';
 import type { NotificationCategory } from '../../types/api';
+import colors from '../../constants/colors';
+import { CanelaText, Archivo } from '../../constants/fonts';
 
 const CATEGORY_LABEL: Record<NotificationCategory, string> = {
   behavioral: 'Behavioral Insight',
@@ -41,18 +43,18 @@ export default function NotificationRevealScreen({ navigation, route }: Notifica
   return (
     <View style={[styles.container, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 24 }]}>
       <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()}>
-        <Ionicons name="arrow-back" size={20} color="rgba(255,255,255,0.9)" />
+        <ArrowLeft size={18} color={colors.paper} weight="regular" />
       </TouchableOpacity>
 
       <Text style={styles.subtitle}>{CATEGORY_LABEL[category] ?? category}</Text>
 
       {revealLoading ? (
         <View style={styles.centerWrap}>
-          <ActivityIndicator color="rgba(255,255,255,0.6)" />
+          <ActivityIndicator color={colors.cloud} />
         </View>
       ) : revealError ? (
         <View style={styles.centerWrap}>
-          <Ionicons name="cloud-offline-outline" size={36} color="rgba(255,255,255,0.25)" />
+          <CloudSlash size={36} color={colors.frostText} weight="regular" />
           <Text style={styles.emptyText}>Couldn't load this notification</Text>
           <TouchableOpacity onPress={() => dispatch(fetchNotificationReveal(ref_id))} activeOpacity={0.7}>
             <Text style={styles.retryText}>Tap to retry</Text>
@@ -87,48 +89,53 @@ export default function NotificationRevealScreen({ navigation, route }: Notifica
 const styles = StyleSheet.create({
   // Same fix as NotificationHistoryScreen — pushed transparently over the
   // full-screen background video, so it needs its own dark scrim for contrast.
-  container: { flex: 1, paddingHorizontal: 24, backgroundColor: 'rgba(4, 12, 28, 0.88)' },
+  container: { flex: 1, paddingHorizontal: 16, backgroundColor: colors.notificationPanel },
 
   backButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.15)',
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: colors.notificationAction,
+    borderWidth: 1,
+    borderColor: colors.glassSeaBorder,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 20,
   },
 
   subtitle: {
+    fontFamily: Archivo.SemiBold,
     fontSize: 13,
-    fontWeight: '600',
-    color: 'rgba(255,255,255,0.5)',
+    color: colors.cloud,
     letterSpacing: 0.4,
     textTransform: 'uppercase',
     marginBottom: 16,
   },
 
   timestamp: {
+    fontFamily: Archivo.Regular,
     fontSize: 13,
-    color: 'rgba(255,255,255,0.45)',
+    color: colors.muted,
     marginBottom: 10,
   },
   revealTitle: {
+    fontFamily: Archivo.SemiBold,
     fontSize: 15,
-    fontWeight: '600',
-    color: 'rgba(255,255,255,0.7)',
+    color: colors.cloud,
     marginBottom: 6,
   },
   revealText: {
+    fontFamily: CanelaText.Medium,
     fontSize: 18,
-    lineHeight: 27,
-    color: '#ffffff',
+    lineHeight: 26,
+    color: colors.paper,
   },
   revealQuestion: {
-    fontSize: 15,
+    fontFamily: Archivo.Regular,
     fontStyle: 'italic',
+    fontSize: 15,
     lineHeight: 22,
-    color: 'rgba(255,255,255,0.6)',
+    color: colors.cloud,
     marginTop: 14,
   },
 
@@ -140,14 +147,16 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   emptyText: {
+    fontFamily: Archivo.Regular,
     fontSize: 15,
-    color: 'rgba(255,255,255,0.4)',
+    color: colors.frostText,
     textAlign: 'center',
     lineHeight: 22,
   },
   retryText: {
+    fontFamily: Archivo.Medium,
     fontSize: 14,
-    color: 'rgba(255,255,255,0.6)',
+    color: colors.cloud,
     textDecorationLine: 'underline',
   },
 });

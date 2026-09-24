@@ -1,245 +1,328 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
-  Image,
+  ImageBackground,
   TouchableOpacity,
   StyleSheet,
   Animated,
   Modal,
-  Dimensions,
   ScrollView,
   ActivityIndicator,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { X, Check } from 'phosphor-react-native';
 import { useAppDispatch } from '../src/hooks/useAppDispatch';
 import { useAppSelector } from '../src/hooks/useAppSelector';
-import { changeBackgroundTheme, BackgroundTheme } from '../src/store/slices/appSlice';
+import { changeBackgroundTheme } from '../src/store/slices/appSlice';
+import {
+  THEME_CATEGORIES, THEME_OPTIONS, getThemeById,
+  type ThemeCategory, type ThemeId, type ThemeOption,
+} from '../src/constants/themes';
+import colors from '../src/constants/colors';
+import { CanelaText, Archivo } from '../src/constants/fonts';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const DRAWER_HEIGHT = 280;
-
-const THEMES: { id: BackgroundTheme; label: string; preview: any }[] = [
-  {
-    id: 'ocean',
-    label: 'Ocean',
-    preview: require('../assets/ocean.jpeg'),
-  },
-  {
-    id: 'forest',
-    label: 'Forest',
-    preview: require('../assets/forest.png'),
-  },
-  {
-    id: 'mountain',
-    label: 'Mountain',
-    preview: require('../assets/mountain.png'),
-  },
-  {
-    id: 'waterfall',
-    label: 'Waterfall',
-    preview: require('../assets/waterfall.png'),
-  },
-  {
-    id: 'desert',
-    label: 'Desert',
-    preview: require('../assets/desert.png'),
-  },
-];
+const DRAWER_MAX_HEIGHT = '84%';
 
 interface Props {
   visible: boolean;
   onClose: () => void;
 }
 
+function ThemePreview({ option, selected }: { option: ThemeOption; selected: boolean }) {
+  if (option.kind === 'color') {
+    return (
+      <View style={[previewStyles.box, { backgroundColor: option.color }, selected && previewStyles.boxSelected]}>
+        <View style={previewStyles.halo} />
+      </View>
+    );
+  }
+  return (
+    <ImageBackground
+      source={option.kind === 'video' ? option.poster : option.image}
+      resizeMode="cover"
+      style={[previewStyles.box, selected && previewStyles.boxSelected]}
+      imageStyle={previewStyles.image}
+    >
+      {option.kind === 'video' && (
+        <View style={previewStyles.motionBadge}>
+          <Text style={previewStyles.motionLabel}>MOTION</Text>
+        </View>
+      )}
+    </ImageBackground>
+  );
+}
+
 export default function EnvironmentDrawer({ visible, onClose }: Props) {
   const dispatch = useAppDispatch();
-  const backgroundTheme = useAppSelector((s) => s.app.backgroundTheme);
+  const backgroundThemeId = useAppSelector((s) => s.app.backgroundTheme);
   const backgroundLoading = useAppSelector((s) => s.app.backgroundLoading);
-  const slideAnim = useRef(new Animated.Value(DRAWER_HEIGHT)).current;
+  const selectedTheme = getThemeById(backgroundThemeId);
+  const [activeCategory, setActiveCategory] = useState<ThemeCategory>(selectedTheme.category);
+  const [pendingId, setPendingId] = useState<ThemeId | null>(null);
+
+  const slideAnim = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
     if (visible) {
-      slideAnim.setValue(DRAWER_HEIGHT);
-      Animated.spring(slideAnim, {
-        toValue: 0,
-        useNativeDriver: true,
-        tension: 70,
-        friction: 12,
-      }).start();
+      setActiveCategory(selectedTheme.category);
+      slideAnim.setValue(1);
+      Animated.spring(slideAnim, { toValue: 0, useNativeDriver: true, tension: 70, friction: 12 }).start();
     }
   }, [visible]);
 
   const handleClose = () => {
-    Animated.timing(slideAnim, {
-      toValue: DRAWER_HEIGHT,
-      duration: 220,
-      useNativeDriver: true,
-    }).start(() => onClose());
+    Animated.timing(slideAnim, { toValue: 1, duration: 220, useNativeDriver: true }).start(() => onClose());
   };
 
-  const handleSelect = (theme: BackgroundTheme) => {
-    if (theme === backgroundTheme) {
-      handleClose();
-      return;
-    }
-    dispatch(changeBackgroundTheme(theme));
+  const handleSelect = (id: ThemeId) => {
+    if (id === backgroundThemeId) { handleClose(); return; }
+    setPendingId(id);
+    dispatch(changeBackgroundTheme(id));
   };
 
-  // Keep the drawer open with a spinner on the chosen tile while the new
-  // background loads, then dismiss automatically once it's ready — rather
-  // than closing instantly and leaving the user guessing whether the tap
-  // registered while the video fetches in the background.
+  // Keeps the drawer open with a spinner on the chosen tile while the new
+  // background loads (only meaningful for video — image/color resolve
+  // instantly, see AppBackground), then dismisses automatically once it's
+  // ready — rather than closing instantly and leaving the choice unconfirmed.
   const wasLoadingRef = useRef(false);
   useEffect(() => {
     if (wasLoadingRef.current && !backgroundLoading && visible) {
+      setPendingId(null);
       handleClose();
     }
     wasLoadingRef.current = backgroundLoading;
   }, [backgroundLoading]);
 
+  const visibleOptions = useMemo(
+    () => THEME_OPTIONS.filter(o => o.category === activeCategory),
+    [activeCategory],
+  );
+
+  const translateY = slideAnim.interpolate({ inputRange: [0, 1], outputRange: [0, 420] });
+
   return (
-    <Modal
-      transparent
-      visible={visible}
-      animationType="fade"
-      onRequestClose={handleClose}
-    >
-      <TouchableOpacity
-        style={styles.backdrop}
-        activeOpacity={1}
-        onPress={handleClose}
-      />
-      <Animated.View
-        style={[styles.drawer, { transform: [{ translateY: slideAnim }] }]}
-      >
+    <Modal transparent visible={visible} animationType="fade" onRequestClose={handleClose}>
+      <TouchableOpacity style={styles.backdrop} activeOpacity={1} onPress={handleClose} />
+      <Animated.View style={[styles.drawer, { transform: [{ translateY }] }]}>
         <View style={styles.handle} />
 
         <View style={styles.header}>
-          <Text style={styles.title}>Choose Environment</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.eyebrow}>YOUR ATMOSPHERE</Text>
+            <Text style={styles.title}>Set the scene</Text>
+            <Text style={styles.subtitle}>Choose the view that helps you settle in.</Text>
+          </View>
           <TouchableOpacity onPress={handleClose} style={styles.closeBtn} activeOpacity={0.7}>
-            <Ionicons name="close" size={18} color="rgba(255,255,255,0.85)" />
+            <X size={18} color={colors.cloud} weight="regular" />
           </TouchableOpacity>
         </View>
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.grid} contentContainerStyle={styles.gridContent}>
-          {THEMES.map(({ id, label, preview }) => {
-            const selected = backgroundTheme === id;
-            const loadingThis = selected && backgroundLoading;
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryRow}>
+          {THEME_CATEGORIES.map(category => {
+            const active = category.id === activeCategory;
             return (
               <TouchableOpacity
-                key={id}
-                onPress={() => handleSelect(id)}
-                style={styles.themeItem}
+                key={category.id}
+                onPress={() => setActiveCategory(category.id)}
+                style={[styles.categoryChip, active && styles.categoryChipActive]}
                 activeOpacity={0.8}
-                disabled={backgroundLoading}
               >
-                <View style={[styles.previewWrap, selected && styles.previewSelected]}>
-                  <Image source={preview} style={styles.preview} resizeMode="cover" />
-                  {loadingThis ? (
-                    <View style={styles.checkOverlay}>
-                      <ActivityIndicator size="small" color="#ffffff" />
-                    </View>
-                  ) : selected && (
-                    <View style={styles.checkOverlay}>
-                      <Ionicons name="checkmark-circle" size={26} color="#ffffff" />
-                    </View>
-                  )}
-                </View>
-                <Text style={styles.label}>{label}</Text>
+                <Text style={[styles.categoryLabel, active && styles.categoryLabelActive]}>{category.label}</Text>
               </TouchableOpacity>
             );
           })}
         </ScrollView>
+
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.optionScroll}>
+          <Text style={styles.categoryDescription}>
+            {THEME_CATEGORIES.find(c => c.id === activeCategory)?.description}
+          </Text>
+          <View style={styles.optionGrid}>
+            {visibleOptions.map(option => {
+              const selected = option.id === backgroundThemeId;
+              const loadingThis = option.id === pendingId && backgroundLoading;
+              return (
+                <TouchableOpacity
+                  key={option.id}
+                  onPress={() => handleSelect(option.id)}
+                  style={[styles.optionCard, selected && styles.optionCardSelected]}
+                  activeOpacity={0.85}
+                  disabled={backgroundLoading}
+                >
+                  <ThemePreview option={option} selected={selected} />
+                  <View style={styles.optionCopy}>
+                    <Text numberOfLines={1} style={styles.optionTitle}>{option.title}</Text>
+                    <Text numberOfLines={1} style={styles.optionDescription}>{option.description}</Text>
+                  </View>
+                  {loadingThis ? (
+                    <View style={styles.selectedMark}><ActivityIndicator size="small" color={colors.seaDeep} /></View>
+                  ) : selected ? (
+                    <View style={styles.selectedMark}><Check size={13} color={colors.seaDeep} weight="bold" /></View>
+                  ) : null}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </ScrollView>
+
+        <View style={styles.footer}>
+          <View style={styles.footerDot} />
+          <Text style={styles.footerText}>Your choice stays with you across Reviel.</Text>
+        </View>
       </Animated.View>
     </Modal>
   );
 }
 
-const TILE_SIZE = (SCREEN_WIDTH - 56) / 2;
+const previewStyles = StyleSheet.create({
+  box: {
+    height: 96,
+    borderRadius: 12,
+    overflow: 'hidden',
+    justifyContent: 'flex-end',
+  },
+  boxSelected: {
+    borderWidth: 2,
+    borderColor: colors.paper,
+  },
+  image: {
+    borderRadius: 11,
+  },
+  halo: {
+    position: 'absolute',
+    width: 100, height: 100,
+    right: -28, bottom: -34,
+    borderRadius: 100,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.28)',
+  },
+  motionBadge: {
+    alignSelf: 'flex-start',
+    margin: 7,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 8,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+  },
+  motionLabel: {
+    color: colors.paper,
+    fontFamily: Archivo.Bold,
+    fontSize: 8,
+    letterSpacing: 0.7,
+  },
+});
 
 const styles = StyleSheet.create({
   backdrop: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.45)',
+    backgroundColor: colors.modalBackdrop,
   },
   drawer: {
     position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: 'rgba(10, 18, 32, 0.97)',
+    bottom: 0, left: 0, right: 0,
+    maxHeight: DRAWER_MAX_HEIGHT,
+    backgroundColor: colors.ink,
     borderTopLeftRadius: 22,
     borderTopRightRadius: 22,
+    borderTopWidth: 1,
+    borderColor: colors.frostBorder,
     paddingHorizontal: 20,
-    paddingBottom: 44,
+    paddingBottom: 34,
     paddingTop: 12,
   },
   handle: {
-    width: 38,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.25)',
+    width: 38, height: 4, borderRadius: 2,
+    backgroundColor: colors.frostBorder,
     alignSelf: 'center',
-    marginBottom: 18,
+    marginBottom: 16,
   },
   header: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 22,
+    alignItems: 'flex-start',
+    gap: 14,
+    marginBottom: 16,
+  },
+  eyebrow: {
+    fontFamily: Archivo.Bold,
+    fontSize: 10,
+    letterSpacing: 1.4,
+    color: colors.frostText,
+    marginBottom: 4,
   },
   title: {
-    fontSize: 17,
-    fontWeight: '600',
-    color: '#ffffff',
-    letterSpacing: 0.2,
+    fontFamily: CanelaText.Medium,
+    fontSize: 22,
+    color: colors.paper,
+    marginBottom: 4,
+  },
+  subtitle: {
+    fontFamily: Archivo.Regular,
+    fontSize: 13,
+    color: colors.cloud,
+    lineHeight: 18,
   },
   closeBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    alignItems: 'center',
+    width: 34, height: 34, borderRadius: 17,
+    backgroundColor: colors.frost,
+    alignItems: 'center', justifyContent: 'center',
+  },
+
+  categoryRow: { gap: 8, paddingBottom: 14 },
+  categoryChip: {
+    minHeight: 36,
     justifyContent: 'center',
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    borderWidth: 1,
+    borderColor: colors.frostBorder,
+    backgroundColor: colors.frost,
   },
-  grid: {
+  categoryChipActive: { backgroundColor: colors.paper, borderColor: colors.paper },
+  categoryLabel: { fontFamily: Archivo.SemiBold, fontSize: 13, color: colors.cloud },
+  categoryLabelActive: { color: colors.seaDeep },
+
+  optionScroll: { paddingBottom: 6 },
+  categoryDescription: {
+    fontFamily: Archivo.Medium,
+    fontSize: 12,
+    color: colors.frostText,
+    marginBottom: 10,
+  },
+  optionGrid: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: 12,
   },
-  gridContent: {
-    flexDirection: 'row',
-    gap: 16,
-    paddingHorizontal: 2,
-  },
-  themeItem: {
-    alignItems: 'center',
-    gap: 10,
-  },
-  previewWrap: {
-    width: TILE_SIZE,
-    height: 130,
+  optionCard: {
+    position: 'relative',
+    width: '48%',
     borderRadius: 14,
     overflow: 'hidden',
-    borderWidth: 2,
-    borderColor: 'transparent',
+    backgroundColor: colors.frost,
+    borderWidth: 1,
+    borderColor: colors.frostBorder,
   },
-  previewSelected: {
-    borderColor: '#ffffff',
+  optionCardSelected: { borderColor: colors.paper },
+  optionCopy: { paddingHorizontal: 10, paddingTop: 8, paddingBottom: 9, gap: 2 },
+  optionTitle: { fontFamily: CanelaText.Medium, fontSize: 13, color: colors.paper },
+  optionDescription: { fontFamily: Archivo.Regular, fontSize: 11, color: colors.frostText },
+  selectedMark: {
+    position: 'absolute', top: 8, right: 8,
+    width: 24, height: 24, borderRadius: 12,
+    backgroundColor: colors.paper,
+    alignItems: 'center', justifyContent: 'center',
   },
-  preview: {
-    width: '100%',
-    height: '100%',
-  },
-  checkOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.2)',
+
+  footer: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 8,
+    borderTopWidth: 1,
+    borderTopColor: colors.frostBorder,
+    paddingTop: 12,
+    marginTop: 4,
   },
-  label: {
-    fontSize: 13,
-    color: 'rgba(255,255,255,0.85)',
-    fontWeight: '500',
-    letterSpacing: 0.2,
-  },
+  footerDot: { width: 5, height: 5, borderRadius: 2.5, backgroundColor: colors.frostText },
+  footerText: { fontFamily: Archivo.Regular, fontSize: 11, color: colors.frostText },
 });

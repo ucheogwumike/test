@@ -1,5 +1,5 @@
 import apiClient from './client';
-import type { ApiEnvelope, IntelligenceResponse, WeeklyReflection } from '../types/api';
+import type { ApiEnvelope, IntelligenceResponse, OnboardingReflectionEnvelope, WeeklyReflection } from '../types/api';
 
 export const intelligenceApi = {
   sendMessage: (message: string, user_id: string, chat_session_id?: string | null) =>
@@ -26,6 +26,13 @@ export const intelligenceApi = {
     data: { functions: string; time_fired: string; domain: string; payload: Record<string, unknown> },
   ) =>
     apiClient.post('/api/intelligence/v1/reviel/functions/store', { user_id, data }),
+
+  // Reflective pre-onboarding questionnaire (OnboardingChatScreen) — answers are
+  // option letters ("A", "B", …) keyed by question number, arrays for
+  // multi-select questions. Returns the personalized reflection shown on the
+  // "A first reflection for …" summary screen.
+  submitOnboardingAnswers: (answers: Record<string, string | string[]>) =>
+    apiClient.post<OnboardingReflectionEnvelope>('/api/intelligence/v2/reviel/onboarding', { answers }),
 
   runPreferenceAnalysis: () =>
     apiClient.post<ApiEnvelope>('/api/companion/v1/reviel/preference/analysis'),

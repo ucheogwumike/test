@@ -1,12 +1,31 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Platform } from 'react-native';
 import { screenTimeApi } from '../api/account';
+import { addLocalDays, median, startOfLocalDay } from '../utils/dates';
 import { loadScreenTimePrefs, subscribeScreenTimePrefs } from '../lib/screenTimePrefs';
 
 export interface AppUsageMinutes {
   packageName: string;
   minutes: number;
 }
+
+export interface DoomscrollSession {
+  start: number;   // epoch ms
+  end: number;
+  minutes: number;
+}
+
+/** Median of the previous days, each clipped to the same time of day as now. */
+export interface ScreenTimeUsual {
+  totalMinutes: number;
+  lateNightMinutes: number;
+  doomscrollingEpisodes: number;
+  doomscrollingMinutes: number;
+  days: number;
+}
+
+const HISTORY_DAYS = 7;
+const MIN_USUAL_DAYS = 3;
 
 export interface ScreenTimeData {
   supported: boolean;       // Android only — iOS always false
@@ -22,6 +41,8 @@ export interface ScreenTimeData {
   doomscrollingMinutes: number | null;
   doomscrollingScore: number | null;  // 0–100 heuristic severity
   topApps: AppUsageMinutes[];
+  doomscrollSessions: DoomscrollSession[];
+  usual: ScreenTimeUsual | null;
   isLoading: boolean;
 }
 
@@ -49,8 +70,56 @@ const EMPTY: ScreenTimeData = {
   doomscrollingMinutes: null,
   doomscrollingScore: null,
   topApps: [],
+  doomscrollSessions: [],
+  usual: null,
   isLoading: false,
 };
+
+type ScreenTimeModule = typeof import('expo-screen-time').default;
+
+// Usage-stats retention is short (about a week), so one range query covers it.
+// Failing to read history must never break today's numbers.
+async function computeUsual(ScreenTime: ScreenTimeModule, feedApps: string[]): Promise<ScreenTimeUsual | null> {
+  try {
+    const { detectDoomscroll, summarizeSessions } = await import('expo-screen-time');
+    const now = new Date();
+    const todayStart = startOfLocalDay(now);
+    const sinceMidnight = +now - +todayStart;
+    const sessions = await ScreenTime.getSessions({
+      start: +addLocalDays(todayStart, -HISTORY_DAYS),
+      end: +todayStart,
+    });
+
+    const perDay = [] as { total: number; late: number; eps: number; doomMs: number }[];
+    for (let i = 1; i <= HISTORY_DAYS; i++) {
+      const dayStart = +addLocalDays(todayStart, -i);
+      const cutoff = dayStart + sinceMidnight;
+      const clipped = sessions
+        .filter(x => x.end > dayStart && x.start < cutoff)
+        .map(x => {
+          const start = Math.max(x.start, dayStart);
+          const end = Math.min(x.end, cutoff);
+          return { ...x, start, end, durationMs: end - start };
+        });
+      const sum = summarizeSessions(clipped);
+      if (sum.totalScreenTimeMs <= 0) continue;
+      const doom = detectDoomscroll(clipped, { feedApps });
+      perDay.push({ total: sum.totalScreenTimeMs, late: sum.lateNightUsageMs, eps: doom.episodes, doomMs: doom.totalMs });
+    }
+    if (perDay.length < MIN_USUAL_DAYS) return null;
+
+    const m = (f: (d: (typeof perDay)[number]) => number) => median(perDay.map(f)) ?? 0;
+    return {
+      totalMinutes: Math.round(m(d => d.total) / 60_000),
+      lateNightMinutes: Math.round(m(d => d.late) / 60_000),
+      doomscrollingEpisodes: Math.round(m(d => d.eps)),
+      doomscrollingMinutes: Math.round(m(d => d.doomMs) / 60_000),
+      days: perDay.length,
+    };
+  } catch {
+    return null;
+  }
+}
 
 export function useScreenTime(): ScreenTimeData & {
   requestPermission: () => void;
@@ -84,6 +153,7 @@ export function useScreenTime(): ScreenTimeData & {
       }
 
       const toMin = (ms: number) => Math.round(ms / 60_000);
+      const usual = await computeUsual(ScreenTime, prefs.trackedApps);
       setState({
         supported: true,
         enabled: true,
@@ -98,6 +168,10 @@ export function useScreenTime(): ScreenTimeData & {
         doomscrollingMinutes: toMin(stats.doomscroll.totalMs),
         doomscrollingScore: stats.doomscroll.score,
         topApps: stats.topApps.map(a => ({ packageName: a.packageName, minutes: toMin(a.totalMs) })),
+        doomscrollSessions: stats.doomscroll.sessions.map(x => ({
+          start: x.start, end: x.end, minutes: Math.max(1, toMin(x.durationMs)),
+        })),
+        usual,
         isLoading: false,
       });
 

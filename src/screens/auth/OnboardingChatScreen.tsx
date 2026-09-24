@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -8,200 +8,308 @@ import {
   ScrollView,
   KeyboardAvoidingView,
   Platform,
-  ActivityIndicator,
-  PanResponder,
   Animated,
   Easing,
+  ActivityIndicator,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { CaretLeft, CaretRight, Check } from 'phosphor-react-native';
 import { useAppSelector } from '../../hooks/useAppSelector';
-import { accountApi, notificationsApi } from '../../api/account';
-import ContactPicker from '../../components/ContactPicker';
-import type { ReachOutContact } from '../../types/api';
+import { accountApi } from '../../api/account';
 import { intelligenceApi } from '../../api/intelligence';
 import type { OnboardingChatScreenProps } from '../../types/navigation';
+import type { OnboardingReflection } from '../../types/api';
+import colors from '../../constants/colors';
+import { CanelaText, Archivo } from '../../constants/fonts';
+import { WORK_COLOR, hexAlpha } from '../../constants/accentColors';
 
 // ─── Step config ────────────────────────────────────────────────────────────
+// This is a short, reflective pre-onboarding pass — it exists to make the
+// person feel heard before the longer profile interview (PostOnboardingChatScreen)
+// asks for specifics. Row visual style and accent color are driven by the
+// question config below; accent color always cycles through WORK_COLOR by
+// option index, matching the reference design.
 
-type Step =
-  | 'name'
-  | 'profession'
-  | 'state'
-  | 'energy'
-  | 'sleep'
-  | 'heaviest'
-  | 'hardestHours'
-  | 'supportCircle'
-  | 'reachOutContact';
+type RowStyle = 'indicator' | 'card' | 'checkbox';
+type SelectType = 'single' | 'multi';
 
-const STEP_ORDER: Step[] = [
-  'name', 'profession', 'state', 'energy', 'sleep', 'heaviest', 'hardestHours',
-  'supportCircle', 'reachOutContact',
+interface QuestionOption {
+  key: string;
+  label: string;
+  /** Selecting this option clears every other selection in the same step (and vice versa). */
+  exclusive?: boolean;
+}
+
+interface QuestionStep {
+  key: string;
+  headline: string;
+  subheading?: string;
+  selectType: SelectType;
+  rowStyle: RowStyle;
+  options: QuestionOption[];
+  freeText?: { label: string; placeholder: string };
+}
+
+// Order and option content/order below mirror the backend's canonical q1–q9
+// questionnaire exactly — index within QUESTIONS is (qN - 1), and index within
+// each step's options is the option's letter (0 → A, 1 → B, …), so payload
+// letters can be derived purely from array position. Don't reorder without
+// updating the backend contract.
+const QUESTIONS: QuestionStep[] = [
+  {
+    key: 'lastOkay',
+    headline: 'When did you last feel truly okay? Not performing okay. Actually okay.',
+    selectType: 'single',
+    rowStyle: 'card',
+    options: [
+      { key: 'thisWeek',    label: 'This week' },
+      { key: 'monthOrTwo',  label: 'A month or two ago' },
+      { key: 'cantRemember', label: "I genuinely can't remember" },
+      { key: 'notSureFeel', label: "I'm not sure I know what that feels like" },
+    ],
+  },
+  {
+    key: 'takingMost',
+    headline: "What's actually taking the most from you right now?",
+    subheading: 'Select all that apply.',
+    selectType: 'multi',
+    rowStyle: 'checkbox',
+    options: [
+      { key: 'work',      label: 'Work' },
+      { key: 'money',     label: 'Money' },
+      { key: 'family',    label: 'Family, or someone who needs me' },
+      { key: 'relationship', label: 'A relationship' },
+      { key: 'everything', label: "I can't point to one thing. It's everything at once" },
+    ],
+  },
+  {
+    key: 'body',
+    headline: 'Where does it show up in your body?',
+    subheading: 'Select the one that fits most, or describe it in your own words.',
+    selectType: 'single',
+    rowStyle: 'checkbox',
+    options: [
+      { key: 'tightChest', label: 'Tight chest' },
+      { key: 'racing',     label: "Racing thoughts I can't slow down" },
+      { key: 'sleep',      label: "I can't sleep, or I sleep and it doesn't help" },
+      { key: 'quietFlat',  label: 'I go quiet and flat' },
+      { key: 'snap',       label: 'I snap at people I love' },
+    ],
+    freeText: { label: 'In your own words', placeholder: 'Tell me what you notice' },
+  },
+  {
+    key: 'becomes',
+    headline: 'Who do you become when it gets heavy?',
+    selectType: 'single',
+    rowStyle: 'card',
+    options: [
+      { key: 'shutOut',   label: 'I shut everyone out' },
+      { key: 'keepGoing', label: 'I keep going and tell nobody' },
+      { key: 'short',     label: 'I get short with people' },
+      { key: 'overthink', label: 'I overthink every small thing' },
+      { key: 'imFine',    label: "I keep saying I'm fine" },
+    ],
+  },
+  {
+    key: 'noticing',
+    headline: "How good are you at noticing when you're not okay?",
+    selectType: 'single',
+    rowStyle: 'card',
+    options: [
+      { key: 'early',    label: 'I usually catch it early' },
+      { key: 'tooLate',  label: 'Sometimes, but often too late' },
+      { key: 'crashed',  label: "I don't notice until I've already crashed" },
+      { key: 'notSure',  label: "Honestly, I'm not sure" },
+    ],
+  },
+  {
+    key: 'burden',
+    headline: "Have you ever needed to talk to someone, but stopped yourself because you didn't want to be a burden?",
+    selectType: 'single',
+    rowStyle: 'indicator',
+    options: [
+      { key: 'yes',       label: 'Yes' },
+      { key: 'sometimes', label: 'Sometimes, yeah' },
+      { key: 'notReally', label: 'Not really' },
+    ],
+  },
+  {
+    key: 'checksOn',
+    headline: 'Who do you check on?',
+    selectType: 'single',
+    rowStyle: 'indicator',
+    options: [
+      { key: 'oneOrTwo', label: 'One or two people' },
+      { key: 'few',      label: 'A few' },
+      { key: 'most',     label: 'Most people in my life' },
+      { key: 'everyone', label: "Everyone. It's kind of my role" },
+    ],
+  },
+  {
+    key: 'checkedOn',
+    headline: 'And who checks on you?',
+    selectType: 'single',
+    rowStyle: 'indicator',
+    options: [
+      { key: 'regularly', label: 'Someone does, regularly' },
+      { key: 'sometimes', label: 'One person, sometimes' },
+      { key: 'rarely',    label: 'Rarely' },
+      { key: 'nobody',    label: 'Nobody, really' },
+    ],
+  },
+  {
+    key: 'help',
+    headline: "When you're carrying it, what would actually help?",
+    subheading: 'Select all that apply.',
+    selectType: 'multi',
+    rowStyle: 'indicator',
+    options: [
+      { key: 'listen', label: 'Someone listening without trying to fix it' },
+      { key: 'think',  label: 'Help thinking it through' },
+      { key: 'space',  label: 'Space, without being left alone' },
+      { key: 'notice', label: "Someone just noticing, so I don't have to say it" },
+      { key: 'unsure', label: "I don't know", exclusive: true },
+    ],
+  },
 ];
-const TOTAL_STEPS = STEP_ORDER.length;
 
-const QUOTES: Record<Step, string> = {
-  name: "I'll speak to you like a person, by name, not like an app. Let's start there.",
-  profession: "I learn how your work runs, so my check-ins land at the right times, and stay quiet at the wrong ones. It's the only thing I use this for.",
-  state: "You don't have to bring me something to solve. Just arrive, tell me what's real, and I'll help you find your footing.",
-  energy: "Knowing where you're starting helps me notice when you're running low before you have to say so.",
-  sleep: "Little by little, I start to see your patterns. The hours that take the most from you, and the ones where you come back to yourself. Sleep is where I begin.",
-  heaviest: "When I know what's sitting heaviest on you, I can meet you where it actually hurts, not somewhere general.",
-  hardestHours: "Once I learn your timing, I can reach for you before the hard part, not just after it's already here.",
-  supportCircle: "Here's something I want you to know from the start: I'm not trying to keep you here. When I'm not enough and sometimes I won't be I'll help you reach a real person who loves you. I've done my job when you need me less.",
-  reachOutContact: "Let's make that easy now, while things are calm. Pick one person, and when the hard moment comes I'll already know who to help you reach  no scrolling, no deciding.",
-};
+const TOTAL_STEPS = QUESTIONS.length;
 
-const HEADLINES: Record<Step, string> = {
-  name: 'What should I call you?',
-  profession: 'What do you spend your days doing? Tell me in your own words.',
-  state: 'How are you, really — right now?',
-  energy: 'How full is your tank right now?',
-  sleep: 'How did you sleep last night?',
-  heaviest: "What's sitting heaviest on you right now? Choose anything that fits.",
-  hardestHours: 'When are your days usually hardest?',
-  supportCircle: "Who's someone you'd want in your corner? You can always add more later.",
-  reachOutContact: 'Who should I help you reach when it gets heavy?',
-};
+/** A/B/C/… letters for a question's options, by array position (index 0 → 'A'). */
+function letterForOptionIndex(index: number): string {
+  return String.fromCharCode(65 + index);
+}
 
-const SKIPPABLE = new Set<Step>(['profession', 'state', 'energy', 'sleep', 'heaviest', 'hardestHours', 'supportCircle', 'reachOutContact']);
+/** Builds the {q1: "A", q2: ["C","A"], …} payload the onboarding endpoint expects. */
+function buildAnswersPayload(answers: Record<string, string[]>): Record<string, string | string[]> {
+  const payload: Record<string, string | string[]> = {};
+  QUESTIONS.forEach((q, qi) => {
+    const selectedKeys = answers[q.key] ?? [];
+    const letters = selectedKeys.map(key => {
+      const optIndex = q.options.findIndex(o => o.key === key);
+      return letterForOptionIndex(optIndex);
+    });
+    payload[`q${qi + 1}`] = q.selectType === 'multi' ? letters : (letters[0] ?? '');
+  });
+  return payload;
+}
 
-const PROFESSION_EXAMPLES = ['Night-shift nurse', 'Software engineer', 'Server', 'Family caregiver', 'Something else'];
-const MOOD_OPTIONS = ['Overwhelmed', 'Anxious', 'Tired', 'Numb', 'Okay', 'Good'];
+function accentForIndex(index: number): string {
+  return WORK_COLOR[index % WORK_COLOR.length];
+}
 
-const SLEEP_OPTIONS: { key: string; title: string; subtitle: string; icon: string }[] = [
-  { key: 'well',   title: 'Well',   subtitle: 'I Woke up rested',       icon: 'bed-outline' },
-  { key: 'okay',   title: 'Okay',   subtitle: 'I slept, but not deeply', icon: 'thumbs-up-outline' },
-  { key: 'poor',   title: 'Poor',   subtitle: 'Broken, restless',        icon: 'thumbs-down-outline' },
-  { key: 'barely', title: 'Barely', subtitle: 'Hardly at all',           icon: 'alert-circle-outline' },
-];
+// ─── Reflection copy ────────────────────────────────────────────────────────
+// The API (POST /api/intelligence/v2/reviel/onboarding) returns just
+// { headline, reflection } — everything else on the screen (the "A FIRST
+// REFLECTION FOR …" eyebrow and the disclaimer) is standing app copy, not
+// per-user content, so it's built locally rather than sourced from the API.
 
-const HEAVIEST_OPTIONS: { key: string; label: string; icon: string }[] = [
-  { key: 'work',         label: 'Work',         icon: 'briefcase-outline' },
-  { key: 'caregiving',   label: 'Caregiving',   icon: 'people-outline' },
-  { key: 'health',       label: 'Health',       icon: 'medkit-outline' },
-  { key: 'relationship', label: 'Relationship', icon: 'heart-outline' },
-  { key: 'money',        label: 'Money',        icon: 'card-outline' },
-];
+function buildPlaceholderReflection(): OnboardingReflection {
+  return {
+    headline: 'You may be noticing the weight only after it has built.',
+    reflection:
+      'Your answers suggest that pressure has been present for a while, but its early signals can be ' +
+      'easy to miss. Your body and behavior may be speaking before you consciously name what is ' +
+      'happening — showing up as tightness, racing thoughts, or a quiet you pull back into. Right now, ' +
+      'what may help most is discovering what kind of support actually feels right, and letting the ' +
+      'people around you in on that before you need them to already know.',
+  };
+}
 
-const HARDEST_HOURS_OPTIONS: { key: string; title: string; subtitle: string; icon: string; full?: boolean }[] = [
-  { key: 'early_morning', title: 'Early morning', subtitle: 'Before 9am',    icon: 'partly-sunny-outline' },
-  { key: 'midday',        title: 'Midday',        subtitle: '11am - 2pm',    icon: 'sunny-outline' },
-  { key: 'evening',       title: 'Evening',       subtitle: 'After 6pm',     icon: 'cloud-outline' },
-  { key: 'overnight',     title: 'Overnight',     subtitle: 'After midnight', icon: 'moon-outline' },
-  { key: 'varies',        title: 'It Varies',     subtitle: 'Different each day', icon: 'help-circle-outline', full: true },
-];
+const REFLECTION_DISCLAIMER = 'This is a reflective snapshot based on your answers. It is not a medical assessment or diagnostic tool.';
 
-const SUPPORT_OPTIONS: { key: string; label: string; icon: string; family: 'ion' | 'mci' }[] = [
-  { key: 'friend',    label: 'A friend',              icon: 'person-outline',  family: 'ion' },
-  { key: 'partner',   label: 'My Partner',             icon: 'people-outline',  family: 'ion' },
-  { key: 'family',    label: 'A family member',        icon: 'home-outline',    family: 'ion' },
-  { key: 'chaplain',  label: 'A chaplain or faith leader', icon: 'church',      family: 'mci' },
-  { key: 'therapist', label: 'A therapist',            icon: 'stethoscope',     family: 'mci' },
-];
+function reflectionEyebrow(name: string): string {
+  return `A FIRST REFLECTION FOR ${name.trim().toUpperCase() || 'YOU'}`;
+}
 
 // ─── Shared atoms ─────────────────────────────────────────────────────────────
 
-function QuoteBubble({ text }: { text: string }) {
+function ProgressDashes({ total, current }: { total: number; current: number }) {
   return (
-    <View style={styles.quoteBubble}>
-      <Text style={styles.quoteText}>&ldquo;{text}&rdquo;</Text>
+    <View style={styles.dashRow}>
+      {Array.from({ length: total }).map((_, i) => (
+        <View key={i} style={[styles.dash, i === current && styles.dashActive]} />
+      ))}
     </View>
   );
 }
 
-function OptionIcon({ family, name, color, size = 20 }: { family: 'ion' | 'mci'; name: string; color: string; size?: number }) {
-  return family === 'mci'
-    ? <MaterialCommunityIcons name={name as any} size={size} color={color} />
-    : <Ionicons name={name as any} size={size} color={color} />;
-}
-
-// ─── Energy meter ─────────────────────────────────────────────────────────────
-
-function energyZone(value: number) {
-  if (value <= 33) return { color: '#ff6b6b', label: 'Running on empty' };
-  if (value <= 66) return { color: '#f2b84b', label: 'Getting by' };
-  return { color: '#5fe08c', label: 'Fully Charged' };
-}
-
-function EnergyMeter({ value, onChange }: { value: number; onChange: (v: number) => void }) {
-  const trackRef      = useRef<View>(null);
-  const trackWidthRef  = useRef(0);
-  const trackPageXRef  = useRef(0);
-  const onChangeRef   = useRef(onChange);
-  onChangeRef.current = onChange;
-
-  const zone = energyZone(value);
-  const clamp = (x: number) => Math.round(Math.max(0, Math.min(100, x)));
-
-  const measureTrack = () => {
-    trackRef.current?.measureInWindow((x, _y, width) => {
-      trackPageXRef.current = x;
-      trackWidthRef.current = width;
-    });
-  };
-
-  const updateFromPageX = (pageX: number) => {
-    if (trackWidthRef.current <= 0) return;
-    onChangeRef.current(clamp(((pageX - trackPageXRef.current) / trackWidthRef.current) * 100));
-  };
-
-  const panResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder:  () => true,
-      onPanResponderGrant: (e) => { measureTrack(); updateFromPageX(e.nativeEvent.pageX); },
-      onPanResponderMove:  (e) => { updateFromPageX(e.nativeEvent.pageX); },
-    }),
-  ).current;
-
+function IndicatorRow({ label, active, color, onPress }: { label: string; active: boolean; color: string; onPress: () => void }) {
   return (
-    <View style={styles.meterWrap}>
-      <Text style={[styles.meterValue, { color: zone.color }]}>{value}</Text>
-      <Text style={[styles.meterValueLabel, { color: zone.color }]}>{zone.label}</Text>
-
-      <View ref={trackRef} style={styles.meterTrackContainer} onLayout={measureTrack} {...panResponder.panHandlers}>
-        <View style={styles.meterTrack}>
-          <View style={[styles.meterFill, { width: `${value}%` as unknown as number, backgroundColor: zone.color }]} />
-        </View>
-        <View
-          style={[
-            styles.meterThumb,
-            { left: `${value}%` as unknown as number, transform: [{ translateX: -12 }], borderColor: zone.color },
-          ]}
-        />
+    <TouchableOpacity
+      style={[styles.indicatorRow, active && { borderColor: color, backgroundColor: hexAlpha(color, 0.16) }]}
+      activeOpacity={0.75}
+      onPress={onPress}
+    >
+      <View style={styles.indicatorBullet}><View style={styles.indicatorBulletDot} /></View>
+      <Text style={[styles.indicatorLabel, active && styles.indicatorLabelActive]}>{label}</Text>
+      <View style={[styles.indicatorCheck, active && { backgroundColor: color, borderColor: color }]}>
+        {active && <Check size={13} color={colors.paper} weight="bold" />}
       </View>
+    </TouchableOpacity>
+  );
+}
 
-      <View style={styles.meterEndLabels}>
-        <Text style={styles.meterEndLabel}>Empty</Text>
-        <Text style={styles.meterEndLabel}>Full</Text>
+function CardRow({ label, active, color, onPress }: { label: string; active: boolean; color: string; onPress: () => void }) {
+  return (
+    <TouchableOpacity
+      style={[styles.cardRow, active && { borderColor: color, backgroundColor: hexAlpha(color, 0.14) }]}
+      activeOpacity={0.8}
+      onPress={onPress}
+    >
+      <Text style={[styles.cardRowText, active && styles.cardRowTextActive]}>{label}</Text>
+    </TouchableOpacity>
+  );
+}
+
+function CheckboxRow({ label, active, color, onPress }: { label: string; active: boolean; color: string; onPress: () => void }) {
+  return (
+    <TouchableOpacity
+      style={[styles.checkboxRow, active && { borderColor: color, backgroundColor: hexAlpha(color, 0.14) }]}
+      activeOpacity={0.75}
+      onPress={onPress}
+    >
+      <View style={[styles.checkboxSquare, active && { backgroundColor: color, borderColor: color }]}>
+        {active && <Check size={13} color={colors.paper} weight="bold" />}
       </View>
-    </View>
+      <Text style={[styles.checkboxLabel, active && styles.checkboxLabelActive]}>{label}</Text>
+    </TouchableOpacity>
   );
 }
 
 // ─── OnboardingChatScreen ─────────────────────────────────────────────────────
+// A short reflective pass shown right after signup, before the detailed
+// profile interview (now PostOnboardingChatScreen). Three phases: an intro
+// card, a sequence of reflective questions, and a placeholder "reflection"
+// summary that hands off into the detailed interview.
+
+type Phase = 'intro' | 'question' | 'reflection';
 
 export default function OnboardingChatScreen({ navigation }: OnboardingChatScreenProps) {
   const insets = useSafeAreaInsets();
-  const professionInputRef = useRef<TextInput>(null);
 
   const authState = useAppSelector(s => s.auth);
-  const userId = authState.pendingAuth?.user?.user_id ?? authState.user?.user_id ?? '';
+  const rawUser = authState.pendingAuth?.user ?? authState.user;
+  const userId = rawUser?.user_id ?? '';
+  const preferredName = rawUser?.first_name ?? '';
 
+  const [phase, setPhase] = useState<Phase>('intro');
   const [stepIndex, setStepIndex] = useState(0);
-  const step = STEP_ORDER[stepIndex];
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const step = QUESTIONS[stepIndex];
 
-  // Step transitions fade+drift the question out, swap its content while
-  // invisible, then fade+drift it back in — a deliberately unhurried
-  // disappear/appear instead of an instant cut, to keep the pacing calm.
+  const [answers, setAnswers] = useState<Record<string, string[]>>({});
+  const [bodyNote, setBodyNote] = useState('');
+  const [reflectionData, setReflectionData] = useState<OnboardingReflection | null>(null);
+  const [isSubmittingReflection, setIsSubmittingReflection] = useState(false);
+
+  // Same fade+drift transition treatment as the rest of onboarding, generalized
+  // to cover phase changes (intro → question → reflection) as well as
+  // question-to-question steps.
   const [isTransitioning, setIsTransitioning] = useState(false);
   const contentOpacity    = useRef(new Animated.Value(1)).current;
   const contentTranslateY = useRef(new Animated.Value(0)).current;
 
-  const transitionStep = useCallback((updater: (i: number) => number) => {
+  const transition = useCallback((mutate: () => void) => {
     if (isTransitioning) return;
     setIsTransitioning(true);
     Animated.parallel([
@@ -215,7 +323,7 @@ export default function OnboardingChatScreen({ navigation }: OnboardingChatScree
       }),
     ]).start(({ finished }) => {
       if (!finished) return;
-      setStepIndex(updater);
+      mutate();
       contentTranslateY.setValue(10);
       Animated.parallel([
         Animated.timing(contentOpacity, {
@@ -232,382 +340,150 @@ export default function OnboardingChatScreen({ navigation }: OnboardingChatScree
     });
   }, [isTransitioning, contentOpacity, contentTranslateY]);
 
-  const [name,            setName]            = useState('');
-  const [professionText,  setProfessionText]  = useState('');
-  const [selectedMood,    setSelectedMood]    = useState<string | null>(null);
-  const [stateText,       setStateText]       = useState('');
-  const [energyLevel,     setEnergyLevel]     = useState(50);
-  const [selectedSleep,   setSelectedSleep]   = useState<string | null>(null);
-  const [heaviestSelected, setHeaviestSelected] = useState<string[]>([]);
-  const [heaviestNote,    setHeaviestNote]    = useState('');
-  const [selectedHours,   setSelectedHours]   = useState<string | null>(null);
-  const [supportSelected, setSupportSelected] = useState<string[]>([]);
-  const [reachOutContact, setReachOutContact] = useState<ReachOutContact | null>(null);
-  const [showContactPicker, setShowContactPicker] = useState(false);
-
-  const toggleInSet = (list: string[], key: string) =>
-    list.includes(key) ? list.filter(k => k !== key) : [...list, key];
-
-  const canContinue = useMemo(() => {
-    switch (step) {
-      case 'name':      return name.trim().length > 0;
-      case 'profession': return true;
-      case 'state':      return true;
-      case 'energy':     return true;
-      case 'sleep':      return !!selectedSleep;
-      case 'heaviest':   return true;
-      case 'hardestHours': return !!selectedHours;
-      case 'supportCircle': return true;
-      default: return true;
-    }
-  }, [step, name, selectedSleep, selectedHours]);
-
-  const goNext = useCallback(() => {
-    transitionStep(i => Math.min(i + 1, STEP_ORDER.length - 1));
-  }, [transitionStep]);
-
-  const handleBack = () => {
-    if (stepIndex === 0) { navigation.goBack(); return; }
-    transitionStep(i => Math.max(0, i - 1));
-  };
-
-  const handleProfessionContinue = () => {
-    const trimmed = professionText.trim();
-    if (trimmed && userId) {
-      intelligenceApi.runCadenceAnalysis(userId, trimmed).catch(() => {});
-    }
-    goNext();
-  };
-
-  const handleSkip = () => {
-    goNext();
-  };
-
-  const handleBegin = () => {
-    setIsSubmitting(true);
-    const finalState = stateText.trim() || selectedMood || '';
-    const heaviestOn = heaviestSelected.map(key => HEAVIEST_OPTIONS.find(o => o.key === key)?.label ?? key);
-    const hardestHoursLabel = HARDEST_HOURS_OPTIONS.find(o => o.key === selectedHours)?.title ?? '';
-    const supportCircle = supportSelected.map(key => SUPPORT_OPTIONS.find(o => o.key === key)?.label ?? key);
-
-    accountApi.setup({
-      meta_data: {
-        user_registration_stat: {
-          user_preferred_name: name.trim(),
-          user_profession:     professionText.trim(),
-          user_current_state:  finalState,
-          user_energy_level:   energyLevel,
-          user_sleep_state:    selectedSleep ?? '',
-          user_heaviest_on:    heaviestOn,
-          user_heaviest_note:  heaviestNote.trim(),
-          user_hardest_hours:  hardestHoursLabel,
-          user_support_circle: supportCircle,
-        },
-        // Top-level (not part of the registration stat) so Reach Out can read it
-        // directly — see saveReachOutContact in authSlice.
-        ...(reachOutContact ? { reach_out_contact: reachOutContact } : {}),
-      },
-    })
-      .then(() => notificationsApi.trigger('onboarding_complete').catch(() => {}))
-      .catch(() => {});
-
-    navigation.navigate('OnboardingLoading', {
-      preferredName: name.trim(),
-      profession:    professionText.trim(),
-      currentState:  finalState,
-      energyLevel,
-      sleepState:    selectedSleep ?? '',
-      heaviestOn,
-      hardestHours:  hardestHoursLabel,
-      supportCircle,
+  const toggleOption = (opt: QuestionOption) => {
+    setAnswers(prev => {
+      const current = prev[step.key] ?? [];
+      if (step.selectType === 'single') {
+        return { ...prev, [step.key]: [opt.key] };
+      }
+      if (opt.exclusive) {
+        return { ...prev, [step.key]: current.includes(opt.key) ? [] : [opt.key] };
+      }
+      const withoutExclusive = current.filter(k => !step.options.find(o => o.key === k)?.exclusive);
+      const next = withoutExclusive.includes(opt.key)
+        ? withoutExclusive.filter(k => k !== opt.key)
+        : [...withoutExclusive, opt.key];
+      return { ...prev, [step.key]: next };
     });
   };
 
-  // ── Step bodies ──────────────────────────────────────────────────────────────
+  const canContinue = (answers[step.key]?.length ?? 0) > 0;
 
-  const renderBody = () => {
-    if (step === 'name') {
-      return (
-        <View style={styles.fieldBlock}>
-          <TextInput
-            style={styles.underlineInput}
-            placeholder="Your name"
-            placeholderTextColor="rgba(255,255,255,0.4)"
-            value={name}
-            onChangeText={setName}
-            returnKeyType="done"
-            onSubmitEditing={() => canContinue && goNext()}
-          />
-          <View style={styles.underline} />
-          <Text style={styles.helperText}>This is the name I'll use when it's just us.</Text>
-        </View>
-      );
+  const submitReflection = useCallback(async () => {
+    setIsSubmittingReflection(true);
+    try {
+      const { data } = await intelligenceApi.submitOnboardingAnswers(buildAnswersPayload(answers));
+      setReflectionData(data.data);
+    } catch {
+      // Falls back to placeholder copy below — the person still gets a
+      // complete-looking screen even if the request fails.
+      setReflectionData(null);
+    } finally {
+      setIsSubmittingReflection(false);
+      transition(() => setPhase('reflection'));
     }
+  }, [answers, transition]);
 
-    if (step === 'profession') {
-      return (
-        <View style={styles.fieldBlock}>
-          <TextInput
-            ref={professionInputRef}
-            style={styles.underlineInput}
-            placeholder="In your own words"
-            placeholderTextColor="rgba(255,255,255,0.4)"
-            value={professionText}
-            onChangeText={setProfessionText}
-            returnKeyType="done"
-          />
-          <View style={styles.underline} />
-          <Text style={styles.helperText}>This shapes how often I check in and when — nothing else.</Text>
-
-          <Text style={styles.exampleLabel}>For example</Text>
-          <View style={styles.chipGrid}>
-            {PROFESSION_EXAMPLES.map(opt => (
-              <TouchableOpacity
-                key={opt}
-                style={styles.chip}
-                activeOpacity={0.7}
-                onPress={() => {
-                  if (opt === 'Something else') { setProfessionText(''); professionInputRef.current?.focus(); return; }
-                  setProfessionText(opt);
-                }}
-              >
-                <Text style={styles.chipText}>{opt}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </View>
-      );
+  const goNextQuestion = useCallback(() => {
+    if (stepIndex >= QUESTIONS.length - 1) {
+      submitReflection();
+      return;
     }
+    transition(() => setStepIndex(i => i + 1));
+  }, [transition, stepIndex, submitReflection]);
 
-    if (step === 'state') {
-      return (
-        <View style={styles.fieldBlock}>
-          <Text style={styles.sectionLabel}>Choose how you are feeling</Text>
-          <View style={styles.moodGrid}>
-            {MOOD_OPTIONS.map(opt => {
-              const active = selectedMood === opt;
-              return (
-                <TouchableOpacity
-                  key={opt}
-                  style={[styles.moodCard, active && styles.optionCardActive]}
-                  activeOpacity={0.75}
-                  onPress={() => { setSelectedMood(opt); setStateText(''); }}
-                >
-                  <Text style={[styles.moodCardText, active && styles.optionTextActive]}>{opt}</Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-
-          <Text style={[styles.sectionLabel, { marginTop: 22 }]}>Or tell me in your own words</Text>
-          <TextInput
-            style={styles.underlineInput}
-            placeholder="There's no wrong answer here."
-            placeholderTextColor="rgba(255,255,255,0.4)"
-            value={stateText}
-            onChangeText={(t) => { setStateText(t); if (t) setSelectedMood(null); }}
-            returnKeyType="done"
-          />
-          <View style={styles.underline} />
-        </View>
-      );
-    }
-
-    if (step === 'energy') {
-      return (
-        <View style={styles.fieldBlock}>
-          <EnergyMeter value={energyLevel} onChange={setEnergyLevel} />
-        </View>
-      );
-    }
-
-    if (step === 'sleep') {
-      return (
-        <View style={styles.fieldBlock}>
-          <View style={styles.cardGrid}>
-            {SLEEP_OPTIONS.map(opt => {
-              const active = selectedSleep === opt.key;
-              return (
-                <TouchableOpacity
-                  key={opt.key}
-                  style={[styles.sleepCard, active && styles.optionCardActive]}
-                  activeOpacity={0.8}
-                  onPress={() => setSelectedSleep(opt.key)}
-                >
-                  <Ionicons name={opt.icon as any} size={22} color={active ? '#ffffff' : 'rgba(255,255,255,0.75)'} />
-                  <Text style={[styles.cardTitle, active && styles.optionTextActive]}>{opt.title}</Text>
-                  <Text style={styles.cardSubtitle}>{opt.subtitle}</Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </View>
-      );
-    }
-
-    if (step === 'heaviest') {
-      return (
-        <View style={styles.fieldBlock}>
-          <View style={styles.listGroup}>
-            {HEAVIEST_OPTIONS.map(opt => {
-              const active = heaviestSelected.includes(opt.key);
-              return (
-                <TouchableOpacity
-                  key={opt.key}
-                  style={[styles.listRow, active && styles.optionCardActive]}
-                  activeOpacity={0.75}
-                  onPress={() => setHeaviestSelected(prev => toggleInSet(prev, opt.key))}
-                >
-                  <Ionicons name={opt.icon as any} size={19} color="rgba(255,255,255,0.8)" style={styles.listRowIcon} />
-                  <Text style={styles.listRowLabel}>{opt.label}</Text>
-                  <View style={[styles.checkbox, active && styles.checkboxActive]}>
-                    {active && <Ionicons name="checkmark" size={14} color="#1b3f6a" />}
-                  </View>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-
-          <Text style={[styles.sectionLabel, { marginTop: 22 }]}>Say more, if you want to</Text>
-          <TextInput
-            style={styles.underlineInput}
-            placeholder="Whatever comes to mind is enough."
-            placeholderTextColor="rgba(255,255,255,0.4)"
-            value={heaviestNote}
-            onChangeText={setHeaviestNote}
-            multiline
-            returnKeyType="done"
-          />
-          <View style={styles.underline} />
-          <Text style={styles.helperText}>You don't have to have the words for it.</Text>
-        </View>
-      );
-    }
-
-    if (step === 'hardestHours') {
-      return (
-        <View style={styles.fieldBlock}>
-          <View style={styles.cardGrid}>
-            {HARDEST_HOURS_OPTIONS.map(opt => {
-              const active = selectedHours === opt.key;
-              return (
-                <TouchableOpacity
-                  key={opt.key}
-                  style={[styles.hourCard, opt.full && styles.hourCardFull, active && styles.optionCardActive]}
-                  activeOpacity={0.8}
-                  onPress={() => setSelectedHours(opt.key)}
-                >
-                  <Ionicons name={opt.icon as any} size={22} color={active ? '#ffffff' : 'rgba(255,255,255,0.75)'} />
-                  <Text style={[styles.cardTitle, active && styles.optionTextActive]}>{opt.title}</Text>
-                  <Text style={styles.cardSubtitle}>{opt.subtitle}</Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </View>
-      );
-    }
-
-    if (step === 'supportCircle') {
-      return (
-        <View style={styles.fieldBlock}>
-          <View style={styles.listGroup}>
-            {SUPPORT_OPTIONS.map(opt => {
-              const active = supportSelected.includes(opt.key);
-              return (
-                <TouchableOpacity
-                  key={opt.key}
-                  style={[styles.listRow, active && styles.optionCardActive]}
-                  activeOpacity={0.75}
-                  onPress={() => setSupportSelected(prev => toggleInSet(prev, opt.key))}
-                >
-                  <OptionIcon family={opt.family} name={opt.icon} color="rgba(255,255,255,0.8)" />
-                  <Text style={[styles.listRowLabel, { marginLeft: 12 }]}>{opt.label}</Text>
-                  <View style={[styles.radio, active && styles.radioActive]}>
-                    {active && <View style={styles.radioDot} />}
-                  </View>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </View>
-      );
-    }
-
-    if (step === 'reachOutContact') {
-      return (
-        <View style={styles.fieldBlock}>
-          <TouchableOpacity
-            style={styles.contactBtn}
-            onPress={() => setShowContactPicker(true)}
-            activeOpacity={0.75}
-          >
-            <Ionicons
-              name={reachOutContact ? 'person-circle-outline' : 'person-add-outline'}
-              size={20}
-              color="rgba(255,255,255,0.6)"
-            />
-            <View style={styles.contactBtnBody}>
-              <Text style={[styles.contactBtnText, reachOutContact && styles.contactBtnTextFilled]}>
-                {reachOutContact ? reachOutContact.name : 'Pick from contacts'}
-              </Text>
-              {!!reachOutContact?.phone && (
-                <Text style={styles.contactBtnPhone}>{reachOutContact.phone}</Text>
-              )}
-            </View>
-            {reachOutContact
-              ? <Ionicons name="checkmark-circle" size={20} color="rgba(100,210,120,0.9)" />
-              : <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.25)" />}
-          </TouchableOpacity>
-
-          {reachOutContact && (
-            <TouchableOpacity onPress={() => setReachOutContact(null)} activeOpacity={0.7}>
-              <Text style={styles.contactClear}>Remove</Text>
-            </TouchableOpacity>
-          )}
-
-          <Text style={styles.helperText}>
-            Only you can see this. You can change it any time from Reach Out.
-          </Text>
-        </View>
-      );
-    }
-
-    return null;
+  const handleBack = () => {
+    if (phase !== 'question') return;
+    transition(() => {
+      if (stepIndex === 0) {
+        setPhase('intro');
+      } else {
+        setStepIndex(i => Math.max(0, i - 1));
+      }
+    });
   };
 
-  const isLastStep = step === 'reachOutContact';
+  const beginQuestions = () => {
+    transition(() => setPhase('question'));
+  };
+
+  const handleLetsBegin = () => {
+    if (userId) {
+      const labeled: Record<string, string[]> = {};
+      for (const q of QUESTIONS) {
+        const selected = answers[q.key] ?? [];
+        labeled[q.key] = selected.map(k => q.options.find(o => o.key === k)?.label ?? k);
+      }
+      accountApi.setup({
+        meta_data: {
+          user_pre_onboarding_reflection: {
+            ...labeled,
+            body_note: bodyNote.trim(),
+          },
+        },
+      }).catch(() => {});
+    }
+    navigation.navigate('PostOnboardingChat');
+  };
+
+  const reflection = reflectionData ?? buildPlaceholderReflection();
 
   // ── Render ───────────────────────────────────────────────────────────────────
 
-  if (showContactPicker) {
+  if (phase === 'intro') {
     return (
       <View style={styles.container}>
         <View style={styles.overlay} pointerEvents="none" />
-        <View style={{ flex: 1, paddingTop: insets.top + 10 }}>
-          <ContactPicker
-            title="Your person"
-            onCancel={() => setShowContactPicker(false)}
-            onSelect={(contact) => { setReachOutContact(contact); setShowContactPicker(false); }}
-          />
+        <View style={[styles.introWrap, { paddingTop: insets.top + 40, paddingBottom: insets.bottom + 20 }]}>
+          <View style={styles.introBody}>
+            <Text style={styles.introEyebrow}>BEFORE WE BEGIN</Text>
+            <Text style={styles.introHeadline}>You don't have to perform here.</Text>
+            <View style={styles.introLines}>
+              <Text style={styles.introLine}>I'm built to listen, not to fix.</Text>
+              <Text style={styles.introLine}>The more you share, the better I notice.</Text>
+              <Text style={styles.introLine}>That's all I ask.</Text>
+            </View>
+          </View>
+          <TouchableOpacity style={styles.primaryBtn} onPress={beginQuestions} activeOpacity={0.85}>
+            <Text style={styles.primaryBtnText}>I'm Ready</Text>
+          </TouchableOpacity>
         </View>
       </View>
     );
   }
 
+  if (phase === 'reflection') {
+    return (
+      <View style={styles.container}>
+        <View style={styles.overlay} pointerEvents="none" />
+        <View style={{ flex: 1, paddingTop: insets.top + 16 }}>
+          <ScrollView
+            style={styles.scroll}
+            contentContainerStyle={styles.reflectionScrollContent}
+            showsVerticalScrollIndicator={false}
+          >
+            <Text style={styles.reflectionEyebrow}>{reflectionEyebrow(preferredName)}</Text>
+            <Text style={styles.reflectionHeadline}>{reflection.headline}</Text>
+
+            <View style={styles.reflectionCard}>
+              <Text style={styles.reflectionSectionText}>{reflection.reflection}</Text>
+            </View>
+
+            <Text style={styles.reflectionDisclaimer}>{REFLECTION_DISCLAIMER}</Text>
+          </ScrollView>
+
+          <View style={[styles.footer, { paddingBottom: insets.bottom + 20 }]}>
+            <TouchableOpacity style={styles.primaryBtn} onPress={handleLetsBegin} activeOpacity={0.85}>
+              <Text style={styles.primaryBtnText}>Let's begin</Text>
+              <CaretRight size={18} color={colors.ink} weight="bold" />
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    );
+  }
+
+  // phase === 'question'
   return (
     <View style={styles.container}>
       <View style={styles.overlay} pointerEvents="none" />
 
       <KeyboardAvoidingView style={styles.kav} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
+        <View style={[styles.qHeader, { paddingTop: insets.top + 10 }]}>
           <TouchableOpacity onPress={handleBack} hitSlop={12} style={styles.backBtn}>
-            <Ionicons name="chevron-back" size={24} color="#ffffff" />
+            <CaretLeft size={24} color={colors.paper} weight="regular" />
           </TouchableOpacity>
-          <Text style={styles.logo}>Reviel</Text>
-          <View style={styles.stepPill}>
-            <Text style={styles.stepPillText}>{stepIndex + 1} of {TOTAL_STEPS}</Text>
-          </View>
+          <ProgressDashes total={TOTAL_STEPS} current={stepIndex} />
         </View>
 
         <ScrollView
@@ -617,50 +493,51 @@ export default function OnboardingChatScreen({ navigation }: OnboardingChatScree
           showsVerticalScrollIndicator={false}
         >
           <Animated.View style={{ opacity: contentOpacity, transform: [{ translateY: contentTranslateY }] }}>
-            <QuoteBubble text={QUOTES[step]} />
-            <View style={styles.headlineCard}>
-              <View style={styles.speakerRow}>
-                <View style={styles.speakerDot} />
-                <Text style={styles.speakerLabel}>Reviel</Text>
-              </View>
-              <Text style={styles.headline}>{HEADLINES[step]}</Text>
+            <Text style={styles.headline}>{step.headline}</Text>
+            {!!step.subheading && <Text style={styles.subheading}>{step.subheading}</Text>}
+
+            <View style={styles.optionList}>
+              {step.options.map((opt, i) => {
+                const active = (answers[step.key] ?? []).includes(opt.key);
+                const color = accentForIndex(i);
+                const onPress = () => toggleOption(opt);
+                if (step.rowStyle === 'indicator') {
+                  return <IndicatorRow key={opt.key} label={opt.label} active={active} color={color} onPress={onPress} />;
+                }
+                if (step.rowStyle === 'checkbox') {
+                  return <CheckboxRow key={opt.key} label={opt.label} active={active} color={color} onPress={onPress} />;
+                }
+                return <CardRow key={opt.key} label={opt.label} active={active} color={color} onPress={onPress} />;
+              })}
             </View>
-            {renderBody()}
+
+            {!!step.freeText && (
+              <View style={styles.freeTextBlock}>
+                <Text style={styles.freeTextLabel}>{step.freeText.label}</Text>
+                <TextInput
+                  style={styles.freeTextInput}
+                  placeholder={step.freeText.placeholder}
+                  placeholderTextColor={colors.muted}
+                  value={bodyNote}
+                  onChangeText={setBodyNote}
+                  multiline
+                />
+              </View>
+            )}
           </Animated.View>
         </ScrollView>
 
         <View style={[styles.footer, { paddingBottom: insets.bottom + 20 }]}>
-          {isLastStep ? (
-            <TouchableOpacity
-              style={[styles.primaryBtn, isSubmitting && { opacity: 0.6 }]}
-              onPress={handleBegin}
-              disabled={isSubmitting}
-              activeOpacity={0.85}
-            >
-              {isSubmitting
-                ? <ActivityIndicator color="#1b3f6a" />
-                : <Text style={styles.primaryBtnText}>Continue</Text>}
-            </TouchableOpacity>
-          ) : (
-            <TouchableOpacity
-              style={[styles.primaryBtn, (!canContinue || isTransitioning) && styles.primaryBtnDisabled]}
-              onPress={step === 'profession' ? handleProfessionContinue : goNext}
-              disabled={!canContinue || isTransitioning}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.primaryBtnText}>Continue</Text>
-            </TouchableOpacity>
-          )}
-          {SKIPPABLE.has(step) && (
-            <TouchableOpacity
-              onPress={isLastStep ? handleBegin : handleSkip}
-              disabled={isTransitioning}
-              activeOpacity={0.7}
-              style={styles.skipBtn}
-            >
-              <Text style={styles.skipText}>Skip</Text>
-            </TouchableOpacity>
-          )}
+          <TouchableOpacity
+            style={[styles.primaryBtn, (!canContinue || isTransitioning || isSubmittingReflection) && styles.primaryBtnDisabled]}
+            onPress={goNextQuestion}
+            disabled={!canContinue || isTransitioning || isSubmittingReflection}
+            activeOpacity={0.85}
+          >
+            {isSubmittingReflection
+              ? <ActivityIndicator color={colors.ink} />
+              : <Text style={styles.primaryBtnText}>Continue</Text>}
+          </TouchableOpacity>
         </View>
       </KeyboardAvoidingView>
     </View>
@@ -669,247 +546,229 @@ export default function OnboardingChatScreen({ navigation }: OnboardingChatScree
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
+const CARD = 'rgba(255,255,255,0.07)';
+const CARD_B = 'rgba(255,255,255,0.13)';
+
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(6, 14, 28, 0.62)' },
+  overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: colors.seaDeep, opacity: 0.55 },
   kav: { flex: 1 },
 
-  // Header
-  header: {
+  // Intro
+  introWrap: {
+    flex: 1,
+    paddingHorizontal: 28,
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  introBody: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 28 },
+  introEyebrow: {
+    fontFamily: Archivo.Bold,
+    fontSize: 11,
+    letterSpacing: 2,
+    color: colors.frostText,
+    textAlign: 'center',
+  },
+  introHeadline: {
+    fontFamily: CanelaText.Bold,
+    fontSize: 32,
+    lineHeight: 40,
+    color: colors.paper,
+    textAlign: 'center',
+    letterSpacing: -0.3,
+  },
+  introLines: { gap: 14, alignItems: 'center' },
+  introLine: {
+    fontFamily: Archivo.Regular,
+    fontSize: 15,
+    lineHeight: 22,
+    color: colors.cloud,
+    textAlign: 'center',
+  },
+
+  // Question header
+  qHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 14,
     paddingHorizontal: 20,
-    paddingBottom: 12,
+    paddingBottom: 16,
   },
-  backBtn: { width: 30 },
-  logo: {
-    fontFamily: 'Canela-BoldItalic',
-    fontSize: 22,
-    color: '#ffffff',
+  backBtn: { width: 24 },
+  dashRow: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 5 },
+  dash: {
+    height: 3,
+    width: 14,
+    borderRadius: 2,
+    backgroundColor: colors.glassBorder,
   },
-  stepPill: {
-    backgroundColor: 'rgba(255,255,255,0.16)',
-    borderRadius: 100,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
+  dashActive: {
+    width: 24,
+    backgroundColor: colors.paper,
   },
-  stepPillText: { color: '#ffffff', fontSize: 12, fontWeight: '600' },
 
   // Scroll body
   scroll: { flex: 1 },
-  scrollContent: { paddingHorizontal: 22, paddingTop: 12, paddingBottom: 24 },
+  scrollContent: { paddingHorizontal: 22, paddingTop: 4, paddingBottom: 24 },
 
-  quoteBubble: {
-    backgroundColor: 'rgba(10,20,35,0.45)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.15)',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 22,
+  headline: {
+    fontFamily: CanelaText.Bold,
+    fontSize: 28,
+    color: colors.paper,
+    lineHeight: 34,
+    letterSpacing: -0.3,
+    marginBottom: 10,
   },
-  quoteText: {
-    fontFamily: 'CanelaText-RegularItalic',
-    fontSize: 14,
-    lineHeight: 21,
-    color: 'rgba(255,255,255,0.85)',
+  subheading: {
+    fontFamily: Archivo.Regular,
+    fontSize: 13,
+    color: colors.frostText,
+    marginBottom: 18,
   },
 
-  headlineCard: {
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 22,
-  },
-  speakerRow: {
+  optionList: { gap: 10, marginTop: 6 },
+
+  // Indicator row (bullet + check-circle)
+  indicatorRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
-    marginBottom: 10,
+    gap: 14,
+    padding: 14,
+    borderRadius: 12,
+    borderWidth: 0.5,
+    borderColor: CARD_B,
+    backgroundColor: CARD,
   },
-  speakerDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: 'rgba(255,255,255,0.55)',
+  indicatorBullet: {
+    width: 30, height: 30, borderRadius: 8,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    alignItems: 'center', justifyContent: 'center',
   },
-  speakerLabel: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: 'rgba(255,255,255,0.55)',
+  indicatorBulletDot: {
+    width: 5, height: 5, borderRadius: 2.5,
+    backgroundColor: colors.frostText,
   },
-  headline: {
-    fontSize: 25,
-    fontWeight: '700',
-    color: '#ffffff',
-    lineHeight: 32,
-    letterSpacing: -0.3,
+  indicatorLabel: {
+    flex: 1,
+    fontFamily: Archivo.Regular,
+    fontSize: 15,
+    lineHeight: 21,
+    color: colors.paper,
   },
-
-  fieldBlock: { gap: 4 },
-
-  // Underline input
-  underlineInput: {
-    fontSize: 18,
-    color: '#ffffff',
-    paddingVertical: 8,
-  },
-  underline: {
-    height: 1,
-    backgroundColor: 'rgba(255,255,255,0.3)',
-    marginBottom: 10,
-  },
-  helperText: {
-    fontSize: 13,
-    color: 'rgba(255,255,255,0.5)',
+  indicatorLabelActive: { fontFamily: Archivo.SemiBold },
+  indicatorCheck: {
+    width: 24, height: 24, borderRadius: 12,
+    borderWidth: 1.5, borderColor: colors.glassBorder,
+    alignItems: 'center', justifyContent: 'center',
   },
 
-  // ── Reach Out contact step ──
-  contactBtn: {
+  // Card row (whole-row highlight, no icon)
+  cardRow: {
+    padding: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: CARD_B,
+    backgroundColor: CARD,
+  },
+  cardRowText: {
+    fontFamily: Archivo.Regular,
+    fontSize: 15,
+    lineHeight: 21,
+    color: colors.paper,
+  },
+  cardRowTextActive: { fontFamily: Archivo.SemiBold },
+
+  // Checkbox row (left square)
+  checkboxRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: 'rgba(255,255,255,0.07)',
+    padding: 14,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
-    borderRadius: 14,
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    marginBottom: 12,
+    borderColor: CARD_B,
+    backgroundColor: CARD,
   },
-  contactBtnBody: { flex: 1, gap: 2 },
-  contactBtnText: { fontSize: 15, color: 'rgba(255,255,255,0.5)' },
-  contactBtnTextFilled: { color: '#fff', fontWeight: '600' },
-  contactBtnPhone: { fontSize: 13, color: 'rgba(255,255,255,0.45)' },
-  contactClear: {
-    fontSize: 13,
-    color: 'rgba(255,255,255,0.45)',
-    textDecorationLine: 'underline',
-    marginBottom: 12,
-  },
-
-  exampleLabel: {
-    fontSize: 13,
-    color: 'rgba(255,255,255,0.55)',
-    marginTop: 24,
-    marginBottom: 12,
-  },
-  sectionLabel: {
-    fontSize: 14,
-    color: 'rgba(255,255,255,0.7)',
-    marginBottom: 12,
-  },
-
-  chipGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  chip: {
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.3)',
-    backgroundColor: 'rgba(255,255,255,0.07)',
-  },
-  chipText: { color: 'rgba(255,255,255,0.88)', fontSize: 14, fontWeight: '500' },
-
-  // Mood grid (2-col)
-  moodGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  moodCard: {
-    width: '47%',
-    paddingVertical: 16,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
-    backgroundColor: 'rgba(255,255,255,0.07)',
-    alignItems: 'center',
-  },
-  moodCardText: { color: 'rgba(255,255,255,0.88)', fontSize: 15, fontWeight: '500' },
-
-  optionCardActive: {
-    backgroundColor: 'rgba(255,255,255,0.22)',
-    borderColor: 'rgba(255,255,255,0.7)',
-  },
-  optionTextActive: { color: '#ffffff' },
-
-  // Energy meter
-  meterWrap: { gap: 6, paddingVertical: 8 },
-  meterValue: { fontSize: 52, fontWeight: '700', lineHeight: 58, textAlign: 'center' },
-  meterValueLabel: { fontSize: 14, fontWeight: '500', textAlign: 'center', marginBottom: 20 },
-  meterTrackContainer: { height: 44, justifyContent: 'center' },
-  meterTrack: { height: 6, backgroundColor: 'rgba(255,255,255,0.15)', borderRadius: 3 },
-  meterFill: { height: '100%', borderRadius: 3 },
-  meterThumb: {
-    position: 'absolute',
-    width: 24, height: 24, borderRadius: 12,
-    backgroundColor: '#ffffff',
-    borderWidth: 3,
-    top: '50%', marginTop: -12,
-    shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.3, shadowRadius: 4, elevation: 4,
-  },
-  meterEndLabels: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 6 },
-  meterEndLabel: { fontSize: 12, color: 'rgba(255,255,255,0.35)' },
-
-  // Card grid (sleep / hardest hours)
-  cardGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  sleepCard: {
-    width: '47%',
-    padding: 18,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
-    backgroundColor: 'rgba(255,255,255,0.06)',
-    gap: 10,
-  },
-  hourCard: {
-    width: '47%',
-    padding: 18,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
-    backgroundColor: 'rgba(255,255,255,0.06)',
-    gap: 10,
-  },
-  hourCardFull: { width: '100%' },
-  cardTitle: { fontSize: 16, fontWeight: '600', color: '#ffffff' },
-  cardSubtitle: { fontSize: 13, color: 'rgba(255,255,255,0.55)' },
-
-  // Checkbox / radio list rows
-  listGroup: { gap: 10 },
-  listRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 16,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
-    backgroundColor: 'rgba(255,255,255,0.06)',
-  },
-  listRowIcon: { marginRight: 12 },
-  listRowLabel: { flex: 1, color: 'rgba(255,255,255,0.9)', fontSize: 15, fontWeight: '500' },
-  checkbox: {
+  checkboxSquare: {
     width: 22, height: 22, borderRadius: 5,
-    borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.5)',
+    borderWidth: 1.5, borderColor: colors.glassBorder,
     alignItems: 'center', justifyContent: 'center',
   },
-  checkboxActive: { backgroundColor: '#ffffff', borderColor: '#ffffff' },
-  radio: {
-    width: 22, height: 22, borderRadius: 11,
-    borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.5)',
-    alignItems: 'center', justifyContent: 'center',
+  checkboxLabel: {
+    flex: 1,
+    fontFamily: Archivo.Regular,
+    fontSize: 15,
+    lineHeight: 21,
+    color: colors.paper,
   },
-  radioActive: { borderColor: '#ffffff' },
-  radioDot: { width: 11, height: 11, borderRadius: 6, backgroundColor: '#ffffff' },
+  checkboxLabelActive: { fontFamily: Archivo.SemiBold },
+
+  // Free text
+  freeTextBlock: { marginTop: 22, gap: 8 },
+  freeTextLabel: { fontFamily: Archivo.Regular, fontSize: 13, color: colors.frostText },
+  freeTextInput: {
+    borderWidth: 0.5,
+    borderColor: CARD_B,
+    backgroundColor: CARD,
+    borderRadius: 12,
+    padding: 14,
+    minHeight: 70,
+    fontFamily: Archivo.Regular,
+    fontSize: 15,
+    color: colors.paper,
+    textAlignVertical: 'top',
+  },
+
+  // Reflection screen
+  reflectionScrollContent: { paddingHorizontal: 22, paddingBottom: 24 },
+  reflectionEyebrow: {
+    fontFamily: Archivo.Bold,
+    fontSize: 11,
+    letterSpacing: 1.8,
+    color: colors.notificationInfo,
+    marginBottom: 14,
+  },
+  reflectionHeadline: {
+    fontFamily: CanelaText.Bold,
+    fontSize: 32,
+    lineHeight: 38,
+    color: colors.paper,
+    letterSpacing: -0.3,
+    marginBottom: 16,
+  },
+  reflectionCard: {
+    borderWidth: 0.5,
+    borderColor: CARD_B,
+    backgroundColor: CARD,
+    borderRadius: 14,
+    padding: 18,
+  },
+  reflectionSectionText: {
+    fontFamily: Archivo.Regular,
+    fontSize: 15,
+    lineHeight: 23,
+    color: colors.cloud,
+  },
+  reflectionDisclaimer: {
+    fontFamily: Archivo.Regular,
+    fontSize: 12,
+    lineHeight: 17,
+    color: colors.frostText,
+    marginTop: 16,
+  },
 
   // Footer
-  footer: { paddingHorizontal: 22, paddingTop: 14, gap: 14 },
+  footer: { paddingHorizontal: 22, paddingTop: 14 },
   primaryBtn: {
-    backgroundColor: '#ffffff',
-    borderRadius: 100,
-    paddingVertical: 18,
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: colors.paper,
+    borderRadius: 26,
+    height: 52,
+    width: '100%',
   },
-  primaryBtnDisabled: { opacity: 0.5 },
-  primaryBtnText: { fontSize: 17, fontWeight: '600', color: '#1b3f6a' },
-  skipBtn: { alignItems: 'center' },
-  skipText: { color: 'rgba(255,255,255,0.6)', fontSize: 14, fontWeight: '500' },
+  primaryBtnDisabled: { backgroundColor: colors.frost },
+  primaryBtnText: { fontFamily: Archivo.Bold, fontSize: 15, color: colors.ink },
 });

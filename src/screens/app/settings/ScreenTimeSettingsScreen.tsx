@@ -3,9 +3,9 @@ import {
   View, Text, ScrollView, TouchableOpacity, Image,
   Switch, ActivityIndicator, AppState, Platform, StyleSheet,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { DeviceMobile, LockKey, SquaresFour, Check } from 'phosphor-react-native';
 import AppModal, { ModalButton } from '../../../components/AppModal';
-import SettingsHeader from './SettingsHeader';
+import GlassHeader from '../../../components/GlassHeader';
 import type { SettingsNavProps } from './types';
 import {
   ScreenTimePrefs,
@@ -15,6 +15,8 @@ import {
 } from '../../../lib/screenTimePrefs';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { syncIntegrationMeta } from '../../../store/slices/authSlice';
+import colors from '../../../constants/colors';
+import { CanelaText, Archivo } from '../../../constants/fonts';
 
 interface AppInfo {
   packageName: string;
@@ -146,8 +148,8 @@ export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
   if (!prefs) {
     return (
       <View style={{ flex: 1 }}>
-        <SettingsHeader title="Screen Time" onBack={goBack} />
-        <ActivityIndicator style={{ marginTop: 40 }} color="rgba(255,255,255,0.6)" />
+        <GlassHeader title="Screen Time" onBack={goBack} />
+        <ActivityIndicator style={{ marginTop: 40 }} color={colors.cloud} />
       </View>
     );
   }
@@ -156,7 +158,7 @@ export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
 
   return (
     <View style={{ flex: 1 }}>
-      <SettingsHeader title="Screen Time" onBack={goBack} />
+      <GlassHeader title="Screen Time" onBack={goBack} />
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.content}
@@ -169,7 +171,7 @@ export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
 
         {!isAndroid ? (
           <View style={styles.notice}>
-            <Ionicons name="phone-portrait-outline" size={18} color="rgba(255,255,255,0.5)" />
+            <DeviceMobile size={18} color={colors.frostText} weight="regular" />
             <Text style={styles.noticeText}>
               Screen time tracking is only available on Android right now.
             </Text>
@@ -185,14 +187,14 @@ export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
               <Switch
                 value={prefs.enabled}
                 onValueChange={toggleEnabled}
-                trackColor={{ false: 'rgba(255,255,255,0.15)', true: 'rgba(160,100,255,0.7)' }}
-                thumbColor="#ffffff"
+                trackColor={{ false: 'rgba(255,255,255,0.15)', true: colors.sand }}
+                thumbColor={colors.paper}
               />
             </View>
 
             {prefs.enabled && !hasPermission && (
               <TouchableOpacity style={styles.permCard} onPress={requestPermission} activeOpacity={0.85}>
-                <Ionicons name="lock-closed-outline" size={18} color="#fff" />
+                <LockKey size={18} color={colors.paper} weight="regular" />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.permTitle}>Permission needed</Text>
                   <Text style={styles.permSub}>
@@ -218,7 +220,7 @@ export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
                 </View>
 
                 {loadingApps ? (
-                  <ActivityIndicator style={{ marginTop: 24 }} color="rgba(255,255,255,0.6)" />
+                  <ActivityIndicator style={{ marginTop: 24 }} color={colors.cloud} />
                 ) : (
                   <View style={styles.appList}>
                     {sortedApps.map((app, i) => {
@@ -233,11 +235,11 @@ export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
                           {app.icon
                             ? <Image source={{ uri: app.icon }} style={styles.appIcon} />
                             : <View style={[styles.appIcon, styles.appIconFallback]}>
-                                <Ionicons name="apps-outline" size={18} color="rgba(255,255,255,0.5)" />
+                                <SquaresFour size={18} color={colors.frostText} weight="regular" />
                               </View>}
                           <Text style={styles.appName} numberOfLines={1}>{app.appName}</Text>
                           <View style={[styles.check, on && styles.checkOn]}>
-                            {on && <Ionicons name="checkmark" size={15} color="#fff" />}
+                            {on && <Check size={15} color={colors.paper} weight="bold" />}
                           </View>
                           {i < sortedApps.length - 1 && <View style={styles.divider} />}
                         </TouchableOpacity>
@@ -264,11 +266,12 @@ export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
 
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
-  content: { paddingHorizontal: 20, paddingBottom: 40 },
+  content: { paddingHorizontal: 16, paddingTop: 24, paddingBottom: 40 },
 
   subheading: {
+    fontFamily: Archivo.Regular,
     fontSize: 14,
-    color: 'rgba(255,255,255,0.5)',
+    color: colors.cloud,
     lineHeight: 21,
     marginBottom: 22,
   },
@@ -277,42 +280,42 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: colors.frost,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: colors.frostBorder,
     padding: 16,
   },
-  noticeText: { flex: 1, fontSize: 13, color: 'rgba(255,255,255,0.6)', lineHeight: 19 },
+  noticeText: { flex: 1, fontFamily: Archivo.Regular, fontSize: 13, color: colors.cloud, lineHeight: 19 },
 
   masterRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: colors.frostOption,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: colors.frostBorder,
     padding: 16,
     gap: 12,
   },
   masterBody: { flex: 1, gap: 3 },
-  masterTitle: { fontSize: 16, fontWeight: '600', color: '#fff' },
-  masterSub: { fontSize: 12, color: 'rgba(255,255,255,0.5)' },
+  masterTitle: { fontFamily: CanelaText.Medium, fontSize: 16, color: colors.paper },
+  masterSub: { fontFamily: Archivo.Regular, fontSize: 12, color: colors.cloud },
 
   permCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: 'rgba(160,100,255,0.15)',
+    backgroundColor: colors.frostOption,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: 'rgba(160,100,255,0.35)',
+    borderColor: colors.sand,
     padding: 14,
     marginTop: 12,
   },
-  permTitle: { fontSize: 14, fontWeight: '600', color: '#fff' },
-  permSub: { fontSize: 12, color: 'rgba(255,255,255,0.6)', marginTop: 2 },
-  permAction: { fontSize: 14, fontWeight: '700', color: '#fff' },
+  permTitle: { fontFamily: Archivo.SemiBold, fontSize: 14, color: colors.paper },
+  permSub: { fontFamily: Archivo.Regular, fontSize: 12, color: colors.cloud, marginTop: 2 },
+  permAction: { fontFamily: Archivo.Bold, fontSize: 14, color: colors.sand },
 
   sectionHead: {
     flexDirection: 'row',
@@ -321,15 +324,15 @@ const styles = StyleSheet.create({
     marginTop: 28,
     marginBottom: 12,
   },
-  sectionTitle: { fontSize: 15, fontWeight: '600', color: '#fff' },
-  sectionSub: { fontSize: 12, color: 'rgba(255,255,255,0.45)', marginTop: 3, maxWidth: 240 },
-  resetText: { fontSize: 13, fontWeight: '600', color: 'rgba(160,100,255,0.9)' },
+  sectionTitle: { fontFamily: CanelaText.Medium, fontSize: 15, color: colors.paper },
+  sectionSub: { fontFamily: Archivo.Regular, fontSize: 12, color: colors.frostText, marginTop: 3, maxWidth: 240 },
+  resetText: { fontFamily: Archivo.SemiBold, fontSize: 13, color: colors.sand },
 
   appList: {
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: colors.frostOption,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: colors.frostBorder,
     overflow: 'hidden',
   },
   appRow: {
@@ -343,21 +346,21 @@ const styles = StyleSheet.create({
   appIconFallback: {
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: colors.frost,
   },
-  appName: { flex: 1, fontSize: 15, color: '#fff', fontWeight: '500' },
+  appName: { flex: 1, fontFamily: Archivo.Medium, fontSize: 15, color: colors.paper },
   check: {
     width: 24,
     height: 24,
     borderRadius: 12,
     borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.3)',
+    borderColor: colors.glassBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   checkOn: {
-    backgroundColor: 'rgba(160,100,255,0.8)',
-    borderColor: 'rgba(160,100,255,0.8)',
+    backgroundColor: colors.sand,
+    borderColor: colors.sand,
   },
   divider: {
     position: 'absolute',
@@ -365,6 +368,6 @@ const styles = StyleSheet.create({
     left: 64,
     right: 0,
     height: 1,
-    backgroundColor: 'rgba(255,255,255,0.07)',
+    backgroundColor: colors.frostBorder,
   },
 });

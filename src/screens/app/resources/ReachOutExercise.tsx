@@ -3,13 +3,18 @@ import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
   TextInput, Linking, Platform,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import {
+  CaretLeft, CaretRight, UserCircle, UserPlus, CheckCircle,
+  PencilSimple, Phone, WhatsappLogo, ChatCircle,
+} from 'phosphor-react-native';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import { completeResource, saveReachOutContact } from '../../../store/slices/authSlice';
 import { logFunctionUsage } from '../../../store/slices/intelligenceSlice';
 import ContactPicker from '../../../components/ContactPicker';
 import type { ReachOutContact } from '../../../types/api';
+import colors from '../../../constants/colors';
+import { CanelaText, Archivo } from '../../../constants/fonts';
 
 const RELATIONSHIPS = ['A Friend', 'My Partner', 'Family Member', 'A Mentor', 'Someone I Trust'];
 
@@ -156,7 +161,7 @@ export default function ReachOutExercise({ onBack }: Props) {
       <View style={styles.container}>
         <View style={styles.header}>
           <TouchableOpacity style={styles.backBtn} onPress={onBack} activeOpacity={0.7}>
-            <Ionicons name="chevron-back" size={22} color="rgba(255,255,255,0.9)" />
+            <CaretLeft size={20} color={colors.paper} weight="regular" />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>Reach Out</Text>
           <View style={styles.headerSpacer} />
@@ -196,11 +201,11 @@ export default function ReachOutExercise({ onBack }: Props) {
             onPress={() => setStep('picker')}
             activeOpacity={0.75}
           >
-            <Ionicons
-              name={contactName ? 'person-circle-outline' : 'person-add-outline'}
-              size={18}
-              color="rgba(255,255,255,0.55)"
-            />
+            {contactName ? (
+              <UserCircle size={18} color={colors.cloud} weight="regular" />
+            ) : (
+              <UserPlus size={18} color={colors.cloud} weight="regular" />
+            )}
             <View style={styles.contactPickerBody}>
               <Text style={[styles.contactPickerText, contactName && styles.contactPickerTextFilled]}>
                 {contactName || 'Pick from contacts'}
@@ -210,8 +215,8 @@ export default function ReachOutExercise({ onBack }: Props) {
               )}
             </View>
             {contactName
-              ? <Ionicons name="checkmark-circle" size={18} color="rgba(100,210,120,0.9)" />
-              : <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.2)" />
+              ? <CheckCircle size={18} color={colors.success} weight="fill" />
+              : <CaretRight size={16} color={colors.frostText} weight="bold" />
             }
           </TouchableOpacity>
 
@@ -223,7 +228,7 @@ export default function ReachOutExercise({ onBack }: Props) {
             <TextInput
               style={styles.nameInput}
               placeholder="or type a name…"
-              placeholderTextColor="rgba(255,255,255,0.28)"
+              placeholderTextColor={colors.muted}
               value={contactName}
               onChangeText={text => { setContactName(text); setContactPhone(''); }}
             />
@@ -251,7 +256,7 @@ export default function ReachOutExercise({ onBack }: Props) {
       <View style={styles.container}>
         <View style={styles.header}>
           <TouchableOpacity style={styles.backBtn} onPress={() => setStep('who')} activeOpacity={0.7}>
-            <Ionicons name="chevron-back" size={22} color="rgba(255,255,255,0.9)" />
+            <CaretLeft size={20} color={colors.paper} weight="regular" />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>Opening words</Text>
           <View style={styles.headerSpacer} />
@@ -288,7 +293,7 @@ export default function ReachOutExercise({ onBack }: Props) {
                 <Text style={styles.messageText}>{message}</Text>
                 <View style={styles.dividerLine} />
                 <TouchableOpacity style={styles.editRow} onPress={() => setIsEditing(true)} activeOpacity={0.7}>
-                  <Ionicons name="pencil-outline" size={14} color="rgba(255,255,255,0.4)" />
+                  <PencilSimple size={14} color={colors.frostText} weight="regular" />
                   <Text style={styles.editHint}>Tap to edit</Text>
                 </TouchableOpacity>
               </>
@@ -323,7 +328,7 @@ export default function ReachOutExercise({ onBack }: Props) {
     <View style={styles.container}>
       <View style={styles.header}>
         <TouchableOpacity style={styles.backBtn} onPress={() => setStep('words')} activeOpacity={0.7}>
-          <Ionicons name="chevron-back" size={22} color="rgba(255,255,255,0.9)" />
+          <CaretLeft size={20} color={colors.paper} weight="regular" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Ready to reach out</Text>
         <View style={styles.headerSpacer} />
@@ -351,18 +356,18 @@ export default function ReachOutExercise({ onBack }: Props) {
 
         <View style={styles.actionStack}>
           <TouchableOpacity style={styles.actionTileFull} onPress={handleCall} activeOpacity={0.8}>
-            <Ionicons name="call-outline" size={26} color="rgba(255,255,255,0.9)" />
+            <Phone size={26} color={colors.paper} weight="regular" />
             <Text style={styles.actionTileTitle}>Place a Call</Text>
             <Text style={styles.actionTileSub}>opens your dialer</Text>
           </TouchableOpacity>
           <View style={styles.actionPair}>
             <TouchableOpacity style={styles.actionTile} onPress={handleWhatsApp} activeOpacity={0.8}>
-              <Ionicons name="logo-whatsapp" size={26} color="rgba(255,255,255,0.9)" />
+              <WhatsappLogo size={26} color={colors.paper} weight="regular" />
               <Text style={styles.actionTileTitle}>WhatsApp</Text>
               <Text style={styles.actionTileSub}>message pre-filled</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.actionTile} onPress={handleSMS} activeOpacity={0.8}>
-              <Ionicons name="chatbubble-outline" size={26} color="rgba(255,255,255,0.9)" />
+              <ChatCircle size={26} color={colors.paper} weight="regular" />
               <Text style={styles.actionTileTitle}>Send SMS</Text>
               <Text style={styles.actionTileSub}>message pre-filled</Text>
             </TouchableOpacity>
@@ -395,16 +400,16 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: colors.glass,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
+    borderColor: colors.glassBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   headerTitle: {
-    fontSize: 17,
-    fontWeight: '600',
-    color: '#fff',
+    fontFamily: CanelaText.Medium,
+    fontSize: 16,
+    color: colors.paper,
     letterSpacing: 0.2,
   },
   headerSpacer: { width: 38 },
@@ -420,10 +425,10 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: 'rgba(255,255,255,0.18)',
+    backgroundColor: colors.glassBorder,
   },
   progressDotActive: {
-    backgroundColor: 'rgba(255,255,255,0.85)',
+    backgroundColor: colors.paper,
   },
 
   // ── Step content ──
@@ -433,16 +438,17 @@ const styles = StyleSheet.create({
     paddingBottom: 24,
   },
   stepTitle: {
-    fontSize: 26,
-    fontWeight: '700',
-    color: '#fff',
-    lineHeight: 34,
+    fontFamily: CanelaText.Medium,
+    fontSize: 24,
+    color: colors.paper,
+    lineHeight: 30,
     marginBottom: 10,
   },
   stepSubtitle: {
+    fontFamily: Archivo.Regular,
     fontSize: 15,
-    color: 'rgba(255,255,255,0.55)',
-    lineHeight: 23,
+    color: colors.cloud,
+    lineHeight: 22,
     marginBottom: 28,
   },
 
@@ -456,29 +462,29 @@ const styles = StyleSheet.create({
   chip: {
     paddingHorizontal: 16,
     paddingVertical: 9,
-    borderRadius: 50,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderRadius: 20,
+    backgroundColor: colors.frost,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
+    borderColor: colors.frostBorder,
   },
   chipActive: {
-    backgroundColor: 'rgba(255,255,255,0.18)',
-    borderColor: 'rgba(255,255,255,0.5)',
+    backgroundColor: colors.glassStrong,
+    borderColor: colors.paper,
   },
   chipText: {
+    fontFamily: Archivo.Medium,
     fontSize: 14,
-    fontWeight: '500',
-    color: 'rgba(255,255,255,0.65)',
+    color: colors.cloud,
   },
   chipTextActive: {
-    color: '#fff',
+    color: colors.paper,
   },
 
   // ── Name / contact ──
   fieldLabel: {
+    fontFamily: Archivo.SemiBold,
     fontSize: 11,
-    fontWeight: '600',
-    color: 'rgba(255,255,255,0.45)',
+    color: colors.frostText,
     letterSpacing: 0.8,
     marginBottom: 10,
   },
@@ -486,72 +492,78 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: 'rgba(255,255,255,0.07)',
+    backgroundColor: colors.glass,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
+    borderColor: colors.glassBorder,
     borderRadius: 14,
     paddingHorizontal: 16,
     paddingVertical: 14,
     marginBottom: 10,
   },
   contactPickerBtnSaved: {
-    borderColor: 'rgba(100,210,120,0.35)',
-    backgroundColor: 'rgba(100,210,120,0.08)',
+    borderColor: colors.success,
+    backgroundColor: colors.notificationInfoSurface,
   },
   contactPickerBody: { flex: 1, gap: 2 },
   contactPickerText: {
+    fontFamily: Archivo.Regular,
     fontSize: 15,
-    color: 'rgba(255,255,255,0.45)',
+    color: colors.frostText,
   },
   contactPickerTextFilled: {
-    color: '#fff',
-    fontWeight: '500',
+    color: colors.paper,
+    fontFamily: Archivo.Medium,
   },
   contactPickerPhone: {
+    fontFamily: Archivo.Regular,
     fontSize: 13,
-    color: 'rgba(255,255,255,0.45)',
+    color: colors.frostText,
   },
   someoneElse: {
+    fontFamily: Archivo.Regular,
     fontSize: 13,
-    color: 'rgba(255,255,255,0.5)',
+    color: colors.cloud,
     textDecorationLine: 'underline',
     marginBottom: 10,
   },
   nameInput: {
-    backgroundColor: 'rgba(255,255,255,0.07)',
+    backgroundColor: colors.glass,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
+    borderColor: colors.glassBorder,
     borderRadius: 14,
     paddingHorizontal: 16,
     paddingVertical: 14,
+    fontFamily: Archivo.Regular,
     fontSize: 15,
-    color: '#fff',
+    color: colors.paper,
     marginBottom: 10,
   },
   // ── Message card ──
   messageCard: {
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: colors.glass,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
+    borderColor: colors.glassBorder,
     borderRadius: 16,
     padding: 18,
     marginBottom: 22,
   },
   messageText: {
+    fontFamily: Archivo.Regular,
     fontSize: 16,
-    color: 'rgba(255,255,255,0.9)',
-    lineHeight: 25,
+    color: colors.paper,
+    lineHeight: 24,
     marginBottom: 14,
   },
   messageEdit: {
+    fontFamily: Archivo.Regular,
     fontSize: 16,
-    color: '#fff',
-    lineHeight: 25,
+    color: colors.paper,
+    lineHeight: 24,
     minHeight: 80,
   },
   dividerLine: {
     height: 1,
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: colors.glassBorder,
     marginBottom: 12,
   },
   editRow: {
@@ -560,50 +572,53 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   editHint: {
+    fontFamily: Archivo.Regular,
     fontSize: 13,
-    color: 'rgba(255,255,255,0.4)',
+    color: colors.frostText,
   },
 
   // ── Alternatives ──
   sectionLabel: {
+    fontFamily: Archivo.SemiBold,
     fontSize: 11,
-    fontWeight: '600',
-    color: 'rgba(255,255,255,0.45)',
+    color: colors.frostText,
     letterSpacing: 0.8,
     marginBottom: 12,
   },
   altCard: {
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: colors.frost,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+    borderColor: colors.frostBorder,
     borderRadius: 14,
     padding: 16,
     marginBottom: 10,
   },
   altCardActive: {
-    backgroundColor: 'rgba(255,255,255,0.13)',
-    borderColor: 'rgba(255,255,255,0.28)',
+    backgroundColor: colors.glassStrong,
+    borderColor: colors.paper,
   },
   altText: {
+    fontFamily: Archivo.Regular,
     fontSize: 15,
-    color: 'rgba(255,255,255,0.75)',
-    lineHeight: 23,
+    color: colors.cloud,
+    lineHeight: 22,
   },
 
   // ── Ready step ──
   readyMessageCard: {
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: colors.frost,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: colors.frostBorder,
     borderRadius: 16,
     padding: 18,
     marginBottom: 28,
   },
   readyMessageText: {
-    fontSize: 16,
+    fontFamily: Archivo.Regular,
     fontStyle: 'italic',
-    color: 'rgba(255,255,255,0.8)',
-    lineHeight: 26,
+    fontSize: 16,
+    color: colors.paper,
+    lineHeight: 25,
   },
   actionStack: {
     gap: 12,
@@ -613,9 +628,9 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   actionTileFull: {
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: colors.glass,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.13)',
+    borderColor: colors.glassBorder,
     borderRadius: 18,
     paddingVertical: 20,
     paddingHorizontal: 14,
@@ -624,9 +639,9 @@ const styles = StyleSheet.create({
   },
   actionTile: {
     flex: 1,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: colors.glass,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.13)',
+    borderColor: colors.glassBorder,
     borderRadius: 18,
     paddingVertical: 20,
     paddingHorizontal: 14,
@@ -634,14 +649,15 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   actionTileTitle: {
+    fontFamily: Archivo.SemiBold,
     fontSize: 15,
-    fontWeight: '600',
-    color: '#fff',
+    color: colors.paper,
     textAlign: 'center',
   },
   actionTileSub: {
+    fontFamily: Archivo.Regular,
     fontSize: 12,
-    color: 'rgba(255,255,255,0.45)',
+    color: colors.frostText,
     textAlign: 'center',
   },
 
@@ -652,17 +668,19 @@ const styles = StyleSheet.create({
     paddingTop: 8,
   },
   actionBtn: {
-    paddingVertical: 16,
-    borderRadius: 50,
-    backgroundColor: 'rgba(255,255,255,0.9)',
+    height: 49,
+    borderRadius: 25,
+    borderWidth: 1,
+    borderColor: colors.paper,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   actionBtnDisabled: {
     opacity: 0.35,
   },
   actionBtnText: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: '#0a1220',
+    fontFamily: Archivo.SemiBold,
+    fontSize: 14,
+    color: colors.paper,
   },
 });

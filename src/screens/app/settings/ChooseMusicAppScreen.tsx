@@ -3,7 +3,7 @@ import {
   View, Text, ScrollView, TouchableOpacity,
   StyleSheet, ActivityIndicator, AppState,
 } from 'react-native';
-import { Ionicons, FontAwesome5 } from '@expo/vector-icons';
+import { SpotifyLogo, MusicNotes, YoutubeLogo, Headphones, type IconProps as PhosphorIconProps } from 'phosphor-react-native';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import {
@@ -11,33 +11,35 @@ import {
   disconnectSpotify,
   fetchSpotifyStatus,
 } from '../../../store/slices/integrationsSlice';
-import SettingsHeader from './SettingsHeader';
+import GlassHeader from '../../../components/GlassHeader';
 import AppModal from '../../../components/AppModal';
 import type { SettingsNavProps } from './types';
+import colors from '../../../constants/colors';
+import { CanelaText, Archivo } from '../../../constants/fonts';
+
+type IconComp = React.FC<PhosphorIconProps>;
 
 interface MusicOption {
   key: string;
-  icon: string;
+  Icon: IconComp;
   iconColor: string;
   bgColor: string;
   title: string;
   available: boolean;
-  useFa5?: boolean;
 }
 
 const MUSIC_OPTIONS: MusicOption[] = [
   {
     key: 'spotify',
-    icon: 'spotify',
+    Icon: SpotifyLogo,
     iconColor: '#1DB954',
     bgColor: 'rgba(29,185,84,0.2)',
     title: 'Spotify',
     available: true,
-    useFa5: true,
   },
   {
     key: 'apple',
-    icon: 'musical-notes',
+    Icon: MusicNotes,
     iconColor: '#fc3c44',
     bgColor: 'rgba(252,60,68,0.2)',
     title: 'Apple Music',
@@ -45,7 +47,7 @@ const MUSIC_OPTIONS: MusicOption[] = [
   },
   {
     key: 'youtube',
-    icon: 'logo-youtube',
+    Icon: YoutubeLogo,
     iconColor: '#FF0000',
     bgColor: 'rgba(255,0,0,0.2)',
     title: 'Youtube Music',
@@ -53,9 +55,9 @@ const MUSIC_OPTIONS: MusicOption[] = [
   },
   {
     key: 'audiomack',
-    icon: 'headset-outline',
-    iconColor: '#FF7700',
-    bgColor: 'rgba(255,119,0,0.2)',
+    Icon: Headphones,
+    iconColor: colors.sand,
+    bgColor: 'rgba(214,179,99,0.2)',
     title: 'Audiomack',
     available: false,
   },
@@ -105,7 +107,7 @@ export default function ChooseMusicAppScreen({ navigate, goBack }: SettingsNavPr
 
   return (
     <View style={{ flex: 1 }}>
-      <SettingsHeader title="Choose Music App" onBack={goBack} />
+      <GlassHeader title="Choose Music App" onBack={goBack} />
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.content}
@@ -124,14 +126,12 @@ export default function ChooseMusicAppScreen({ navigate, goBack }: SettingsNavPr
             return (
               <View key={option.key} style={styles.row}>
                 <View style={[styles.iconWrap, { backgroundColor: option.bgColor }]}>
-                  {option.useFa5
-                    ? <FontAwesome5 name={option.icon} size={22} color={option.iconColor} />
-                    : <Ionicons name={option.icon as any} size={22} color={option.iconColor} />}
+                  <option.Icon size={22} color={option.iconColor} weight="fill" />
                 </View>
                 <Text style={styles.rowTitle}>{option.title}</Text>
                 <View style={styles.rowRight}>
                   {isLoading ? (
-                    <ActivityIndicator size="small" color="rgba(255,255,255,0.6)" />
+                    <ActivityIndicator size="small" color={colors.cloud} />
                   ) : isConnected ? (
                     <View style={styles.connectedGroup}>
                       <View style={styles.connectedBadge}>
@@ -184,22 +184,24 @@ export default function ChooseMusicAppScreen({ navigate, goBack }: SettingsNavPr
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
   content: {
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
+    paddingTop: 24,
     paddingBottom: 40,
   },
 
   subheading: {
+    fontFamily: Archivo.Regular,
     fontSize: 14,
-    color: 'rgba(255,255,255,0.5)',
+    color: colors.cloud,
     lineHeight: 21,
     marginBottom: 24,
   },
 
   list: {
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: colors.frostOption,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: colors.frostBorder,
     overflow: 'hidden',
   },
 
@@ -219,9 +221,9 @@ const styles = StyleSheet.create({
   },
   rowTitle: {
     flex: 1,
-    fontSize: 16,
-    fontWeight: '500',
-    color: '#ffffff',
+    fontFamily: CanelaText.Medium,
+    fontSize: 15,
+    color: colors.paper,
   },
   rowRight: {
     alignItems: 'flex-end',
@@ -232,26 +234,27 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 7,
     borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.15)',
+    backgroundColor: colors.glassStrong,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.25)',
+    borderColor: colors.glassBorder,
   },
   connectText: {
+    fontFamily: Archivo.SemiBold,
     fontSize: 13,
-    fontWeight: '600',
-    color: '#ffffff',
+    color: colors.paper,
   },
   comingSoon: {
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: colors.frost,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: colors.frostBorder,
   },
   comingSoonText: {
+    fontFamily: Archivo.Regular,
     fontSize: 12,
-    color: 'rgba(255,255,255,0.3)',
+    color: colors.frostText,
   },
   connectedBadge: {
     flexDirection: 'row',
@@ -262,12 +265,12 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: '#4ade80',
+    backgroundColor: colors.success,
   },
   connectedText: {
+    fontFamily: Archivo.Medium,
     fontSize: 13,
-    color: '#4ade80',
-    fontWeight: '500',
+    color: colors.success,
   },
   connectedGroup: {
     alignItems: 'flex-end',
@@ -278,13 +281,13 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: 'rgba(255,90,90,0.3)',
-    backgroundColor: 'rgba(255,90,90,0.08)',
+    borderColor: colors.sand,
+    backgroundColor: 'rgba(214,179,99,0.12)',
   },
   disconnectText: {
+    fontFamily: Archivo.SemiBold,
     fontSize: 12,
-    fontWeight: '600',
-    color: 'rgba(255,90,90,0.9)',
+    color: colors.sand,
   },
 
   divider: {
@@ -293,6 +296,6 @@ const styles = StyleSheet.create({
     left: 74,
     right: 0,
     height: 1,
-    backgroundColor: 'rgba(255,255,255,0.07)',
+    backgroundColor: colors.frostBorder,
   },
 });

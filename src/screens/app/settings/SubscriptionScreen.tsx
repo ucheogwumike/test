@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, ScrollView, RefreshControl, Platform,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { CreditCard, CalendarBlank, ArrowsLeftRight, AppleLogo, Storefront, type IconProps as PhosphorIconProps } from 'phosphor-react-native';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import {
@@ -15,10 +15,14 @@ import { openBillingUrl } from '../../../lib/billingCheckout';
 import { googlePlayApi } from '../../../api/account';
 import { useIapSubscription } from '../../../hooks/useIapSubscription';
 import AppModal, { ModalButton } from '../../../components/AppModal';
-import SettingsHeader from './SettingsHeader';
+import GlassHeader from '../../../components/GlassHeader';
 import type { SettingsNavProps } from './types';
+import colors from '../../../constants/colors';
+import { CanelaText, Archivo } from '../../../constants/fonts';
+import { RowDivider, styles as ui } from './SettingsUI';
 
-const STORE_ICON = Platform.OS === 'ios' ? 'logo-apple' : 'logo-google-playstore';
+type IconComp = React.FC<PhosphorIconProps>;
+const StoreIcon: IconComp = Platform.OS === 'ios' ? AppleLogo : Storefront;
 
 const STATUS_LABEL: Record<string, string> = {
   trialing: 'Free trial',
@@ -34,33 +38,33 @@ function formatDate(iso: string | null): string {
 }
 
 function Row({
-  icon, label, value, action, wallet,
+  Icon, label, value, action, wallet,
 }: {
-  icon: keyof typeof Ionicons.glyphMap;
+  Icon: IconComp;
   label: string;
   value: string;
   action?: { label: string; onPress: () => void; loading?: boolean };
   wallet?: { onPress: () => void; disabled?: boolean };
 }) {
   return (
-    <View style={styles.billingRow}>
-      <View style={styles.billingIcon}>
-        <Ionicons name={icon} size={18} color="rgba(255,255,255,0.6)" />
+    <View style={ui.subscriptionInfoRow}>
+      <View style={ui.rowIcon}>
+        <Icon size={17} color={colors.paper} weight="regular" />
       </View>
-      <View style={styles.billingBody}>
-        <Text style={styles.billingLabel}>{label}</Text>
-        <Text style={styles.billingValue}>{value}</Text>
+      <View style={ui.rowCopy}>
+        <Text style={ui.rowLabel}>{label}</Text>
+        <Text style={ui.rowDetail}>{value}</Text>
       </View>
       {wallet && (
         <TouchableOpacity style={styles.walletIconBtn} onPress={wallet.onPress} activeOpacity={0.8} disabled={wallet.disabled}>
-          <Ionicons name={STORE_ICON as any} size={18} color="#ffffff" />
+          <StoreIcon size={16} color={colors.paper} weight={Platform.OS === 'ios' ? 'fill' : 'regular'} />
         </TouchableOpacity>
       )}
       {action && (
-        <TouchableOpacity style={styles.updateBtn} onPress={action.onPress} activeOpacity={0.7} disabled={action.loading}>
+        <TouchableOpacity style={ui.inlineButton} onPress={action.onPress} activeOpacity={0.7} disabled={action.loading}>
           {action.loading
-            ? <ActivityIndicator size="small" color="#fff" />
-            : <Text style={styles.updateBtnText}>{action.label}</Text>}
+            ? <ActivityIndicator size="small" color={colors.paper} />
+            : <Text style={ui.inlineButtonText}>{action.label}</Text>}
         </TouchableOpacity>
       )}
     </View>
@@ -200,7 +204,7 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
 
   return (
     <View style={styles.container}>
-      <SettingsHeader title="Subscription Management" onBack={goBack} />
+      <GlassHeader title="Subscription Management" onBack={goBack} />
 
       <ScrollView
         style={styles.body}
@@ -209,12 +213,12 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onPullToRefresh}
-            tintColor="rgba(255,255,255,0.6)"
+            tintColor={colors.cloud}
           />
         }
       >
         {isLoading && !status ? (
-          <ActivityIndicator style={{ marginTop: 40 }} color="rgba(255,255,255,0.6)" />
+          <ActivityIndicator style={{ marginTop: 40 }} color={colors.cloud} />
         ) : isActive ? (
           <>
             <View style={styles.planHeader}>
@@ -234,21 +238,21 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
               </View>
             </View>
 
-            <View style={styles.card}>
+            <View style={ui.glassCard}>
               <Row
-                icon="card-outline"
+                Icon={CreditCard}
                 label="Amount"
                 value={meta.price}
               />
-              <View style={styles.divider} />
+              <RowDivider />
               <Row
-                icon="calendar-outline"
+                Icon={CalendarBlank}
                 label={status!.cancel_at_period_end ? 'Access until' : (status!.status === 'trialing' ? 'Trial ends' : 'Next billing date')}
                 value={formatDate(status!.status === 'trialing' && status!.trial_end ? status!.trial_end : status!.current_period_end)}
               />
-              <View style={styles.divider} />
+              <RowDivider />
               <Row
-                icon="swap-horizontal-outline"
+                Icon={ArrowsLeftRight}
                 label="Plan"
                 value="Change plan or payment method"
                 action={{ label: 'Manage', onPress: openPortal, loading: busy }}
@@ -268,10 +272,10 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
         <View style={styles.footer}>
           {isActive && !status?.cancel_at_period_end && (
             <>
-              <TouchableOpacity style={styles.cancelBtn} onPress={confirmCancel} activeOpacity={0.8}>
-                <Text style={styles.cancelBtnText}>Cancel Subscription</Text>
+              <TouchableOpacity style={ui.secondaryButton} onPress={confirmCancel} activeOpacity={0.8}>
+                <Text style={ui.secondaryButtonText}>Cancel Subscription</Text>
               </TouchableOpacity>
-              <Text style={styles.cancelNote}>
+              <Text style={ui.centerNote}>
                 Cancelling moves you to the free tier at the end of your billing period.
               </Text>
             </>
@@ -303,8 +307,8 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   body: { flex: 1 },
-  bodyContent: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 8 },
-  footer: { paddingHorizontal: 20, paddingBottom: 40, gap: 12 },
+  bodyContent: { flexGrow: 1, paddingHorizontal: 16, paddingTop: 24 },
+  footer: { paddingHorizontal: 16, paddingBottom: 40, gap: 12 },
 
   planHeader: {
     flexDirection: 'row',
@@ -313,62 +317,25 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
   },
   planNameRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  planName: { fontSize: 26, fontWeight: '800', color: '#ffffff' },
-  planStatus: { fontSize: 13, color: '#4ade80', marginTop: 4, fontWeight: '500' },
+  planName: { fontFamily: CanelaText.Medium, fontSize: 24, color: colors.paper },
+  planStatus: { fontFamily: Archivo.Medium, fontSize: 13, color: colors.success, marginTop: 4 },
   devBadge: {
-    backgroundColor: 'rgba(255,184,0,0.16)',
-    borderWidth: 1, borderColor: 'rgba(255,184,0,0.4)',
+    backgroundColor: 'rgba(214,179,99,0.16)',
+    borderWidth: 1, borderColor: colors.sand,
     borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3,
   },
-  devBadgeText: { fontSize: 10, fontWeight: '700', color: '#ffb800', letterSpacing: 0.4 },
+  devBadgeText: { fontFamily: Archivo.Bold, fontSize: 10, color: colors.sand, letterSpacing: 0.4 },
 
-  freeHeading: { fontSize: 22, fontWeight: '700', color: '#fff', marginTop: 8, marginBottom: 6 },
-  freeSub: { fontSize: 14, color: 'rgba(255,255,255,0.55)', lineHeight: 21, marginBottom: 20 },
+  freeHeading: { fontFamily: CanelaText.Medium, fontSize: 20, color: colors.paper, marginTop: 8, marginBottom: 6 },
+  freeSub: { fontFamily: Archivo.Regular, fontSize: 14, color: colors.cloud, lineHeight: 21, marginBottom: 20 },
 
-  card: {
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-    overflow: 'hidden',
-  },
-  billingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    gap: 12,
-  },
-  billingIcon: {
-    width: 36, height: 36, borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    alignItems: 'center', justifyContent: 'center',
-  },
-  billingBody: { flex: 1, gap: 3 },
-  billingLabel: { fontSize: 12, color: 'rgba(255,255,255,0.5)' },
-  billingValue: { fontSize: 16, fontWeight: '600', color: '#ffffff' },
-  updateBtn: {
-    paddingHorizontal: 14, paddingVertical: 7, borderRadius: 8,
-    backgroundColor: 'rgba(255,255,255,0.15)',
-    borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)',
-    minWidth: 74, alignItems: 'center',
-  },
-  updateBtnText: { fontSize: 13, fontWeight: '600', color: '#ffffff' },
   walletIconBtn: {
     width: 36, height: 36, borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)',
+    backgroundColor: colors.glass,
+    borderWidth: 1, borderColor: colors.glassBorder,
     alignItems: 'center', justifyContent: 'center',
   },
-  divider: { height: 1, backgroundColor: 'rgba(255,255,255,0.07)', marginHorizontal: 16 },
-
-  cancelBtn: {
-    borderRadius: 50, borderWidth: 1, borderColor: 'rgba(255,80,80,0.35)',
-    paddingVertical: 17, alignItems: 'center',
-  },
-  cancelBtnText: { fontSize: 16, fontWeight: '600', color: '#ff6464' },
-  cancelNote: { fontSize: 12, color: 'rgba(255,255,255,0.35)', textAlign: 'center', lineHeight: 18 },
 
   restoreBtn: { alignItems: 'center', marginTop: 4 },
-  restoreBtnText: { fontSize: 14, fontWeight: '600', color: 'rgba(255,255,255,0.5)' },
+  restoreBtnText: { fontFamily: Archivo.SemiBold, fontSize: 14, color: colors.cloud },
 });

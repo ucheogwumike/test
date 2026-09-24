@@ -10,8 +10,13 @@ import {
   Platform,
   FlatList,
   Image,
+  Modal,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import {
+  X, ArrowClockwise, ArrowUp, Microphone,
+  Waves, RadioButton, Heart, Users, CaretRight,
+  type IconProps as PhosphorIconProps,
+} from "phosphor-react-native";
 // expo-speech-recognition requires a native build (npx expo run:android).
 // Fall back to the JS-layer SpeechRecognition when the native module is absent
 // so the app still works in Expo Go / plain Metro.
@@ -45,6 +50,11 @@ import type { ChatMessage } from "../../../store/slices/intelligenceSlice";
 import BroadcastingOrb from "../../../components/BroadcastingOrb";
 import { speakText, stopSpeaking } from "../../../utils/speech";
 import { useResponsive } from "../../../hooks/useResponsive";
+import { useThemeGlassSurface } from "../../../hooks/useThemeGlassSurface";
+import colors from "../../../constants/colors";
+import { Archivo, CanelaText } from "../../../constants/fonts";
+
+type IconComp = React.FC<PhosphorIconProps>;
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -217,11 +227,11 @@ function ErrorRow({ userText, onRetry, onDismiss }: { userText: string; onRetry:
           <Text style={styles.errorText}>Reviel couldn{"'"}t respond. Check your connection and try again.</Text>
           <View style={styles.errorActions}>
             <TouchableOpacity style={styles.retryBtn} onPress={onRetry} activeOpacity={0.7}>
-              <Ionicons name="refresh-outline" size={13} color="rgba(255,255,255,0.8)" style={{ marginRight: 5 }} />
+              <ArrowClockwise size={13} color={colors.cloud} weight="regular" style={{ marginRight: 5 }} />
               <Text style={styles.retryBtnText}>Try again</Text>
             </TouchableOpacity>
             <TouchableOpacity onPress={onDismiss} activeOpacity={0.7} style={styles.dismissBtn}>
-              <Ionicons name="close" size={15} color="rgba(255,255,255,0.4)" />
+              <X size={15} color={colors.frostText} weight="regular" />
             </TouchableOpacity>
           </View>
         </View>
@@ -257,6 +267,110 @@ function parseBreathingDuration(raw: string | number | undefined): number {
   return match ? parseInt(match[1], 10) : 30;
 }
 
+// ─── Regulation picker (orb tap) ───────────────────────────────────────────────
+// The empty-state orb recommends an exercise — REVIEL's last suggested
+// function if there is one, otherwise breathing — and lets the person open a
+// different one instead. Ported from the reference app's REGULATION_TOOLS /
+// "This isn't landing" pattern, wired to this app's own exercise screens
+// rather than a separate inline session.
+
+type RegulationKey = "breathe" | "ground" | "coping" | "reachout";
+
+const REGULATION_OPTIONS: { key: RegulationKey; Icon: IconComp; title: string; summary: string; demand: string }[] = [
+  { key: "breathe",  Icon: Waves,       title: "Breathe",   summary: "Follow a steady rhythm, one breath at a time.", demand: "1 min" },
+  { key: "ground",   Icon: RadioButton, title: "Ground",    summary: "Let the room bring you back to the present.", demand: "2 min" },
+  { key: "coping",   Icon: Heart,       title: "Coping",    summary: "Ease through a few simple movements when your body needs an outlet.", demand: "3 min" },
+  { key: "reachout", Icon: Users,       title: "Reach out", summary: "Find a few words for someone you trust.", demand: "Person" },
+];
+
+function RegulationPickerSheet({
+  visible, recommendedKey, onSelect, onClose,
+}: {
+  visible: boolean;
+  recommendedKey: RegulationKey;
+  onSelect: (key: RegulationKey) => void;
+  onClose: () => void;
+}) {
+  const recommended = REGULATION_OPTIONS.find(o => o.key === recommendedKey) ?? REGULATION_OPTIONS[0];
+  const others = REGULATION_OPTIONS.filter(o => o.key !== recommended.key);
+  // Same theme tint as the nav chrome, made near-opaque so the sheet stays legible over the screen behind it.
+  const drawerBackground = useThemeGlassSurface().replace(/[\d.]+\)$/, "0.97)");
+
+  return (
+    <Modal transparent visible={visible} animationType="fade" onRequestClose={onClose}>
+      <TouchableOpacity style={sheetStyles.backdrop} activeOpacity={1} onPress={onClose} />
+      <View style={[sheetStyles.drawer, { backgroundColor: drawerBackground }]}>
+        <View style={sheetStyles.handle} />
+        <Text style={sheetStyles.eyebrow}>SUGGESTED FOR YOU</Text>
+
+        <TouchableOpacity
+          style={sheetStyles.primaryCard}
+          activeOpacity={0.85}
+          onPress={() => onSelect(recommended.key)}
+        >
+          <View style={sheetStyles.primaryIconWrap}>
+            <recommended.Icon size={22} color={colors.paper} weight="regular" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={sheetStyles.primaryTitle}>{recommended.title}</Text>
+            <Text style={sheetStyles.primarySummary}>{recommended.summary}</Text>
+          </View>
+          <CaretRight size={16} color={colors.frostText} weight="bold" />
+        </TouchableOpacity>
+
+        <Text style={sheetStyles.listLabel}>OR TRY SOMETHING ELSE</Text>
+        <View style={sheetStyles.list}>
+          {others.map(opt => (
+            <TouchableOpacity
+              key={opt.key}
+              style={sheetStyles.row}
+              activeOpacity={0.75}
+              onPress={() => onSelect(opt.key)}
+            >
+              <opt.Icon size={18} color={colors.cloud} weight="regular" />
+              <Text style={sheetStyles.rowTitle}>{opt.title}</Text>
+              <Text style={sheetStyles.rowDemand}>{opt.demand}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const sheetStyles = StyleSheet.create({
+  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: colors.modalBackdrop },
+  drawer: {
+    position: "absolute", bottom: 0, left: 0, right: 0,
+    backgroundColor: colors.ink,
+    borderTopLeftRadius: 22, borderTopRightRadius: 22,
+    borderTopWidth: 1, borderColor: colors.frostBorder,
+    paddingHorizontal: 20, paddingTop: 12, paddingBottom: 44,
+  },
+  handle: { width: 38, height: 4, borderRadius: 2, backgroundColor: colors.frostBorder, alignSelf: "center", marginBottom: 18 },
+  eyebrow: { fontFamily: Archivo.SemiBold, fontSize: 11, letterSpacing: 1.2, color: colors.frostText, marginBottom: 10 },
+  primaryCard: {
+    flexDirection: "row", alignItems: "center", gap: 12,
+    backgroundColor: colors.glass, borderWidth: 1, borderColor: colors.glassSeaBorder,
+    borderRadius: 16, padding: 14, marginBottom: 20,
+  },
+  primaryIconWrap: {
+    width: 40, height: 40, borderRadius: 12,
+    backgroundColor: colors.glassStrong, alignItems: "center", justifyContent: "center",
+  },
+  primaryTitle: { fontFamily: CanelaText.Medium, fontSize: 16, color: colors.paper },
+  primarySummary: { fontFamily: Archivo.Regular, fontSize: 12, color: colors.cloud, marginTop: 2, lineHeight: 17 },
+  listLabel: { fontFamily: Archivo.SemiBold, fontSize: 11, letterSpacing: 1.2, color: colors.frostText, marginBottom: 10 },
+  list: { gap: 8 },
+  row: {
+    flexDirection: "row", alignItems: "center", gap: 12,
+    paddingVertical: 13, paddingHorizontal: 14, borderRadius: 12,
+    backgroundColor: colors.frost, borderWidth: 0.5, borderColor: colors.frostBorder,
+  },
+  rowTitle: { flex: 1, fontFamily: Archivo.Medium, fontSize: 14, color: colors.paper },
+  rowDemand: { fontFamily: Archivo.Regular, fontSize: 12, color: colors.frostText },
+});
+
 // ─── PresenceTab ──────────────────────────────────────────────────────────────
 
 export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCoping, onGoToReachOut }: PresenceTabProps) {
@@ -276,6 +390,7 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
   const [isListening,  setIsListening]  = useState(false);
   // Live transcript shown under the GIF while listening
   const [liveTranscript, setLiveTranscript] = useState("");
+  const [regulationPickerOpen, setRegulationPickerOpen] = useState(false);
 
   const recognitionRef    = useRef<any>(null);
   const silenceTimerRef   = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -577,18 +692,42 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
   };
 
   // ── Exercise CTA ──────────────────────────────────────────────────────────
-  const exerciseCTA: { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void } | null =
+  const exerciseCTA: { Icon: IconComp; label: string; onPress: () => void } | null =
     hasMessages && lastResponse
       ? lastResponse.function === "breathingExercise"
-        ? { icon: "flower-outline", label: `Start ${parseBreathingDuration(lastResponse.payload?.duration)}s breathing exercise`, onPress: () => onGoToBreathing(parseBreathingDuration(lastResponse.payload?.duration)) }
+        ? { Icon: Waves, label: `Start ${parseBreathingDuration(lastResponse.payload?.duration)}s breathing exercise`, onPress: () => onGoToBreathing(parseBreathingDuration(lastResponse.payload?.duration)) }
         : lastResponse.function === "groundingExercise"
-          ? { icon: "leaf-outline", label: "Start grounding exercise", onPress: onGoToGrounding }
+          ? { Icon: RadioButton, label: "Start grounding exercise", onPress: onGoToGrounding }
           : lastResponse.function === "reachOutContact"
-            ? { icon: "people-outline", label: "Reach out to someone", onPress: onGoToReachOut }
+            ? { Icon: Users, label: "Reach out to someone", onPress: onGoToReachOut }
             : COPING_FUNCTIONS.has(lastResponse.function)
-              ? { icon: "body-outline", label: "Start coping exercise", onPress: onGoToCoping }
+              ? { Icon: Heart, label: "Start coping exercise", onPress: onGoToCoping }
               : null
       : null;
+
+  // ── Orb recommendation ────────────────────────────────────────────────────
+  // Leads with whatever REVIEL last suggested (same mapping as exerciseCTA
+  // above, but available before any messages exist too), falling back to
+  // breathing — matching the reference app's default.
+  const recommendedKey: RegulationKey = !lastResponse
+    ? "breathe"
+    : lastResponse.function === "groundingExercise"
+      ? "ground"
+      : lastResponse.function === "reachOutContact"
+        ? "reachout"
+        : COPING_FUNCTIONS.has(lastResponse.function)
+          ? "coping"
+          : "breathe";
+  const recommendedOption = REGULATION_OPTIONS.find(o => o.key === recommendedKey)!;
+  const orbLabel = recommendedOption.key === "reachout" ? "Find someone steady" : `${recommendedOption.title} with me`;
+
+  const handleRegulationSelect = (key: RegulationKey) => {
+    setRegulationPickerOpen(false);
+    if (key === "breathe") onGoToBreathing(parseBreathingDuration(lastResponse?.payload?.duration));
+    else if (key === "ground") onGoToGrounding();
+    else if (key === "coping") onGoToCoping();
+    else onGoToReachOut();
+  };
 
   const chatItems = [
     ...(exerciseCTA ? [{ type: "exercise_cta" as const, cta: exerciseCTA }] : []),
@@ -620,7 +759,10 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
 
         {/* ── Empty state orb ────────────────────────────────────────────── */}
         {!showChatContent && (
-          <Animated.View style={[styles.orbCenter, { opacity: orbOpacity }]} pointerEvents="none">
+          <Animated.View
+            style={[styles.orbCenter, { opacity: orbOpacity }]}
+            pointerEvents={isListening ? "none" : "box-none"}
+          >
             {isListening ? (
               <Image
                 source={{ uri: "https://revielappsassets.blob.core.windows.net/backgroundvideos/audio.gif" }}
@@ -628,11 +770,27 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
                 resizeMode="contain"
               />
             ) : (
-              <BroadcastingOrb orbSize={isTablet ? 32 : 22} />
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={`Start a ${recommendedOption.title.toLowerCase()} exercise`}
+                accessibilityHint="Opens a suggested exercise, or choose a different one"
+                activeOpacity={0.8}
+                onPress={() => setRegulationPickerOpen(true)}
+                style={styles.orbTouchable}
+              >
+                <BroadcastingOrb orbSize={isTablet ? 32 : 22} />
+              </TouchableOpacity>
             )}
-            <Animated.Text style={[styles.label, { opacity: labelOpacity }]}>PRESENCE</Animated.Text>
+            <Animated.Text style={[styles.label, { opacity: labelOpacity }]}>{orbLabel}</Animated.Text>
           </Animated.View>
         )}
+
+        <RegulationPickerSheet
+          visible={regulationPickerOpen}
+          recommendedKey={recommendedKey}
+          onSelect={handleRegulationSelect}
+          onClose={() => setRegulationPickerOpen(false)}
+        />
 
         {/* ── Clear button ───────────────────────────────────────────────── */}
         {showChatContent && (
@@ -642,7 +800,7 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
               onPress={() => { dispatch(clearMessages()); dispatch(endChatSession()); }}
               activeOpacity={0.7}
             >
-              <Ionicons name="close" size={14} color="rgba(255,255,255,0.5)" />
+              <X size={14} color={colors.frostText} weight="regular" />
             </TouchableOpacity>
           </Animated.View>
         )}
@@ -663,9 +821,9 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
                 return (
                   <SlideIn>
                     <TouchableOpacity style={styles.breathingCTA} onPress={item.cta.onPress} activeOpacity={0.85}>
-                      <Ionicons name={item.cta.icon} size={18} color="rgba(255,255,255,0.8)" />
+                      <item.cta.Icon size={18} color={colors.cloud} weight="regular" />
                       <Text style={styles.breathingCTAText}>{item.cta.label}</Text>
-                      <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.4)" />
+                      <CaretRight size={16} color={colors.frostText} weight="bold" />
                     </TouchableOpacity>
                   </SlideIn>
                 );
@@ -712,7 +870,7 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
                 </Text>
               )}
               <TouchableOpacity style={styles.listeningCancelBtn} onPress={handleCancel} activeOpacity={0.8}>
-                <Ionicons name="close" size={16} color="rgba(255,255,255,0.75)" />
+                <X size={16} color={colors.cloud} weight="regular" />
               </TouchableOpacity>
             </View>
           </View>
@@ -724,7 +882,7 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
         <TextInput
           style={styles.input}
           placeholder="Take your time..."
-          placeholderTextColor="rgba(255,255,255,0.5)"
+          placeholderTextColor={colors.muted}
           value={message}
           onChangeText={setMessage}
           multiline
@@ -737,17 +895,17 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
           activeOpacity={0.8}
           onPress={handleSend}
         >
-          <Ionicons name="arrow-up" size={18} color="#ffffff" />
+          <ArrowUp size={18} color={colors.paper} weight="bold" />
         </TouchableOpacity>
         <TouchableOpacity
           style={[styles.micBtn, isListening && styles.micBtnActive]}
           activeOpacity={0.8}
           onPress={isListening ? handleCancel : startListening}
         >
-          <Ionicons
-            name={isListening ? "mic" : "mic-outline"}
+          <Microphone
             size={20}
-            color={isListening ? "#38bdf8" : "rgba(255,255,255,0.85)"}
+            color={isListening ? colors.notificationInfo : colors.paper}
+            weight={isListening ? "fill" : "regular"}
           />
         </TouchableOpacity>
       </View>
@@ -770,9 +928,14 @@ const styles = StyleSheet.create({
     width: 120,
     height: 120,
   },
+  orbTouchable: {
+    padding: 24,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   label: {
-    fontSize: 13, fontWeight: "600", color: "#ffffff",
-    letterSpacing: 3, marginTop: 8,
+    fontFamily: Archivo.SemiBold, fontSize: 11, color: colors.paper,
+    letterSpacing: 0.7, marginTop: 8, textTransform: "uppercase",
   },
 
   // ── Chat list ────────────────────────────────────────────────────────────────
@@ -783,66 +946,68 @@ const styles = StyleSheet.create({
 
   userBubbleRow: { alignItems: "flex-end", marginBottom: 14 },
   userBubble: {
-    backgroundColor: "rgba(255,255,255,0.14)",
+    backgroundColor: colors.glassSea,
     borderRadius: 18, borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.22)",
-    paddingHorizontal: 14, paddingVertical: 9, maxWidth: "75%",
+    borderColor: colors.glassNavigationBorder,
+    paddingHorizontal: 16, paddingVertical: 12, maxWidth: "88%",
   },
-  userBubbleText: { color: "#ffffff", fontSize: 15, lineHeight: 22 },
+  userBubbleText: { color: colors.paper, fontFamily: Archivo.Regular, fontSize: 15, lineHeight: 22 },
 
   aiRow: { alignItems: "flex-start", paddingVertical: 8, paddingHorizontal: 4 },
   aiText: {
-    color: "#ffffff", fontSize: 17,
-    fontFamily: "Canela-Light", lineHeight: 21, maxWidth: "90%",
+    color: colors.paper, fontSize: 17,
+    fontFamily: Archivo.Regular, lineHeight: 25, maxWidth: "90%",
   },
 
   optionsRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 14 },
   optionChip: {
     paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20,
-    borderWidth: 1, borderColor: "rgba(255,255,255,0.3)",
-    backgroundColor: "rgba(255,255,255,0.07)",
+    borderWidth: 1, borderColor: colors.glassBorder,
+    backgroundColor: colors.glass,
   },
-  optionText: { color: "rgba(255,255,255,0.85)", fontSize: 13, fontWeight: "500" },
+  optionText: { color: colors.cloud, fontFamily: Archivo.Medium, fontSize: 13 },
 
   loadingDots: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 4 },
-  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "rgba(255,255,255,0.65)" },
+  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.cloud },
 
-  errorText: { color: "rgba(255,120,120,0.9)", fontSize: 14, lineHeight: 20, marginBottom: 10 },
+  errorText: { color: colors.notificationDanger, fontFamily: Archivo.Regular, fontSize: 14, lineHeight: 20, marginBottom: 10 },
   errorActions: { flexDirection: "row", alignItems: "center", gap: 12 },
   retryBtn: {
     flexDirection: "row", alignItems: "center",
     paddingHorizontal: 14, paddingVertical: 7,
     borderRadius: 16, borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.25)",
-    backgroundColor: "rgba(255,255,255,0.07)",
+    borderColor: colors.glassBorder,
+    backgroundColor: colors.glass,
   },
-  retryBtnText: { color: "rgba(255,255,255,0.8)", fontSize: 13 },
+  retryBtnText: { color: colors.cloud, fontFamily: Archivo.Regular, fontSize: 13 },
   dismissBtn: { padding: 4 },
 
   // ── Input bar ────────────────────────────────────────────────────────────────
   inputBar: {
     flexDirection: "row", alignItems: "center",
     marginHorizontal: 16, marginBottom: 10,
-    backgroundColor: "rgba(18,18,28,0.45)",
-    borderRadius: 50, borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.18)",
+    backgroundColor: colors.glassSea,
+    borderRadius: 24, borderWidth: 1,
+    borderColor: colors.glassSeaBorder,
     paddingHorizontal: 16,
     paddingVertical: Platform.OS === "ios" ? 10 : 4,
     gap: 8,
   },
-  input: { flex: 1, fontSize: 16, color: "#ffffff", maxHeight: 100 },
+  input: { flex: 1, fontFamily: Archivo.Regular, fontSize: 14, color: colors.paper, maxHeight: 100 },
   sendBtn: {
-    width: 36, height: 36, borderRadius: 18,
-    backgroundColor: "rgba(255,255,255,0.2)",
+    width: 32, height: 32, borderRadius: 16,
+    backgroundColor: colors.glassSeaStrong,
+    borderWidth: 1, borderColor: colors.glassSeaBorder,
     alignItems: "center", justifyContent: "center",
   },
-  sendBtnActive: { backgroundColor: "rgba(255,255,255,0.55)" },
+  sendBtnActive: { backgroundColor: colors.glassSeaStrong },
   micBtn: {
-    width: 36, height: 36, borderRadius: 18,
-    backgroundColor: "rgba(255,255,255,0.12)",
+    width: 40, height: 40, borderRadius: 20,
+    backgroundColor: colors.glassSea,
+    borderWidth: 1, borderColor: colors.glassSeaBorder,
     alignItems: "center", justifyContent: "center",
   },
-  micBtnActive: { backgroundColor: "rgba(56,189,248,0.18)" },
+  micBtnActive: { backgroundColor: colors.glassSeaStrong },
 
   // ── Clear button ─────────────────────────────────────────────────────────────
   chatHeader: {
@@ -851,8 +1016,8 @@ const styles = StyleSheet.create({
   },
   clearBtn: {
     width: 38, height: 38, borderRadius: 19,
-    backgroundColor: "rgba(255,255,255,0.08)",
-    borderWidth: 1, borderColor: "rgba(255,255,255,0.14)",
+    backgroundColor: colors.glass,
+    borderWidth: 1, borderColor: colors.glassBorder,
     alignItems: "center", justifyContent: "center", padding: 6,
   },
 
@@ -860,10 +1025,10 @@ const styles = StyleSheet.create({
   breathingCTA: {
     flexDirection: "row", alignItems: "center", gap: 10,
     marginBottom: 24, paddingHorizontal: 16, paddingVertical: 13,
-    borderRadius: 16, backgroundColor: "rgba(255,255,255,0.07)",
-    borderWidth: 1, borderColor: "rgba(255,255,255,0.14)",
+    borderRadius: 16, backgroundColor: colors.frost,
+    borderWidth: 1, borderColor: colors.frostBorder,
   },
-  breathingCTAText: { flex: 1, fontSize: 14, fontWeight: "500", color: "rgba(255,255,255,0.85)" },
+  breathingCTAText: { flex: 1, fontFamily: Archivo.Medium, fontSize: 14, color: colors.cloud },
 
   // ── Listening bar — compact, floats above the chat instead of covering it ────
   listeningBar: {
@@ -884,9 +1049,9 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 16,
     gap: 10,
-    backgroundColor: "rgba(18,18,28,0.85)",
+    backgroundColor: colors.glassSea,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.18)",
+    borderColor: colors.glassSeaBorder,
   },
   listeningGif: {
     width: 24,
@@ -898,9 +1063,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   listeningText: {
+    fontFamily: Archivo.Medium,
     fontSize: 14,
-    color: "#ffffff",
-    fontWeight: "500",
+    color: colors.paper,
     letterSpacing: 0.3,
   },
   listeningDots: {
@@ -912,13 +1077,14 @@ const styles = StyleSheet.create({
     width: 5,
     height: 5,
     borderRadius: 3,
-    backgroundColor: "#ffffff",
+    backgroundColor: colors.paper,
   },
   listeningTranscript: {
     flex: 1,
-    fontSize: 13,
-    color: "rgba(255,255,255,0.75)",
+    fontFamily: Archivo.Regular,
     fontStyle: "italic",
+    fontSize: 13,
+    color: colors.cloud,
   },
   listeningCancelBtn: {
     width: 28,
@@ -926,6 +1092,6 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(255,255,255,0.1)",
+    backgroundColor: colors.glass,
   },
 });

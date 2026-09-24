@@ -3,7 +3,7 @@ import {
   View, Text, Image, TouchableOpacity, StyleSheet,
   ScrollView, ActivityIndicator,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { CaretLeft, CheckCircle, Play, Pause, Stop } from 'phosphor-react-native';
 import { Audio } from 'expo-av';
 import { File, Paths } from 'expo-file-system';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -11,6 +11,8 @@ import { useResponsive } from '../../../hooks/useResponsive';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import { logFunctionUsage } from '../../../store/slices/intelligenceSlice';
+import colors from '../../../constants/colors';
+import { CanelaText, Archivo } from '../../../constants/fonts';
 
 const GRID_PADDING = 16;
 const GRID_GAP = 12;
@@ -209,7 +211,7 @@ export default function SleepSupport({ onBack }: Props) {
     <View style={styles.container}>
       <View style={styles.header}>
         <TouchableOpacity style={styles.backBtn} onPress={onBack} activeOpacity={0.7}>
-          <Ionicons name="chevron-back" size={22} color="rgba(255,255,255,0.9)" />
+          <CaretLeft size={20} color={colors.paper} weight="regular" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Sleep Support</Text>
         <View style={styles.headerSpacer} />
@@ -229,6 +231,7 @@ export default function SleepSupport({ onBack }: Props) {
                 activeOpacity={0.82}
               >
                 <Image source={sound.image} style={styles.tileImage} resizeMode="cover" />
+                <View style={styles.tileTint} pointerEvents="none" />
                 <LinearGradient
                   colors={['transparent', 'rgba(0,0,0,0.65)']}
                   style={styles.tileGrad}
@@ -237,7 +240,7 @@ export default function SleepSupport({ onBack }: Props) {
                 </LinearGradient>
                 {isSelected && (
                   <View style={styles.tileCheck}>
-                    <Ionicons name="checkmark-circle" size={22} color="#fff" />
+                    <CheckCircle size={22} color={colors.sand} weight="fill" />
                   </View>
                 )}
               </TouchableOpacity>
@@ -268,10 +271,10 @@ export default function SleepSupport({ onBack }: Props) {
             </View>
             <TouchableOpacity style={styles.beginBtn} onPress={handlePlay} activeOpacity={0.85}>
               {playState === 'loading' ? (
-                <ActivityIndicator color="#0a1220" size="small" />
+                <ActivityIndicator color={colors.paper} size="small" />
               ) : (
                 <>
-                  <Ionicons name="play" size={16} color="#0a1220" />
+                  <Play size={16} color={colors.paper} weight="fill" />
                   <Text style={styles.beginBtnText}>Begin</Text>
                 </>
               )}
@@ -290,18 +293,18 @@ export default function SleepSupport({ onBack }: Props) {
                 onPress={playState === 'playing' ? handlePause : handleResume}
                 activeOpacity={0.8}
               >
-                <Ionicons
-                  name={playState === 'playing' ? 'pause' : 'play'}
-                  size={26}
-                  color="#fff"
-                />
+                {playState === 'playing' ? (
+                  <Pause size={26} color={colors.paper} weight="fill" />
+                ) : (
+                  <Play size={26} color={colors.paper} weight="fill" />
+                )}
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.controlBtn, styles.stopBtn]}
                 onPress={handleStop}
                 activeOpacity={0.8}
               >
-                <Ionicons name="stop" size={26} color="rgba(255,255,255,0.7)" />
+                <Stop size={26} color={colors.cloud} weight="fill" />
               </TouchableOpacity>
             </View>
           </View>
@@ -327,16 +330,16 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: colors.glass,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
+    borderColor: colors.glassBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   headerTitle: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: '#fff',
+    fontFamily: CanelaText.Medium,
+    fontSize: 17,
+    color: colors.paper,
     letterSpacing: 0.2,
   },
   headerSpacer: {
@@ -347,8 +350,9 @@ const styles = StyleSheet.create({
     paddingBottom: 48,
   },
   subtitle: {
+    fontFamily: Archivo.Regular,
     fontSize: 14,
-    color: 'rgba(255,255,255,0.5)',
+    color: colors.cloud,
     textAlign: 'center',
     marginBottom: 20,
   },
@@ -358,17 +362,22 @@ const styles = StyleSheet.create({
     gap: GRID_GAP,
   },
   tile: {
-    borderRadius: 16,
+    borderRadius: 12,
     overflow: 'hidden',
-    borderWidth: 2,
-    borderColor: 'transparent',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
   },
   tileSelected: {
-    borderColor: '#fff',
+    borderColor: colors.sand,
+    borderWidth: 2,
   },
   tileImage: {
     width: '100%',
     height: '100%',
+  },
+  tileTint: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(8,20,30,0.43)',
   },
   tileGrad: {
     position: 'absolute',
@@ -380,9 +389,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
   },
   tileLabel: {
-    color: '#fff',
-    fontSize: 13,
-    fontWeight: '600',
+    color: colors.paper,
+    fontFamily: CanelaText.Medium,
+    fontSize: 14,
   },
   tileCheck: {
     position: 'absolute',
@@ -395,50 +404,53 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   durationHeading: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: 'rgba(255,255,255,0.8)',
+    fontFamily: Archivo.SemiBold,
+    fontSize: 12,
+    letterSpacing: 0.8,
+    color: colors.paper,
   },
   durationRow: {
     flexDirection: 'row',
-    gap: 10,
+    gap: 8,
     flexWrap: 'wrap',
   },
   chip: {
-    paddingHorizontal: 18,
-    paddingVertical: 9,
-    borderRadius: 50,
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    height: 32,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    borderRadius: 16,
+    backgroundColor: colors.frost,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
+    borderColor: colors.frostBorder,
   },
   chipActive: {
-    backgroundColor: 'rgba(255,255,255,0.9)',
-    borderColor: 'rgba(255,255,255,0.9)',
+    backgroundColor: colors.sea,
+    borderColor: colors.sea,
   },
   chipText: {
-    fontSize: 14,
-    color: 'rgba(255,255,255,0.75)',
-    fontWeight: '500',
+    fontFamily: Archivo.Medium,
+    fontSize: 12,
+    color: colors.paper,
   },
   chipTextActive: {
-    color: '#0a1220',
-    fontWeight: '600',
+    fontFamily: Archivo.SemiBold,
+    color: colors.paper,
   },
   beginBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingVertical: 15,
-    borderRadius: 50,
-    backgroundColor: 'rgba(255,255,255,0.9)',
+    height: 49,
+    borderRadius: 25,
+    borderWidth: 1,
+    borderColor: colors.paper,
     marginTop: 4,
   },
   beginBtnText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#0a1220',
+    fontFamily: Archivo.SemiBold,
+    fontSize: 14,
+    color: colors.paper,
   },
   // Playback
   playbackSection: {
@@ -447,15 +459,15 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   nowPlayingName: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: '#fff',
+    fontFamily: CanelaText.Medium,
+    fontSize: 19,
+    color: colors.paper,
   },
   timeDisplay: {
-    fontSize: 48,
-    fontWeight: '200',
-    color: '#fff',
-    letterSpacing: -1,
+    fontFamily: CanelaText.Medium,
+    fontSize: 44,
+    color: colors.sand,
+    letterSpacing: -0.5,
     marginTop: 4,
   },
   playbackBtns: {
@@ -467,14 +479,14 @@ const styles = StyleSheet.create({
     width: 64,
     height: 64,
     borderRadius: 32,
-    backgroundColor: 'rgba(255,255,255,0.14)',
+    backgroundColor: colors.glassSea,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.25)',
+    borderColor: colors.glassSeaBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   stopBtn: {
-    backgroundColor: 'rgba(255,255,255,0.07)',
-    borderColor: 'rgba(255,255,255,0.14)',
+    backgroundColor: colors.glass,
+    borderColor: colors.glassBorder,
   },
 });

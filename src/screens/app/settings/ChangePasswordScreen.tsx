@@ -3,12 +3,14 @@ import {
   View, Text, TextInput, TouchableOpacity, ScrollView,
   StyleSheet, ActivityIndicator, KeyboardAvoidingView, Platform,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Eye, EyeSlash } from 'phosphor-react-native';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { accountApi } from '../../../api/account';
 import AppModal, { ModalButton } from '../../../components/AppModal';
-import SettingsHeader from './SettingsHeader';
+import GlassHeader from '../../../components/GlassHeader';
 import type { SettingsNavProps } from './types';
+import colors from '../../../constants/colors';
+import { styles as ui } from './SettingsUI';
 
 function PasswordField({
   label, value, onChange, show, onToggle,
@@ -20,25 +22,25 @@ function PasswordField({
   onToggle: () => void;
 }) {
   return (
-    <View style={styles.fieldBlock}>
-      <Text style={styles.fieldLabel}>{label}</Text>
-      <View style={styles.fieldRow}>
+    <View style={ui.fieldGroup}>
+      <Text style={ui.fieldLabel}>{label}</Text>
+      <View style={ui.inputShell}>
         <TextInput
-          style={styles.fieldInput}
+          style={ui.input}
           value={value}
           onChangeText={onChange}
           secureTextEntry={!show}
           placeholder={label}
-          placeholderTextColor="rgba(255,255,255,0.25)"
+          placeholderTextColor={colors.muted}
           autoCorrect={false}
           autoCapitalize="none"
         />
         <TouchableOpacity onPress={onToggle} activeOpacity={0.7} style={styles.eyeBtn}>
-          <Ionicons
-            name={show ? 'eye-outline' : 'eye-off-outline'}
-            size={19}
-            color="rgba(255,255,255,0.45)"
-          />
+          {show ? (
+            <Eye size={19} color={colors.cloud} weight="regular" />
+          ) : (
+            <EyeSlash size={19} color={colors.cloud} weight="regular" />
+          )}
         </TouchableOpacity>
       </View>
     </View>
@@ -90,14 +92,14 @@ export default function ChangePasswordScreen({ goBack }: SettingsNavProps) {
       style={{ flex: 1 }}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
-      <SettingsHeader title="Change Password" onBack={goBack} />
+      <GlassHeader title="Change Password" onBack={goBack} />
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        <View style={styles.card}>
+        <View style={ui.formStack}>
           <PasswordField
             label="Current Password"
             value={currentPw}
@@ -105,7 +107,6 @@ export default function ChangePasswordScreen({ goBack }: SettingsNavProps) {
             show={showCurrent}
             onToggle={() => setShowCurrent(v => !v)}
           />
-          <View style={styles.divider} />
           <PasswordField
             label="New Password"
             value={newPw}
@@ -113,7 +114,6 @@ export default function ChangePasswordScreen({ goBack }: SettingsNavProps) {
             show={showNew}
             onToggle={() => setShowNew(v => !v)}
           />
-          <View style={styles.divider} />
           <PasswordField
             label="Confirm Password"
             value={confirmPw}
@@ -124,14 +124,14 @@ export default function ChangePasswordScreen({ goBack }: SettingsNavProps) {
         </View>
 
         <TouchableOpacity
-          style={[styles.saveBtn, loading && styles.saveBtnDisabled]}
+          style={[ui.primaryButton, loading && ui.primaryButtonDisabled]}
           onPress={handleSave}
           activeOpacity={0.8}
           disabled={loading}
         >
           {loading
-            ? <ActivityIndicator size="small" color="rgba(0,0,0,0.6)" />
-            : <Text style={styles.saveBtnText}>Update Password</Text>
+            ? <ActivityIndicator size="small" color={colors.seaDeep} />
+            : <Text style={ui.primaryButtonText}>Update Password</Text>
           }
         </TouchableOpacity>
       </ScrollView>
@@ -150,59 +150,11 @@ export default function ChangePasswordScreen({ goBack }: SettingsNavProps) {
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
   content: {
-    paddingHorizontal: 20,
-    paddingTop: 8,
-    paddingBottom: 40,
-  },
-
-  card: {
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-    marginBottom: 24,
-    overflow: 'hidden',
-  },
-  fieldBlock: {
     paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
-  fieldLabel: {
-    fontSize: 11,
-    color: 'rgba(255,255,255,0.45)',
-    letterSpacing: 0.3,
-    marginBottom: 6,
-  },
-  fieldRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  fieldInput: {
-    flex: 1,
-    fontSize: 15,
-    fontWeight: '500',
-    color: '#ffffff',
-    height: 36,
+    paddingTop: 24,
+    paddingBottom: 40,
   },
   eyeBtn: {
     padding: 4,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: 'rgba(255,255,255,0.07)',
-    marginHorizontal: 16,
-  },
-
-  saveBtn: {
-    backgroundColor: 'rgba(255,255,255,0.92)',
-    borderRadius: 50,
-    paddingVertical: 16,
-    alignItems: 'center',
-  },
-  saveBtnDisabled: { opacity: 0.5 },
-  saveBtnText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#08162A',
   },
 });

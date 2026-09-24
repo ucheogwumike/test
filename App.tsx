@@ -2,6 +2,12 @@ import { useEffect, useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
+import {
+  Archivo_400Regular,
+  Archivo_500Medium,
+  Archivo_600SemiBold,
+  Archivo_700Bold,
+} from '@expo-google-fonts/archivo';
 import { CANELA_FONTS } from './src/constants/fonts';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -13,7 +19,13 @@ import AppBackground from './components/AppBackground';
 import { initAppsFlyer } from './src/lib/appsflyer';
 
 export default function App() {
-  const [fontsLoaded] = useFonts(CANELA_FONTS);
+  const [fontsLoaded] = useFonts({
+    ...CANELA_FONTS,
+    Archivo_400Regular,
+    Archivo_500Medium,
+    Archivo_600SemiBold,
+    Archivo_700Bold,
+  });
   const [splashDone, setSplashDone] = useState(true);
 
   // Only on actual mount — not index.ts, which also runs on headless

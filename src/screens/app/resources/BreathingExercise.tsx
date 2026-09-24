@@ -2,11 +2,13 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, Animated,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { CaretLeft, Waves, Play, Pause } from 'phosphor-react-native';
 import { useResponsive } from '../../../hooks/useResponsive';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import { logFunctionUsage } from '../../../store/slices/intelligenceSlice';
+import colors from '../../../constants/colors';
+import { CanelaText, Archivo } from '../../../constants/fonts';
 
 const INHALE_MS = 6000;
 const EXHALE_MS = 6000;
@@ -147,44 +149,41 @@ export default function BreathingExercise({ onBack, initialDuration }: Props) {
       <View style={styles.container}>
         <View style={styles.header}>
           <TouchableOpacity style={styles.backBtn} onPress={onBack} activeOpacity={0.7}>
-            <Ionicons name="chevron-back" size={22} color="rgba(255,255,255,0.9)" />
+            <CaretLeft size={20} color={colors.paper} weight="regular" />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>Breathing Exercises</Text>
           <View style={styles.headerSpacer} />
         </View>
 
-        <View style={styles.introBody}>
-          <View style={styles.introIconWrap}>
-            <Ionicons name="flower-outline" size={36} color="rgba(255,255,255,0.5)" />
-          </View>
-          <Text style={styles.introHeading}>
-            {initialDuration
-              ? `${initialDuration}-second\nbreathing session`
-              : `Take a moment\nto slow down`}
-          </Text>
-          <View style={styles.bullets}>
-            <View style={styles.bulletRow}>
-              <View style={styles.dot} />
-              <Text style={styles.bulletText}>Breathe in for 6 seconds</Text>
+        <View style={styles.introScroll}>
+          <View style={styles.glassHero}>
+            <View style={styles.practiceIconLarge}>
+              <Waves size={34} color={colors.paper} weight="regular" />
             </View>
-            <View style={styles.bulletRow}>
-              <View style={styles.dot} />
-              <Text style={styles.bulletText}>Exhale slowly, gently</Text>
+            <Text style={styles.introHeading}>
+              {initialDuration
+                ? `${initialDuration}-second breathing session`
+                : `Take a moment to slow down`}
+            </Text>
+            <View style={styles.stepList}>
+              {[
+                'Breathe in for 6 seconds',
+                'Exhale slowly, gently',
+                ...(initialDuration ? [`Session ends after ${initialDuration} seconds`] : []),
+              ].map((step, index) => (
+                <View key={step} style={styles.stepRow}>
+                  <View style={styles.stepNumber}>
+                    <Text style={styles.stepNumberLabel}>{index + 1}</Text>
+                  </View>
+                  <Text style={styles.stepText}>{step}</Text>
+                </View>
+              ))}
             </View>
-            {initialDuration ? (
-              <View style={styles.bulletRow}>
-                <View style={styles.dot} />
-                <Text style={styles.bulletText}>Session ends after {initialDuration} seconds</Text>
-              </View>
-            ) : null}
+            <TouchableOpacity style={styles.beginBtn} onPress={handleBegin} activeOpacity={0.85}>
+              <Text style={styles.beginBtnText}>Begin</Text>
+            </TouchableOpacity>
           </View>
-        </View>
-
-        <View style={styles.introActions}>
-          <TouchableOpacity style={styles.beginBtn} onPress={handleBegin} activeOpacity={0.85}>
-            <Text style={styles.beginBtnText}>Begin</Text>
-          </TouchableOpacity>
-          <TouchableOpacity onPress={onBack} activeOpacity={0.7}>
+          <TouchableOpacity onPress={onBack} activeOpacity={0.7} style={styles.skipWrap}>
             <Text style={styles.skipText}>Skip for now</Text>
           </TouchableOpacity>
         </View>
@@ -196,7 +195,7 @@ export default function BreathingExercise({ onBack, initialDuration }: Props) {
     <View style={styles.container}>
       <View style={styles.header}>
         <TouchableOpacity style={styles.backBtn} onPress={handleDone} activeOpacity={0.7}>
-          <Ionicons name="chevron-back" size={22} color="rgba(255,255,255,0.9)" />
+          <CaretLeft size={20} color={colors.paper} weight="regular" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Breathing Exercises</Text>
         <View style={styles.headerSpacer} />
@@ -233,11 +232,11 @@ export default function BreathingExercise({ onBack, initialDuration }: Props) {
           onPress={paused ? handleResume : handlePause}
           activeOpacity={0.8}
         >
-          <Ionicons
-            name={paused ? 'play' : 'pause'}
-            size={20}
-            color="rgba(255,255,255,0.9)"
-          />
+          {paused ? (
+            <Play size={20} color={colors.paper} weight="fill" />
+          ) : (
+            <Pause size={20} color={colors.paper} weight="fill" />
+          )}
           <Text style={styles.controlBtnText}>{paused ? 'Resume' : 'Pause'}</Text>
         </TouchableOpacity>
         <TouchableOpacity
@@ -268,16 +267,16 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: colors.glass,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
+    borderColor: colors.glassBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   headerTitle: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: '#fff',
+    fontFamily: CanelaText.Medium,
+    fontSize: 17,
+    color: colors.paper,
     letterSpacing: 0.2,
   },
   headerSpacer: {
@@ -285,72 +284,89 @@ const styles = StyleSheet.create({
   },
 
   // ── Intro ─────────────────────────────────────────────────────────────────────
-  introBody: {
+  introScroll: {
     flex: 1,
-    alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 36,
-    gap: 26,
+    paddingHorizontal: 16,
+    gap: 18,
   },
-  introIconWrap: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+  glassHero: {
+    minHeight: 380,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
+    borderColor: colors.frostBorder,
+    backgroundColor: colors.frostOption,
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 28,
+  },
+  practiceIconLarge: {
+    width: 66,
+    height: 66,
+    borderRadius: 33,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: colors.sea,
+    marginBottom: 18,
   },
   introHeading: {
-    fontSize: 26,
-    fontWeight: '700',
-    color: '#fff',
+    fontFamily: CanelaText.Medium,
+    fontSize: 22,
+    lineHeight: 29,
+    color: colors.paper,
     textAlign: 'center',
-    lineHeight: 36,
+    maxWidth: 300,
   },
-  bullets: {
+  stepList: {
     alignSelf: 'stretch',
-    gap: 12,
+    gap: 17,
+    marginTop: 29,
   },
-  bulletRow: {
+  stepRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 14,
   },
-  dot: {
-    width: 5,
-    height: 5,
-    borderRadius: 3,
-    backgroundColor: 'rgba(255,255,255,0.45)',
-  },
-  bulletText: {
-    fontSize: 15,
-    color: 'rgba(255,255,255,0.7)',
-    fontWeight: '500',
-  },
-  introActions: {
-    paddingHorizontal: 24,
-    paddingBottom: 36,
-    gap: 18,
+  stepNumber: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: colors.seaDeep,
     alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepNumberLabel: {
+    fontFamily: Archivo.SemiBold,
+    fontSize: 13,
+    color: colors.paper,
+  },
+  stepText: {
+    fontFamily: Archivo.Regular,
+    fontSize: 16,
+    color: colors.paper,
   },
   beginBtn: {
     alignSelf: 'stretch',
-    paddingVertical: 16,
-    borderRadius: 50,
-    backgroundColor: 'rgba(255,255,255,0.9)',
+    height: 49,
+    borderRadius: 25,
+    borderWidth: 1,
+    borderColor: colors.paper,
     alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 28,
   },
   beginBtnText: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: '#0a1220',
+    fontFamily: Archivo.SemiBold,
+    fontSize: 14,
+    color: colors.paper,
+  },
+  skipWrap: {
+    alignItems: 'center',
   },
   skipText: {
+    fontFamily: Archivo.Medium,
     fontSize: 14,
-    color: 'rgba(255,255,255,0.45)',
-    fontWeight: '500',
+    color: colors.frostText,
   },
 
   // ── Active ────────────────────────────────────────────────────────────────────
@@ -367,23 +383,23 @@ const styles = StyleSheet.create({
   outerRing: {
     position: 'absolute',
     borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.2)',
+    borderColor: colors.glassBorder,
   },
   innerCircle: {
-    backgroundColor: 'rgba(255,255,255,0.18)',
+    backgroundColor: colors.glassStrong,
     borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.35)',
+    borderColor: colors.paper,
   },
   phaseLabel: {
+    fontFamily: CanelaText.Medium,
     fontSize: 22,
-    fontWeight: '600',
-    color: '#fff',
+    color: colors.paper,
     letterSpacing: 0.4,
   },
   countdownLabel: {
+    fontFamily: Archivo.Medium,
     fontSize: 14,
-    fontWeight: '500',
-    color: 'rgba(255,255,255,0.45)',
+    color: colors.frostText,
     letterSpacing: 0.3,
   },
   activeActions: {
@@ -398,24 +414,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingVertical: 15,
-    borderRadius: 50,
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    height: 49,
+    borderRadius: 25,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
+    borderColor: colors.paper,
   },
   controlBtnText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: 'rgba(255,255,255,0.9)',
+    fontFamily: Archivo.SemiBold,
+    fontSize: 14,
+    color: colors.paper,
   },
   doneBtn: {
-    backgroundColor: 'rgba(255,255,255,0.9)',
-    borderColor: 'transparent',
+    backgroundColor: colors.paper,
+    borderColor: colors.paper,
   },
   doneBtnText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#0a1220',
+    fontFamily: Archivo.Bold,
+    fontSize: 14,
+    color: colors.sea,
   },
 });

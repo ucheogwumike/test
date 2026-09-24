@@ -1,8 +1,10 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Diamond } from 'phosphor-react-native';
 import LottieView from 'lottie-react-native';
+import colors from '../../constants/colors';
+import { CanelaText, Archivo } from '../../constants/fonts';
 
 interface Props {
   onContinue: () => void;
@@ -33,7 +35,7 @@ export default function PaymentSuccessScreen({ onContinue }: Props) {
 
         <View style={styles.card}>
           <View style={styles.cardIcon}>
-            <Ionicons name="diamond-outline" size={20} color="#7cc6ff" />
+            <Diamond size={20} color={colors.notificationInfo} weight="regular" />
           </View>
           <View style={styles.cardBody}>
             <Text style={styles.cardTitle}>Reviel Premium</Text>
@@ -61,22 +63,23 @@ export default function PaymentSuccessScreen({ onContinue }: Props) {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(6, 14, 28, 0.5)' },
-  content: { flex: 1, paddingHorizontal: 22, alignItems: 'center' },
+  overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: colors.seaDeep, opacity: 0.3 },
+  content: { flex: 1, paddingHorizontal: 16, alignItems: 'center' },
 
   lottie: { width: 140, height: 140 },
 
   heading: {
-    fontSize: 34,
-    fontWeight: '800',
-    color: '#ffffff',
+    fontFamily: CanelaText.Medium,
+    fontSize: 32,
+    color: colors.paper,
     textAlign: 'center',
-    letterSpacing: -0.5,
+    letterSpacing: -0.3,
     marginTop: 4,
   },
   subtitle: {
+    fontFamily: Archivo.Regular,
     fontSize: 15,
-    color: 'rgba(255,255,255,0.72)',
+    color: colors.cloud,
     textAlign: 'center',
     marginTop: 8,
     marginBottom: 28,
@@ -86,48 +89,50 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'stretch',
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: colors.glass,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
+    borderColor: colors.glassSeaBorder,
     borderRadius: 16,
     padding: 14,
     gap: 12,
   },
   cardIcon: {
     width: 40, height: 40, borderRadius: 12,
-    backgroundColor: 'rgba(124,198,255,0.16)',
+    backgroundColor: colors.notificationInfoSurface,
     alignItems: 'center', justifyContent: 'center',
   },
   cardBody: { flex: 1, gap: 2 },
-  cardTitle: { fontSize: 15, fontWeight: '700', color: '#ffffff' },
-  cardSub: { fontSize: 12, color: 'rgba(255,255,255,0.6)' },
+  cardTitle: { fontFamily: CanelaText.Medium, fontSize: 15, color: colors.paper },
+  cardSub: { fontFamily: Archivo.Regular, fontSize: 12, color: colors.cloud },
   activePill: {
-    backgroundColor: 'rgba(124,198,255,0.16)',
+    backgroundColor: colors.notificationInfoSurface,
     borderRadius: 20,
     paddingHorizontal: 12,
     paddingVertical: 6,
   },
-  activePillText: { fontSize: 12, fontWeight: '700', color: '#7cc6ff' },
+  activePillText: { fontFamily: Archivo.Bold, fontSize: 12, color: colors.notificationInfo },
 
   quoteTitle: {
+    fontFamily: CanelaText.Medium,
     fontSize: 17,
-    fontWeight: '700',
-    color: '#ffffff',
+    color: colors.paper,
     textAlign: 'center',
   },
   quoteBody: {
+    fontFamily: Archivo.Regular,
     fontSize: 14,
-    color: 'rgba(255,255,255,0.7)',
+    color: colors.cloud,
     textAlign: 'center',
     marginTop: 6,
   },
 
   primaryBtn: {
     alignSelf: 'stretch',
-    backgroundColor: '#ffffff',
-    borderRadius: 100,
-    paddingVertical: 18,
+    backgroundColor: colors.paper,
+    borderRadius: 24,
+    height: 48,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  primaryBtnText: { fontSize: 16, fontWeight: '700', color: '#1b3f6a' },
+  primaryBtnText: { fontFamily: Archivo.Bold, fontSize: 14, color: colors.sea },
 });

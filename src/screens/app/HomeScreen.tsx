@@ -3,7 +3,7 @@ import {
   View, Text, TouchableOpacity, Image,
   StyleSheet, Animated, Easing, KeyboardAvoidingView, Platform, BackHandler,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { RadioButton, Waves, Clock, Cube, Sun, BellSimple, Gear } from 'phosphor-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -17,6 +17,7 @@ import SettingsNavigator from './settings/SettingsNavigator';
 import type { SettingsScreenName } from './settings/types';
 import { useAppSelector } from '../../hooks/useAppSelector';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
+import { useThemeGlassSurface } from '../../hooks/useThemeGlassSurface';
 import { sendMessage, startChatSession } from '../../store/slices/intelligenceSlice';
 import { completeTour } from '../../store/slices/authSlice';
 import { clearPendingDeepLink, fetchNotificationReveal } from '../../store/slices/notificationsSlice';
@@ -25,6 +26,9 @@ import BroadcastingOrb from '../../components/BroadcastingOrb';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import TourGuide from '../../../components/TourGuide';
 import type { AppStackParamList } from '../../types/navigation';
+import colors from '../../constants/colors';
+import { Archivo } from '../../constants/fonts';
+import { hexAlpha } from '../../constants/accentColors';
 
 type Tab = 'Presence' | 'Patterns' | 'History' | 'Resources';
 
@@ -35,11 +39,11 @@ type ResourceDeepLink =
   | { resource: 'coping'; source?: Tab }
   | null;
 
-const TABS: { name: Tab; icon: keyof typeof Ionicons.glyphMap; iconActive: keyof typeof Ionicons.glyphMap }[] = [
-  { name: 'Presence',  icon: 'radio-button-off-outline', iconActive: 'radio-button-on'   },
-  { name: 'Patterns',  icon: 'pulse-outline',            iconActive: 'pulse'              },
-  { name: 'History',   icon: 'time-outline',             iconActive: 'time'               },
-  { name: 'Resources', icon: 'cube-outline',             iconActive: 'cube'               },
+const TABS: { name: Tab; Icon: typeof RadioButton }[] = [
+  { name: 'Presence',  Icon: RadioButton },
+  { name: 'Patterns',  Icon: Waves },
+  { name: 'History',   Icon: Clock },
+  { name: 'Resources', Icon: Cube },
 ];
 
 /** Pre-account tour flag. Only read now, to migrate existing users across (see
@@ -63,6 +67,7 @@ export default function HomeScreen() {
   const user        = useAppSelector((s) => s.auth.user);
   const pendingDeepLink = useAppSelector((s) => s.notifications.pendingDeepLink);
   const chatSessionId = useAppSelector((s) => s.intelligence.chatSessionId);
+  const themeGlassSurface = useThemeGlassSurface();
   const hasMessages = messages.length > 0;
   const [activeTab, setActiveTab] = useState<Tab>('Presence');
   const [themeDrawerOpen,    setThemeDrawerOpen]    = useState(false);
@@ -232,6 +237,7 @@ export default function HomeScreen() {
         <PatternsTab
           onOpenSettings={(screen) => { setSettingsInitialScreen(screen); setSettingsOpen(true); }}
           onGoToReachOut={goToReachOut}
+          onGoToPresence={() => setActiveTab('Presence')}
         />
       );
       case 'History':   return (
@@ -260,9 +266,9 @@ export default function HomeScreen() {
   };
 
   const HEADER_ACTIONS = [
-    { icon: 'sunny-outline'         as keyof typeof Ionicons.glyphMap, label: 'Theme',         onPress: () => setThemeDrawerOpen(true) },
-    { icon: 'notifications-outline' as keyof typeof Ionicons.glyphMap, label: 'Notification',  onPress: () => navigation.navigate('NotificationHistory') },
-    { icon: 'settings-outline'      as keyof typeof Ionicons.glyphMap, label: 'Settings',      onPress: () => setSettingsOpen(true) },
+    { Icon: Sun,        label: 'Theme',        onPress: () => setThemeDrawerOpen(true) },
+    { Icon: BellSimple, label: 'Notification', onPress: () => navigation.navigate('NotificationHistory') },
+    { Icon: Gear,       label: 'Settings',     onPress: () => setSettingsOpen(true) },
   ];
 
   return (
@@ -273,14 +279,17 @@ export default function HomeScreen() {
       {activeTab === 'Resources' && (
         <View style={[styles.resourcesOverlay, StyleSheet.absoluteFillObject]} pointerEvents="none" />
       )}
-      {(activeTab === 'Patterns' || activeTab === 'History') && (
+      {activeTab === 'History' && (
         <View style={[styles.patternsOverlay, StyleSheet.absoluteFillObject]} pointerEvents="none" />
+      )}
+      {activeTab === 'Patterns' && (
+        <View style={[styles.patternsScrim, StyleSheet.absoluteFillObject]} pointerEvents="none" />
       )}
 
       {/* ── Main Area (Header + content) with status bar padding ── */}
       <View style={[styles.mainArea, { paddingTop: insets.top }]}>
         {/* ── Header (hidden when on History tab to let HistoryTab render its custom headers) ── */}
-        {activeTab !== 'History' && (
+        {activeTab !== 'History' && activeTab !== 'Patterns' && (
           <View style={styles.header}>
             <View style={styles.headerLeft}>
               <Image
@@ -293,10 +302,10 @@ export default function HomeScreen() {
               </Animated.View>
             </View>
             <View style={styles.headerActions}>
-              {HEADER_ACTIONS.map(({ icon, label, onPress }) => (
+              {HEADER_ACTIONS.map(({ Icon, label, onPress }) => (
                 <TouchableOpacity key={label} style={styles.headerBtn} activeOpacity={0.7} onPress={onPress}>
                   <View style={styles.headerIconWrap}>
-                    <Ionicons name={icon} size={20} color="rgba(255,255,255,0.9)" />
+                    <Icon size={20} color={colors.paper} weight="regular" />
                   </View>
                   <Text style={styles.headerBtnLabel}>{label}</Text>
                 </TouchableOpacity>
@@ -325,8 +334,8 @@ export default function HomeScreen() {
       </View>
 
       {/* ── Tab bar ────────────────────────────────────────────────────── */}
-      <View style={styles.tabBar}>
-        {TABS.map(({ name, icon, iconActive }) => {
+      <View style={[styles.tabBar, { backgroundColor: themeGlassSurface }]}>
+        {TABS.map(({ name, Icon }) => {
           const active = activeTab === name;
           return (
             <TouchableOpacity
@@ -335,10 +344,10 @@ export default function HomeScreen() {
               onPress={() => setActiveTab(name)}
               activeOpacity={0.7}
             >
-              <Ionicons
-                name={active ? iconActive : icon}
+              <Icon
                 size={24}
-                color={active ? '#ffffff' : 'rgba(255,255,255,0.45)'}
+                color={active ? colors.paper : colors.muted}
+                weight={active ? 'fill' : 'regular'}
               />
               <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>
                 {name}
@@ -350,7 +359,7 @@ export default function HomeScreen() {
 
       {/* ── Safe area fill (home indicator zone) ──────────────────────── */}
       {insets.bottom > 0 && (
-        <View style={[styles.safeAreaFill, { height: insets.bottom }]} />
+        <View style={[styles.safeAreaFill, { height: insets.bottom, backgroundColor: themeGlassSurface }]} />
       )}
 
       <EnvironmentDrawer
@@ -372,11 +381,11 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: 'rgba(4, 12, 28, 0.35)',
+    backgroundColor: hexAlpha(colors.seaDeep, 0.35),
   },
   presenceOverlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(4, 12, 28, 0.88)',
+    backgroundColor: colors.notificationPanel,
     zIndex: 0,
   },
 
@@ -409,15 +418,16 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: 21,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: colors.glass,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
+    borderColor: colors.glassBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   headerBtnLabel: {
+    fontFamily: Archivo.Regular,
     fontSize: 10,
-    color: 'rgba(255,255,255,0.65)',
+    color: colors.frostText,
     letterSpacing: 0.2,
   },
 
@@ -427,11 +437,16 @@ const styles = StyleSheet.create({
   },
   resourcesOverlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(4, 12, 28, 0.88)',
+    backgroundColor: colors.notificationPanel,
   },
   patternsOverlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(4, 12, 28, 0.72)',
+    backgroundColor: colors.frostHistory,
+  },
+  // Patterns sits under dense text and charts, so it gets a deeper scrim than History.
+  patternsScrim: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(5, 10, 15, 0.62)',
   },
 
   // ── Content ─────────────────────────────────────────────────────────────────
@@ -442,27 +457,25 @@ const styles = StyleSheet.create({
   // ── Tab bar ─────────────────────────────────────────────────────────────────
   tabBar: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(8, 22, 42, 0.88)',
     paddingTop: 10,
     paddingBottom: 10,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.08)',
+    borderTopColor: colors.glassNavigationBorder,
   },
-  safeAreaFill: {
-    backgroundColor: 'rgba(8, 22, 42, 0.88)',
-  },
+  safeAreaFill: {},
   tabItem: {
     flex: 1,
     alignItems: 'center',
     gap: 4,
   },
   tabLabel: {
+    fontFamily: Archivo.Regular,
     fontSize: 11,
-    color: 'rgba(255,255,255,0.45)',
+    color: colors.muted,
     letterSpacing: 0.2,
   },
   tabLabelActive: {
-    color: '#ffffff',
-    fontWeight: '500',
+    fontFamily: Archivo.SemiBold,
+    color: colors.paper,
   },
 });

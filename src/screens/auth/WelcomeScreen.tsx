@@ -13,6 +13,8 @@ import gsap from 'gsap';
 import type { WelcomeScreenProps } from '../../types/navigation';
 import { APP_VERSION } from '../../constants';
 import { useResponsive } from '../../hooks/useResponsive';
+import colors from '../../constants/colors';
+import { CanelaText, Archivo } from '../../constants/fonts';
 
 // Shared by the SvgText glyph and the zoom's focal point so they can't drift
 // apart — that mismatch is why the zoom used to land between 'v' and 'i'
@@ -190,11 +192,11 @@ export default function WelcomeScreen({ navigation }: WelcomeScreenProps) {
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={styles.signInButton}
               onPress={() => navigation.navigate('SignIn')}
-              activeOpacity={0.8}
+              activeOpacity={0.7}
+              style={styles.signInButton}
             >
-              <Text style={styles.signInText}>Sign In</Text>
+              <Text style={styles.signInText}>Sign in</Text>
             </TouchableOpacity>
           </View>
 
@@ -228,55 +230,55 @@ const styles = StyleSheet.create({
     marginBottom: 40,
   },
   headline: {
-    fontSize: 54,
-    fontWeight: '800',
-    color: '#ffffff',
-    fontFamily: 'Canela-Bold',
-    lineHeight: 60,
-    marginBottom: 12,
-    letterSpacing: -0.5,
+    fontSize: 56,
+    color: colors.paper,
+    fontFamily: CanelaText.Medium,
+    lineHeight: 58,
+    marginBottom: 18,
+    letterSpacing: -1.2,
   },
   subtitle: {
-    fontSize: 17,
-    color: 'rgba(255, 255, 255, 0.8)',
-    fontWeight: '400',
+    fontSize: 14,
+    lineHeight: 20,
+    color: colors.paper,
+    fontFamily: Archivo.Regular,
+    opacity: 0.9,
+    letterSpacing: 0.05,
   },
   buttons: {
     gap: 12,
     marginBottom: 20,
+    alignItems: 'center',
   },
   beginButton: {
-    backgroundColor: '#ffffff',
-    borderRadius: 100,
-    paddingVertical: 18,
+    alignSelf: 'stretch',
+    backgroundColor: colors.paper,
+    borderRadius: 24,
+    height: 48,
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 2,
+    justifyContent: 'center',
   },
   beginText: {
-    fontSize: 17,
-    fontWeight: '600',
-    color: '#000000',
+    fontSize: 15,
+    fontFamily: Archivo.SemiBold,
+    color: colors.ink,
+    letterSpacing: 0.3,
   },
   signInButton: {
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    borderRadius: 100,
-    paddingVertical: 18,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#ffffff',
+    paddingVertical: 6,
   },
   signInText: {
-    fontSize: 17,
-    fontWeight: '500',
-    color: '#ffffff',
+    fontSize: 13,
+    fontFamily: Archivo.Medium,
+    color: colors.paper,
   },
   version: {
     textAlign: 'center',
-    color: 'rgba(255, 255, 255, 0.6)',
-    fontSize: 13,
+    color: colors.paper,
+    fontFamily: Archivo.Regular,
+    fontSize: 9,
+    letterSpacing: 0.2,
+    opacity: 0.72,
+    marginTop: 5,
   },
 });

@@ -3,13 +3,15 @@ import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
   KeyboardAvoidingView, Platform, ActivityIndicator,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { ArrowLeft } from 'phosphor-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { useAppSelector } from '../../hooks/useAppSelector';
 import { verifyCode, clearError } from '../../store/slices/authSlice';
 import { authApi } from '../../api/auth';
 import type { VerifyEmailScreenProps } from '../../types/navigation';
+import colors from '../../constants/colors';
+import { CanelaText, Archivo } from '../../constants/fonts';
 
 const CODE_LENGTH = 6;
 const RESEND_SECONDS = 60;
@@ -114,7 +116,7 @@ export default function VerifyEmailScreen({ navigation, route }: VerifyEmailScre
       <View style={[styles.inner, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 32 }]}>
         {/* Back */}
         <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()}>
-          <Ionicons name="arrow-back" size={20} color="rgba(255,255,255,0.9)" />
+          <ArrowLeft size={20} color={colors.paper} weight="regular" />
         </TouchableOpacity>
 
         <Text style={styles.title}>Verify your email</Text>
@@ -180,7 +182,7 @@ export default function VerifyEmailScreen({ navigation, route }: VerifyEmailScre
           activeOpacity={0.85}
         >
           {isLoading ? (
-            <ActivityIndicator color="#1b3f6a" />
+            <ActivityIndicator color={colors.sea} />
           ) : (
             <Text style={styles.verifyText}>Verify Account</Text>
           )}
@@ -194,90 +196,92 @@ export default function VerifyEmailScreen({ navigation, route }: VerifyEmailScre
   );
 }
 
-const INPUT_BG = 'rgba(255,255,255,0.14)';
-const INPUT_BORDER = 'rgba(255,255,255,0.22)';
-
 const styles = StyleSheet.create({
   container: { flex: 1 },
   overlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(4, 12, 28, 0.88)',
+    backgroundColor: colors.seaDeep,
+    opacity: 0.3,
   },
-  inner: { flex: 1, paddingHorizontal: 24 },
+  inner: { flex: 1, paddingHorizontal: 16 },
 
   backButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.15)',
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.cloud,
+    backgroundColor: colors.sea,
     alignItems: 'center',
     justifyContent: 'center',
+    opacity: 0.82,
     marginBottom: 28,
   },
 
   title: {
-    fontSize: 30,
-    fontWeight: '800',
-    color: '#ffffff',
+    fontFamily: CanelaText.Medium,
+    fontSize: 24,
+    lineHeight: 30,
+    color: colors.paper,
     marginBottom: 10,
-    letterSpacing: -0.3,
   },
   subtitle: {
-    fontSize: 15,
-    color: 'rgba(255,255,255,0.7)',
-    lineHeight: 22,
+    fontFamily: Archivo.Regular,
+    fontSize: 16,
+    lineHeight: 24,
+    color: colors.paper,
     marginBottom: 32,
   },
-  emailText: { color: '#ffffff', fontWeight: '600' },
+  emailText: { fontFamily: Archivo.SemiBold, color: colors.paper },
 
   errorBox: {
-    backgroundColor: 'rgba(239,68,68,0.18)',
-    borderRadius: 12,
+    backgroundColor: colors.notificationDangerSurface,
+    borderRadius: colors.radius,
     padding: 12,
     marginBottom: 16,
   },
-  errorText: { color: '#fca5a5', fontSize: 14 },
+  errorText: { color: colors.notificationDanger, fontFamily: Archivo.Regular, fontSize: 14 },
 
   otpRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: 10,
-    marginBottom: 20,
+    gap: 12,
+    marginBottom: 16,
   },
   otpBox: {
     flex: 1,
-    aspectRatio: 0.85,
-    backgroundColor: INPUT_BG,
-    borderRadius: 12,
+    height: 50,
+    minWidth: 0,
+    backgroundColor: colors.sea,
+    borderRadius: 8,
     borderWidth: 1,
-    borderColor: INPUT_BORDER,
-    fontSize: 24,
-    fontWeight: '700',
-    color: '#ffffff',
+    borderColor: colors.cloud,
+    fontFamily: Archivo.Medium,
+    fontSize: 22,
+    color: colors.paper,
     textAlign: 'center',
   },
   otpBoxFilled: {
-    backgroundColor: 'rgba(255,255,255,0.22)',
-    borderColor: 'rgba(255,255,255,0.55)',
+    borderColor: colors.paper,
   },
 
   resendRow: { marginBottom: 12 },
-  resendLabel: { fontSize: 14, color: 'rgba(255,255,255,0.65)' },
-  resendTimer: { color: 'rgba(255,255,255,0.65)' },
-  resendActive: { color: '#ffffff', fontWeight: '600' },
+  resendLabel: { fontFamily: Archivo.Regular, fontSize: 14, color: colors.paper },
+  resendTimer: { fontFamily: Archivo.Regular, color: colors.paper },
+  resendActive: { fontFamily: Archivo.SemiBold, color: colors.paper },
 
   spacer: { flex: 1 },
 
   verifyButton: {
-    backgroundColor: '#ffffff',
-    borderRadius: 100,
-    paddingVertical: 18,
+    backgroundColor: colors.paper,
+    borderRadius: 24,
+    height: 48,
     alignItems: 'center',
+    justifyContent: 'center',
     marginBottom: 16,
   },
-  disabled: { opacity: 0.45 },
-  verifyText: { fontSize: 17, fontWeight: '600', color: '#1b3f6a' },
+  disabled: { opacity: 0.55 },
+  verifyText: { fontFamily: Archivo.Bold, fontSize: 14, color: colors.sea },
 
   backLink: { alignItems: 'center', paddingVertical: 4 },
-  backLinkText: { fontSize: 15, color: 'rgba(255,255,255,0.75)', fontWeight: '500' },
+  backLinkText: { fontFamily: Archivo.Bold, fontSize: 14, color: colors.paper },
 });

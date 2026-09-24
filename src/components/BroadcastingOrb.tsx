@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Animated, Easing } from 'react-native';
+import colors from '../constants/colors';
 
 interface Props {
   orbSize?: number;
@@ -53,13 +54,13 @@ export default function BroadcastingOrb({ orbSize = 22, maxScale = 5.5, duration
             height: orbSize,
             borderRadius: orbSize / 2,
             borderWidth: 1.5,
-            borderColor: 'rgba(255,255,255,0.9)',
+            borderColor: colors.paper,
             opacity: anim.interpolate({ inputRange: [0, 0.15, 1], outputRange: [0, 0.55, 0] }),
             transform: [{ scale: anim.interpolate({ inputRange: [0, 1], outputRange: [1, maxScale] }) }],
           }}
         />
       ))}
-      <View style={{ width: orbSize, height: orbSize, borderRadius: orbSize / 2, backgroundColor: '#ffffff' }} />
+      <View style={{ width: orbSize, height: orbSize, borderRadius: orbSize / 2, backgroundColor: colors.paper }} />
     </View>
   );
 }

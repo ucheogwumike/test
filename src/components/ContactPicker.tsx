@@ -3,9 +3,11 @@ import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
   TextInput, ActivityIndicator, Linking,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { CaretLeft, LockSimple, MagnifyingGlass, CaretRight } from 'phosphor-react-native';
 import * as Contacts from 'expo-contacts';
 import type { ReachOutContact } from '../types/api';
+import colors from '../constants/colors';
+import { CanelaText, Archivo } from '../constants/fonts';
 
 interface Props {
   /** Called with the chosen person. */
@@ -55,7 +57,7 @@ export default function ContactPicker({ onSelect, onCancel, title = 'Choose a Co
     <View style={styles.container}>
       <View style={styles.header}>
         <TouchableOpacity style={styles.backBtn} onPress={onCancel} activeOpacity={0.7}>
-          <Ionicons name="chevron-back" size={22} color="rgba(255,255,255,0.9)" />
+          <CaretLeft size={20} color={colors.paper} weight="bold" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>{title}</Text>
         <View style={styles.headerSpacer} />
@@ -63,7 +65,7 @@ export default function ContactPicker({ onSelect, onCancel, title = 'Choose a Co
 
       {permissionDenied ? (
         <View style={styles.deniedWrap}>
-          <Ionicons name="lock-closed-outline" size={28} color="rgba(255,180,80,0.8)" />
+          <LockSimple size={28} color={colors.sand} weight="regular" />
           <Text style={styles.deniedText}>
             Reviel needs access to your contacts to let you pick someone.
           </Text>
@@ -74,11 +76,11 @@ export default function ContactPicker({ onSelect, onCancel, title = 'Choose a Co
       ) : (
         <>
           <View style={styles.searchRow}>
-            <Ionicons name="search-outline" size={17} color="rgba(255,255,255,0.35)" />
+            <MagnifyingGlass size={17} color={colors.cloud} weight="regular" />
             <TextInput
               style={styles.searchInput}
               placeholder="Search contacts…"
-              placeholderTextColor="rgba(255,255,255,0.3)"
+              placeholderTextColor={colors.frostText}
               value={search}
               onChangeText={setSearch}
               autoCorrect={false}
@@ -86,7 +88,7 @@ export default function ContactPicker({ onSelect, onCancel, title = 'Choose a Co
           </View>
 
           {loading ? (
-            <ActivityIndicator style={{ marginTop: 40 }} size="small" color="rgba(255,255,255,0.55)" />
+            <ActivityIndicator style={{ marginTop: 40 }} size="small" color={colors.cloud} />
           ) : (
             <ScrollView
               style={styles.list}
@@ -114,7 +116,7 @@ export default function ContactPicker({ onSelect, onCancel, title = 'Choose a Co
                       <Text style={styles.name}>{contact.name}</Text>
                       <Text style={styles.phone}>{contact.phoneNumbers?.[0]?.number ?? ''}</Text>
                     </View>
-                    <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.2)" />
+                    <CaretRight size={16} color={colors.frostText} weight="regular" />
                   </TouchableOpacity>
                 ))
               )}
@@ -134,47 +136,47 @@ const styles = StyleSheet.create({
   },
   backBtn: {
     width: 38, height: 38, borderRadius: 19,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)',
+    backgroundColor: colors.glass,
+    borderWidth: 1, borderColor: colors.glassBorder,
     alignItems: 'center', justifyContent: 'center',
   },
-  headerTitle: { fontSize: 17, fontWeight: '600', color: '#fff', letterSpacing: 0.2 },
+  headerTitle: { fontFamily: CanelaText.Medium, fontSize: 17, color: colors.paper, letterSpacing: 0.2 },
   headerSpacer: { width: 38 },
 
   searchRow: {
     flexDirection: 'row', alignItems: 'center', gap: 10,
     marginHorizontal: 16, marginBottom: 12,
-    backgroundColor: 'rgba(255,255,255,0.07)',
-    borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: colors.frostOption,
+    borderWidth: 1, borderColor: colors.frostBorder,
     borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12,
   },
-  searchInput: { flex: 1, fontSize: 15, color: '#fff' },
+  searchInput: { flex: 1, fontFamily: Archivo.Regular, fontSize: 15, color: colors.paper },
 
   list: { flex: 1 },
   listContent: { paddingHorizontal: 16, paddingBottom: 32 },
   row: {
     flexDirection: 'row', alignItems: 'center', gap: 14,
     paddingVertical: 12,
-    borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.06)',
+    borderBottomWidth: 1, borderBottomColor: colors.frostBorder,
   },
   avatar: {
     width: 42, height: 42, borderRadius: 21,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: colors.frost,
     alignItems: 'center', justifyContent: 'center',
   },
-  avatarText: { fontSize: 17, fontWeight: '600', color: '#fff' },
+  avatarText: { fontFamily: Archivo.Bold, fontSize: 17, color: colors.paper },
   info: { flex: 1 },
-  name: { fontSize: 15, fontWeight: '500', color: '#fff', marginBottom: 2 },
-  phone: { fontSize: 13, color: 'rgba(255,255,255,0.45)' },
+  name: { fontFamily: Archivo.Medium, fontSize: 15, color: colors.paper, marginBottom: 2 },
+  phone: { fontFamily: Archivo.Regular, fontSize: 13, color: colors.cloud },
   noResults: {
-    textAlign: 'center', color: 'rgba(255,255,255,0.35)', fontSize: 15, marginTop: 48,
+    textAlign: 'center', fontFamily: Archivo.Regular, color: colors.cloud, fontSize: 15, marginTop: 48,
   },
 
   deniedWrap: { alignItems: 'center', paddingHorizontal: 32, paddingTop: 48, gap: 12 },
   deniedText: {
-    fontSize: 15, color: 'rgba(255,255,255,0.6)', textAlign: 'center', lineHeight: 22,
+    fontFamily: Archivo.Regular, fontSize: 15, color: colors.cloud, textAlign: 'center', lineHeight: 22,
   },
   deniedLink: {
-    fontSize: 15, color: 'rgba(255,180,80,0.9)', textDecorationLine: 'underline',
+    fontFamily: Archivo.SemiBold, fontSize: 15, color: colors.sand, textDecorationLine: 'underline',
   },
 });

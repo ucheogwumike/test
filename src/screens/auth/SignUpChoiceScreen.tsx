@@ -14,7 +14,7 @@ import * as Linking from "expo-linking";
 // import * as AppleAuthentication from "expo-apple-authentication";
 // import * as Crypto from "expo-crypto";
 import Svg, { Path } from "react-native-svg";
-import { Ionicons } from "@expo/vector-icons";
+import { AppleLogo } from "phosphor-react-native";
 
 WebBrowser.maybeCompleteAuthSession();
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -23,6 +23,8 @@ import { useAppSelector } from "../../hooks/useAppSelector";
 import { clearError, loginWithGoogle, loginWithApple } from "../../store/slices/authSlice";
 import { oauthApi } from "../../api/auth";
 import type { SignUpChoiceScreenProps } from "../../types/navigation";
+import colors from "../../constants/colors";
+import { CanelaText, Archivo } from "../../constants/fonts";
 
 function GoogleIcon() {
   return (
@@ -186,7 +188,7 @@ export default function SignUpChoiceScreen({ navigation }: SignUpChoiceScreenPro
   return (
     <View style={styles.container}>
       <View style={styles.overlay} pointerEvents="none" />
-      <View style={[styles.inner, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }]}>
+      <View style={[styles.inner, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 12 }]}>
         <View>
           <Image
             source={require("../../../assets/Reviel.png")}
@@ -232,7 +234,7 @@ export default function SignUpChoiceScreen({ navigation }: SignUpChoiceScreenPro
                 <ActivityIndicator color="#000000" />
               ) : (
                 <>
-                  <Ionicons name="logo-apple" size={22} color="#000000" style={{ marginRight: 10 }} />
+                  <AppleLogo size={20} color={colors.seaDeep} weight="fill" style={{ marginRight: 10 }} />
                   <Text style={styles.appleText}>Create account with Apple</Text>
                 </>
               )}
@@ -273,92 +275,109 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   overlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: "rgba(4, 12, 28, 0.55)",
+    backgroundColor: colors.seaDeep,
+    opacity: 0.3,
   },
   inner: {
     flex: 1,
     justifyContent: "space-between",
-    paddingHorizontal: 24,
+    paddingHorizontal: 16,
   },
 
   logo: {
-    width: 150,
-    height: 42,
-    marginBottom: 28,
+    width: 96,
+    height: 27,
+    marginBottom: 24,
   },
 
   title: {
-    fontSize: 30,
-    fontWeight: "800",
-    color: "#ffffff",
-    marginBottom: 10,
-    letterSpacing: -0.3,
+    fontFamily: CanelaText.Medium,
+    fontSize: 24,
+    lineHeight: 30,
+    color: colors.paper,
+    marginBottom: 8,
   },
   subtitle: {
+    fontFamily: Archivo.Regular,
     fontSize: 16,
-    color: "rgba(255,255,255,0.8)",
+    lineHeight: 24,
+    color: colors.paper,
   },
 
   errorBox: {
-    backgroundColor: "rgba(239,68,68,0.18)",
-    borderRadius: 12,
+    backgroundColor: colors.notificationDangerSurface,
+    borderRadius: colors.radius,
     padding: 12,
     marginBottom: 16,
   },
-  errorText: { color: "#fca5a5", fontSize: 14 },
+  errorText: { color: colors.notificationDanger, fontFamily: Archivo.Regular, fontSize: 14 },
 
   googleButton: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#ffffff",
-    borderRadius: 100,
-    paddingVertical: 18,
+    backgroundColor: colors.paper,
+    borderRadius: 29,
+    height: 58,
     marginBottom: 12,
+    shadowColor: colors.ink,
+    shadowOpacity: 0.2,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 3,
   },
-  googleText: { fontSize: 16, fontWeight: "600", color: "#1a1a1a" },
+  googleText: { fontFamily: Archivo.Bold, fontSize: 15, color: colors.seaDeep },
 
   appleButton: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#ffffff",
-    borderRadius: 100,
-    paddingVertical: 18,
+    backgroundColor: colors.paper,
+    borderRadius: 29,
+    height: 58,
     marginBottom: 12,
+    shadowColor: colors.ink,
+    shadowOpacity: 0.2,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 3,
   },
-  appleText: { fontSize: 16, fontWeight: "600", color: "#1a1a1a" },
+  appleText: { fontFamily: Archivo.Bold, fontSize: 15, color: colors.seaDeep },
 
   disabled: { opacity: 0.6 },
 
-  divider: { flexDirection: "row", alignItems: "center", marginVertical: 20 },
-  dividerLine: { flex: 1, height: 1, backgroundColor: "rgba(255,255,255,0.25)" },
+  divider: { flexDirection: "row", alignItems: "center", marginVertical: 21 },
+  dividerLine: { flex: 1, height: 1, backgroundColor: colors.frostBorder },
   dividerText: {
-    color: "rgba(255,255,255,0.7)",
-    fontSize: 13,
-    fontWeight: "600",
-    letterSpacing: 1,
-    marginHorizontal: 14,
+    color: colors.cloud,
+    fontFamily: Archivo.SemiBold,
+    fontSize: 10,
+    letterSpacing: 1.2,
+    marginHorizontal: 12,
   },
 
   emailButton: {
-    borderRadius: 100,
-    paddingVertical: 18,
+    borderRadius: 26,
+    height: 52,
     alignItems: "center",
+    justifyContent: "center",
     borderWidth: 1,
-    borderColor: "#ffffff",
+    borderColor: colors.paper,
+    backgroundColor: colors.frost,
   },
-  emailText: { fontSize: 17, fontWeight: "600", color: "#ffffff" },
+  emailText: { fontFamily: Archivo.SemiBold, fontSize: 14, color: colors.paper },
 
   helperText: {
     textAlign: "center",
-    color: "rgba(255,255,255,0.65)",
-    fontSize: 14,
-    marginTop: 20,
+    color: colors.cloud,
+    fontFamily: Archivo.Regular,
+    fontSize: 12,
+    lineHeight: 18,
+    marginTop: 15,
     marginBottom: 16,
   },
 
   signInLink: { alignItems: "center" },
-  signInText: { fontSize: 15, color: "rgba(255,255,255,0.65)" },
-  signInBold: { color: "#ffffff", fontWeight: "600" },
+  signInText: { fontFamily: Archivo.Regular, fontSize: 14, color: colors.paper },
+  signInBold: { fontFamily: Archivo.Medium, color: colors.paper, textDecorationLine: "underline" },
 });

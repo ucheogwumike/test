@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { CaretLeft } from 'phosphor-react-native';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import { logFunctionUsage } from '../../../store/slices/intelligenceSlice';
+import colors from '../../../constants/colors';
+import { CanelaText, Archivo } from '../../../constants/fonts';
 
 const STEPS = [
   {
@@ -62,7 +64,7 @@ export default function GroundingExercise({ onBack }: Props) {
     <View style={styles.container}>
       <View style={styles.header}>
         <TouchableOpacity style={styles.backBtn} onPress={onBack} activeOpacity={0.7}>
-          <Ionicons name="chevron-back" size={22} color="rgba(255,255,255,0.9)" />
+          <CaretLeft size={20} color={colors.paper} weight="regular" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Grounding Exercises</Text>
         <View style={styles.headerSpacer} />
@@ -113,16 +115,16 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: colors.glass,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
+    borderColor: colors.glassBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   headerTitle: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: '#fff',
+    fontFamily: CanelaText.Medium,
+    fontSize: 17,
+    color: colors.paper,
     letterSpacing: 0.2,
   },
   headerSpacer: {
@@ -138,10 +140,10 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: 'rgba(255,255,255,0.18)',
+    backgroundColor: colors.glassBorder,
   },
   progressDotActive: {
-    backgroundColor: 'rgba(255,255,255,0.85)',
+    backgroundColor: colors.paper,
   },
   body: {
     flex: 1,
@@ -151,17 +153,18 @@ const styles = StyleSheet.create({
     gap: 22,
   },
   title: {
-    fontSize: 28,
-    fontWeight: '700',
-    color: '#fff',
+    fontFamily: CanelaText.Medium,
+    fontSize: 24,
+    color: colors.paper,
     textAlign: 'center',
-    lineHeight: 38,
+    lineHeight: 30,
   },
   description: {
-    fontSize: 16,
-    color: 'rgba(255,255,255,0.62)',
+    fontFamily: Archivo.Regular,
+    fontSize: 15,
+    color: colors.cloud,
     textAlign: 'center',
-    lineHeight: 25,
+    lineHeight: 22,
   },
   actions: {
     paddingHorizontal: 24,
@@ -171,19 +174,21 @@ const styles = StyleSheet.create({
   },
   actionBtn: {
     alignSelf: 'stretch',
-    paddingVertical: 16,
-    borderRadius: 50,
-    backgroundColor: 'rgba(255,255,255,0.9)',
+    height: 49,
+    borderRadius: 25,
+    borderWidth: 1,
+    borderColor: colors.paper,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   actionBtnText: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: '#0a1220',
+    fontFamily: Archivo.SemiBold,
+    fontSize: 14,
+    color: colors.paper,
   },
   doneText: {
+    fontFamily: Archivo.Medium,
     fontSize: 14,
-    color: 'rgba(255,255,255,0.45)',
-    fontWeight: '500',
+    color: colors.frostText,
   },
 });

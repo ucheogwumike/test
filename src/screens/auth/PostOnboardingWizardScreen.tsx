@@ -1,0 +1,509 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Animated,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ArrowRight, Check, LinkSimple } from 'phosphor-react-native';
+import { useAppDispatch } from '../../hooks/useAppDispatch';
+import { useAppSelector } from '../../hooks/useAppSelector';
+import { accountApi } from '../../api/account';
+import { confirmAuth, markSetupComplete } from '../../store/slices/authSlice';
+import { redeemReferralCode } from '../../store/slices/referralSlice';
+import { getOnboardingWizardData } from '../../store/onboardingWizardData';
+import type { PostOnboardingWizardScreenProps } from '../../types/navigation';
+import { getThemeById } from '../../constants/themes';
+import EnvironmentDrawer from '../../../components/EnvironmentDrawer';
+import colors from '../../constants/colors';
+import { CanelaText, Archivo } from '../../constants/fonts';
+
+// A short, orienting wizard shown after a successful paywall purchase, right
+// before the person is dropped into the real app. Ported from the
+// Reviel-Mobile-App-Latest reference (components/PostOnboardingScreen.tsx),
+// adapted to this app's navigation, redux and design tokens. Its recap data
+// comes from onboardingWizardData.ts (stashed back in OnboardingLoadingScreen),
+// not route params, since it's reached from Paywall either way.
+
+const TOTAL_STEPS = 7;
+
+const CHECK_IN_OPTIONS = [
+  { value: 'Morning', detail: 'A gentle start to the day' },
+  { value: 'Midday',  detail: 'A pause between things' },
+  { value: 'Evening', detail: 'A quieter look back' },
+  { value: "Don't ask", detail: "I'll be here when you come to me" },
+];
+
+function energyWord(energy: number): string {
+  if (energy >= 70) return 'steady';
+  if (energy >= 40) return 'holding';
+  return 'running low';
+}
+
+function BreathingOrb({ touched, onPress }: { touched: boolean; onPress: () => void }) {
+  const breathe = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const animation = Animated.loop(
+      Animated.sequence([
+        Animated.timing(breathe, { toValue: 1, duration: 2600, useNativeDriver: true }),
+        Animated.timing(breathe, { toValue: 0, duration: 2600, useNativeDriver: true }),
+      ]),
+    );
+    animation.start();
+    return () => animation.stop();
+  }, [breathe]);
+
+  const outerScale   = breathe.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1.12] });
+  const innerScale   = breathe.interpolate({ inputRange: [0, 1], outputRange: [1, 1.18] });
+  const outerOpacity = breathe.interpolate({ inputRange: [0, 1], outputRange: [0.16, 0.5] });
+
+  return (
+    <View style={styles.orbSection}>
+      <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel="Begin a quiet breath"
+        onPress={onPress}
+        activeOpacity={0.85}
+        style={styles.orbPressable}
+      >
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.orbRingOuter, { opacity: outerOpacity, transform: [{ scale: outerScale }] }]}
+        />
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.orbRingInner, { transform: [{ scale: innerScale }] }]}
+        />
+        <View style={[styles.orbCore, touched && { backgroundColor: colors.sand }]} />
+      </TouchableOpacity>
+      <Text style={styles.orbLabel}>{touched ? 'Stay here a moment' : 'Breathe with me'}</Text>
+    </View>
+  );
+}
+
+function PatternHub() {
+  const pulse = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const animation = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 1, duration: 1500, useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 0, duration: 1500, useNativeDriver: true }),
+      ]),
+    );
+    animation.start();
+    return () => animation.stop();
+  }, [pulse]);
+
+  const glowOpacity = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.18, 0.62] });
+  const glowScale   = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.98, 1.035] });
+  const bars = [
+    { height: 28, color: colors.sea },
+    { height: 46, color: colors.sand },
+    { height: 34, color: colors.sea },
+    { height: 58, color: colors.sand },
+    { height: 38, color: colors.sea },
+    { height: 52, color: colors.cloud },
+    { height: 31, color: colors.sea },
+  ];
+
+  return (
+    <View style={styles.patternHub}>
+      <Animated.View
+        pointerEvents="none"
+        style={[styles.patternGlow, { opacity: glowOpacity, transform: [{ scale: glowScale }] }]}
+      />
+      <View style={styles.patternHubHeader}>
+        <Text style={styles.chartLabel}>LOAD VS CAPACITY</Text>
+        <View style={styles.livePill}>
+          <View style={styles.liveDot} />
+          <Text style={styles.liveText}>EARLY DAYS</Text>
+        </View>
+      </View>
+      <View style={styles.chartArea}>
+        <View style={styles.chartGuide} />
+        <View style={styles.barRow}>
+          {bars.map((bar, index) => (
+            <View key={index} style={[styles.chartBar, { height: bar.height, backgroundColor: bar.color }]} />
+          ))}
+        </View>
+      </View>
+      <Text style={styles.chartFootnote}>
+        The grey days are ones you haven't told me about yet. They are unknown, not failures.
+      </Text>
+    </View>
+  );
+}
+
+export default function PostOnboardingWizardScreen({ navigation }: PostOnboardingWizardScreenProps) {
+  const { profession, currentState, energyLevel } = getOnboardingWizardData();
+  const insets = useSafeAreaInsets();
+  const dispatch = useAppDispatch();
+
+  const authState = useAppSelector(s => s.auth);
+  const userId = authState.pendingAuth?.user?.user_id ?? authState.user?.user_id ?? '';
+  const backgroundTheme = useAppSelector(s => s.app.backgroundTheme);
+
+  const [step, setStep] = useState(0);
+  const [checkInTimes, setCheckInTimes] = useState<string[]>(['Evening']);
+  const [orbTouched, setOrbTouched] = useState(false);
+  const [themePickerVisible, setThemePickerVisible] = useState(false);
+
+  const reflection = profession.trim()
+    ? `You told me that ${profession.trim()} has been taking up the most room.`
+    : 'You told me that your days have been taking up the most room.';
+  const detail = `Your energy is ${energyWord(energyLevel)}${
+    currentState ? `, and you're arriving ${currentState.toLowerCase()}` : ''
+  }. I'll keep that in mind without turning it into a score.`;
+
+  const advance = useCallback(() => setStep(current => Math.min(current + 1, TOTAL_STEPS - 1)), []);
+
+  const toggleCheckInTime = (value: string) => {
+    setCheckInTimes(current => {
+      if (value === "Don't ask") {
+        return current.includes(value) ? [] : [value];
+      }
+      const withoutOptOut = current.filter(item => item !== "Don't ask");
+      return withoutOptOut.includes(value)
+        ? withoutOptOut.filter(item => item !== value)
+        : [...withoutOptOut, value];
+    });
+  };
+
+  const eyebrow = [
+    "NOW THAT I'VE HEARD YOU",
+    'ONE SMALL CHOICE',
+    "WHEN WORDS WON'T COME",
+    'YOUR FIRST READING',
+    'YOUR ATMOSPHERE',
+    'THE ACCUMULATED PICTURE',
+    'ONLY IF IT WOULD HELP',
+  ][step];
+
+  const heading = [
+    'Let me say back what I understood.',
+    'When should I check in with you?',
+    'This is your quiet alternative.',
+    'The quiet days are part of the picture.',
+    'Make this space feel like yours.',
+    'Patterns gets clearer with time.',
+    'I can notice more with a connection.',
+  ][step];
+
+  const primaryLabel = [
+    'That sounds right',
+    'Continue',
+    'Got it',
+    'Show me the picture',
+    'Continue',
+    'Keep going',
+    'Connect',
+  ][step];
+
+  const handlePrimary = () => {
+    if (step === 1 && userId) {
+      accountApi.setup({ meta_data: { user_check_in_times: checkInTimes } }).catch(() => {});
+    }
+    if (step === 4) {
+      setThemePickerVisible(true);
+      return;
+    }
+    if (step === TOTAL_STEPS - 1) {
+      navigation.navigate('ConnectSources');
+      return;
+    }
+    advance();
+  };
+
+  // Reached by skipping the last step instead of connecting a source — there's
+  // nothing left after this, so it's what actually drops the person into the
+  // app (see ConnectSourcesScreen's matching skip for the other exit point).
+  const finishOnboarding = () => {
+    dispatch(confirmAuth());
+    dispatch(markSetupComplete());
+    dispatch(redeemReferralCode());
+  };
+
+  const themeCopy = getThemeById(backgroundTheme);
+
+  return (
+    <View style={styles.container}>
+      <View style={styles.overlay} pointerEvents="none" />
+
+      <View style={[styles.shell, { paddingTop: insets.top + 18, paddingBottom: insets.bottom + 16 }]}>
+        <View style={styles.header}>
+          <Text style={styles.logo}>Reviel</Text>
+          <View style={styles.progressWrap}>
+            <View style={styles.progressTrack}>
+              <View style={[styles.progressFill, { width: `${((step + 1) / TOTAL_STEPS) * 100}%` }]} />
+            </View>
+            <Text style={styles.progressText}>{step + 1} / {TOTAL_STEPS}</Text>
+          </View>
+        </View>
+
+        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} bounces={false}>
+          <Text style={styles.eyebrow}>{eyebrow}</Text>
+          <Text style={styles.heading}>{heading}</Text>
+
+          {step === 0 && (
+            <>
+              <View style={styles.reflectCard}>
+                <Text style={styles.reflectText}>{reflection} {detail}</Text>
+              </View>
+              <Text style={styles.body}>
+                From here, we talk when you want to. I'll start noticing what repeats, but I won't
+                pretend to know more than you've told me.
+              </Text>
+            </>
+          )}
+
+          {step === 1 && (
+            <>
+              <Text style={styles.body}>
+                Once a day is plenty. You can move this later, or tell me to stop. Choosing not to be
+                prompted is just as complete.
+              </Text>
+              <View style={styles.optionStack}>
+                {CHECK_IN_OPTIONS.map(option => {
+                  const selected = checkInTimes.includes(option.value);
+                  return (
+                    <TouchableOpacity
+                      key={option.value}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: selected }}
+                      onPress={() => toggleCheckInTime(option.value)}
+                      activeOpacity={0.8}
+                      style={[styles.optionRow, selected && styles.optionRowSelected]}
+                    >
+                      <View style={[styles.checkbox, selected && styles.checkboxSelected]}>
+                        {selected && <Check size={12} color={colors.seaDeep} weight="bold" />}
+                      </View>
+                      <View style={styles.optionCopy}>
+                        <Text style={styles.optionTitle}>{option.value}</Text>
+                        <Text style={styles.optionDetail}>{option.detail}</Text>
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </>
+          )}
+
+          {step === 2 && (
+            <>
+              <BreathingOrb touched={orbTouched} onPress={() => setOrbTouched(current => !current)} />
+              <Text style={styles.body}>
+                Tap the orb whenever you need a place to begin. We start with breathing, and if it
+                does not help, I'll offer one next step instead of a menu.
+              </Text>
+            </>
+          )}
+
+          {step === 3 && (
+            <>
+              <View style={styles.readingCard}>
+                <View style={styles.readingDot} />
+                <Text style={styles.readingText}>
+                  I'm still learning your rhythm. I'll have something useful for you by morning.
+                </Text>
+              </View>
+              <Text style={styles.body}>
+                A reading only appears when there is enough truth to say something honest. There are
+                no locked features, missing-day counts, or setup tasks waiting for you.
+              </Text>
+            </>
+          )}
+
+          {step === 4 && (
+            <>
+              <Text style={styles.body}>
+                Your background can be a moving view, a still place, or just a quiet color. Pick what
+                makes it easier to arrive.
+              </Text>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Choose your background theme"
+                onPress={() => setThemePickerVisible(true)}
+                activeOpacity={0.85}
+                style={styles.themeChoice}
+              >
+                <Text style={styles.themeChoiceEyebrow}>CURRENT ATMOSPHERE</Text>
+                <Text style={styles.themeChoiceTitle}>{themeCopy.title}</Text>
+                <Text style={styles.themeChoiceDetail}>{themeCopy.description}</Text>
+              </TouchableOpacity>
+            </>
+          )}
+
+          {step === 5 && <PatternHub />}
+
+          {step === 6 && (
+            <>
+              <Text style={styles.body}>
+                Right now I can learn from what you tell me. If you connect a source later, I can
+                notice more of the rhythm around you and offer support at the right time.
+              </Text>
+              <View style={styles.connectionCard}>
+                <LinkSimple size={20} color={colors.cloud} weight="duotone" />
+                <View style={styles.connectionCopy}>
+                  <Text style={styles.connectionTitle}>Entirely your call.</Text>
+                  <Text style={styles.connectionDetail}>
+                    Nothing is locked without it, and you can disconnect at any time.
+                  </Text>
+                </View>
+              </View>
+            </>
+          )}
+        </ScrollView>
+
+        <View style={styles.dock}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={primaryLabel}
+            onPress={handlePrimary}
+            activeOpacity={0.85}
+            style={styles.primaryButton}
+          >
+            <Text style={styles.primaryLabel}>{primaryLabel}</Text>
+            <ArrowRight size={18} color={colors.seaDeep} weight="regular" />
+          </TouchableOpacity>
+          {step === TOTAL_STEPS - 1 ? (
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Skip connecting optional sources for now"
+              onPress={finishOnboarding}
+              activeOpacity={0.7}
+              style={styles.secondaryButton}
+            >
+              <Text style={styles.secondaryLabel}>Skip for now</Text>
+            </TouchableOpacity>
+          ) : (
+            <Text style={styles.dockHint}>
+              {step === 1
+                ? checkInTimes.length > 0
+                  ? `Selected: ${checkInTimes.join(', ')}`
+                  : 'No check-in time selected.'
+                : 'You can change this anytime.'}
+            </Text>
+          )}
+        </View>
+      </View>
+
+      <EnvironmentDrawer
+        visible={themePickerVisible}
+        onClose={() => {
+          setThemePickerVisible(false);
+          if (step === 4) advance();
+        }}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: colors.seaDeep, opacity: 0.55 },
+  shell: { flex: 1, paddingHorizontal: 20 },
+
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 32 },
+  logo: { fontFamily: CanelaText.BoldItalic, fontSize: 20, color: colors.paper },
+  progressWrap: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  progressTrack: { width: 48, height: 2, borderRadius: 1, backgroundColor: colors.frostBorder, overflow: 'hidden' },
+  progressFill: { height: '100%', backgroundColor: colors.sand, borderRadius: 1 },
+  progressText: { color: colors.cloud, fontFamily: Archivo.Medium, fontSize: 10, lineHeight: 14, letterSpacing: 0.9 },
+
+  scrollContent: { flexGrow: 1, justifyContent: 'center', paddingVertical: 26 },
+  eyebrow: {
+    color: colors.cloud, fontFamily: Archivo.SemiBold, fontSize: 10, lineHeight: 15,
+    letterSpacing: 1.65, opacity: 0.86, marginBottom: 14,
+  },
+  heading: {
+    color: colors.paper, fontFamily: CanelaText.Medium, fontSize: 36, lineHeight: 41,
+    letterSpacing: -0.5, maxWidth: 348,
+  },
+  body: { color: colors.cloud, fontFamily: Archivo.Regular, fontSize: 14, lineHeight: 21, marginTop: 20, opacity: 0.95 },
+
+  reflectCard: {
+    marginTop: 20, paddingHorizontal: 15, paddingVertical: 16, borderRadius: 15,
+    backgroundColor: colors.frost, borderWidth: 1, borderColor: colors.frostBorder,
+  },
+  reflectText: { color: colors.paper, fontFamily: Archivo.Medium, fontSize: 14, lineHeight: 22 },
+
+  optionStack: { gap: 9, marginTop: 20 },
+  optionRow: {
+    minHeight: 64, paddingHorizontal: 13, borderRadius: 14, borderWidth: 1,
+    borderColor: colors.frostBorder, backgroundColor: colors.frost,
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+  },
+  optionRowSelected: { backgroundColor: colors.frostOption, borderColor: colors.cloud },
+  checkbox: {
+    width: 18, height: 18, borderRadius: 4, borderWidth: 1, borderColor: colors.cloud,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  checkboxSelected: { borderColor: colors.sand, backgroundColor: colors.sand },
+  optionCopy: { flex: 1 },
+  optionTitle: { color: colors.paper, fontFamily: CanelaText.Medium, fontSize: 14, lineHeight: 19 },
+  optionDetail: { color: colors.cloud, fontFamily: Archivo.Regular, fontSize: 11, lineHeight: 16, marginTop: 1 },
+
+  orbSection: { alignItems: 'center', marginTop: 30, marginBottom: 3 },
+  orbPressable: { width: 150, height: 150, alignItems: 'center', justifyContent: 'center' },
+  orbRingOuter: { position: 'absolute', width: 136, height: 136, borderRadius: 68, borderWidth: 1, borderColor: colors.cloud },
+  orbRingInner: {
+    position: 'absolute', width: 96, height: 96, borderRadius: 48,
+    borderWidth: 1, borderColor: colors.cloud, opacity: 0.68,
+  },
+  orbCore: { width: 26, height: 26, borderRadius: 13, backgroundColor: colors.paper },
+  orbLabel: { color: colors.paper, fontFamily: Archivo.SemiBold, fontSize: 11, lineHeight: 16, letterSpacing: 1, marginTop: -1 },
+
+  readingCard: {
+    marginTop: 20, padding: 15, borderRadius: 14, flexDirection: 'row', gap: 10, alignItems: 'flex-start',
+    backgroundColor: colors.frost, borderWidth: 1, borderColor: colors.frostBorder,
+  },
+  readingDot: { width: 7, height: 7, borderRadius: 3.5, marginTop: 6, backgroundColor: colors.sea },
+  readingText: { flex: 1, color: colors.paper, fontFamily: Archivo.Medium, fontSize: 13, lineHeight: 20 },
+
+  patternHub: {
+    overflow: 'hidden', marginTop: 20, borderRadius: 17, padding: 16,
+    backgroundColor: colors.frost, borderWidth: 1, borderColor: colors.frostBorder,
+  },
+  patternGlow: { position: 'absolute', width: 190, height: 190, borderRadius: 95, right: -70, top: -92, backgroundColor: colors.sand },
+  patternHubHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  chartLabel: { color: colors.cloud, fontFamily: Archivo.SemiBold, fontSize: 9, lineHeight: 14, letterSpacing: 1.05 },
+  livePill: { flexDirection: 'row', gap: 5, alignItems: 'center' },
+  liveDot: { width: 5, height: 5, borderRadius: 2.5, backgroundColor: colors.sand },
+  liveText: { color: colors.cloud, fontFamily: Archivo.Medium, fontSize: 8, lineHeight: 12, letterSpacing: 0.7 },
+  chartArea: { height: 87, marginTop: 13, justifyContent: 'flex-end', borderBottomWidth: 1, borderBottomColor: colors.frostBorder },
+  chartGuide: { position: 'absolute', left: 0, right: 0, top: 28, borderTopWidth: 1, borderTopColor: colors.frostBorder, opacity: 0.55 },
+  barRow: { height: 70, flexDirection: 'row', alignItems: 'flex-end', gap: 7 },
+  chartBar: { flex: 1, minWidth: 14, borderTopLeftRadius: 2, borderTopRightRadius: 2 },
+  chartFootnote: { color: colors.cloud, fontFamily: Archivo.Regular, fontSize: 10, lineHeight: 15, marginTop: 12 },
+
+  connectionCard: {
+    marginTop: 22, padding: 15, borderLeftWidth: 2, borderLeftColor: colors.sea,
+    backgroundColor: colors.frost, flexDirection: 'row', gap: 12, alignItems: 'flex-start',
+  },
+  connectionCopy: { flex: 1 },
+  connectionTitle: { color: colors.paper, fontFamily: CanelaText.Medium, fontSize: 14, lineHeight: 19 },
+  connectionDetail: { color: colors.cloud, fontFamily: Archivo.Regular, fontSize: 12, lineHeight: 18, marginTop: 4 },
+
+  themeChoice: {
+    marginTop: 22, padding: 16, borderRadius: 15,
+    backgroundColor: colors.frost, borderWidth: 1, borderColor: colors.frostBorder,
+  },
+  themeChoiceEyebrow: { color: colors.sand, fontFamily: Archivo.SemiBold, fontSize: 9, lineHeight: 13, letterSpacing: 1.1 },
+  themeChoiceTitle: { color: colors.paper, fontFamily: CanelaText.Medium, fontSize: 17, lineHeight: 23, marginTop: 5 },
+  themeChoiceDetail: { color: colors.cloud, fontFamily: Archivo.Regular, fontSize: 12, lineHeight: 18, marginTop: 2 },
+
+  dock: { gap: 10, paddingTop: 10 },
+  primaryButton: {
+    height: 52, borderRadius: 26, backgroundColor: colors.paper,
+    alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 9,
+  },
+  primaryLabel: { color: colors.seaDeep, fontFamily: Archivo.Bold, fontSize: 14, lineHeight: 20 },
+  secondaryButton: { height: 44, alignItems: 'center', justifyContent: 'center' },
+  secondaryLabel: { color: colors.cloud, fontFamily: Archivo.Medium, fontSize: 13, lineHeight: 18 },
+  dockHint: { color: colors.cloud, fontFamily: Archivo.Regular, fontSize: 11, lineHeight: 16, textAlign: 'center', opacity: 0.86 },
+});

@@ -18,7 +18,8 @@ import * as Linking from "expo-linking";
 // import * as Crypto from "expo-crypto";
 
 WebBrowser.maybeCompleteAuthSession();
-import { Ionicons, AntDesign } from "@expo/vector-icons";
+import { Eye, EyeSlash, AppleLogo } from "phosphor-react-native";
+import Svg, { Path } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppDispatch } from "../../hooks/useAppDispatch";
 import { useAppSelector } from "../../hooks/useAppSelector";
@@ -30,6 +31,19 @@ import {
 } from "../../store/slices/authSlice";
 import { oauthApi } from "../../api/auth";
 import type { SignInScreenProps } from "../../types/navigation";
+import colors from "../../constants/colors";
+import { CanelaText, Archivo } from "../../constants/fonts";
+
+function GoogleIcon() {
+  return (
+    <Svg width={20} height={20} viewBox="0 0 18 18" style={{ marginRight: 10 }}>
+      <Path fill="#4285F4" d="M17.64 9.2045c0-.6381-.0573-1.2518-.1636-1.8409H9v3.4814h4.8436c-.2086 1.125-.8427 2.0782-1.7959 2.7164v2.2581h2.9087c1.7018-1.5668 2.6836-3.874 2.6836-6.615z" />
+      <Path fill="#34A853" d="M9 18c2.43 0 4.4673-.806 5.9564-2.1805l-2.9087-2.2581c-.8059.54-1.8368.8591-3.0477.8591-2.3436 0-4.3282-1.5831-5.0359-3.7104H.9573v2.3318C2.4382 15.9832 5.4818 18 9 18z" />
+      <Path fill="#FBBC05" d="M3.9641 10.71c-.18-.54-.2822-1.1168-.2822-1.71s.1023-1.17.2822-1.71V4.9582H.9573C.3477 6.1732 0 7.5477 0 9s.3477 2.8268.9573 4.0418L3.9641 10.71z" />
+      <Path fill="#EA4335" d="M9 3.5795c1.3214 0 2.5077.4541 3.4405 1.346l2.5813-2.5814C13.4632.8918 11.4259 0 9 0 5.4818 0 2.4382 2.0168.9573 4.9582L3.9641 7.29C4.6718 5.1627 6.6564 3.5795 9 3.5795z" />
+    </Svg>
+  );
+}
 
 export default function SignInScreen({ navigation }: SignInScreenProps) {
   const insets = useSafeAreaInsets();
@@ -294,7 +308,7 @@ const handleGoogleSignIn = async () => {
         <TextInput
           style={styles.input}
           placeholder="Enter a valid email address"
-          placeholderTextColor="rgba(255,255,255,0.45)"
+          placeholderTextColor={colors.muted}
           value={email}
           onChangeText={setEmail}
           keyboardType="email-address"
@@ -308,7 +322,7 @@ const handleGoogleSignIn = async () => {
           <TextInput
             style={styles.inputFlex}
             placeholder="Enter your password"
-            placeholderTextColor="rgba(255,255,255,0.45)"
+            placeholderTextColor={colors.muted}
             value={password}
             onChangeText={setPassword}
             secureTextEntry={!showPassword}
@@ -318,11 +332,11 @@ const handleGoogleSignIn = async () => {
             onPress={() => setShowPassword(!showPassword)}
             style={styles.eyeBtn}
           >
-            <Ionicons
-              name={showPassword ? "eye" : "eye-off"}
-              size={20}
-              color="rgba(255,255,255,0.55)"
-            />
+            {showPassword ? (
+              <Eye size={20} color={colors.paper} weight="bold" />
+            ) : (
+              <EyeSlash size={20} color={colors.paper} weight="bold" />
+            )}
           </TouchableOpacity>
         </View>
 
@@ -342,7 +356,7 @@ const handleGoogleSignIn = async () => {
           activeOpacity={0.85}
         >
           {isLoading ? (
-            <ActivityIndicator color="#1b3f6a" />
+            <ActivityIndicator color={colors.sea} />
           ) : (
             <Text style={styles.signInText}>Sign In</Text>
           )}
@@ -364,15 +378,10 @@ const handleGoogleSignIn = async () => {
           activeOpacity={0.8}
         >
           {googleLoading ? (
-            <ActivityIndicator color="#ffffff" />
+            <ActivityIndicator color={colors.seaDeep} />
           ) : (
             <>
-              <AntDesign
-                name="google"
-                size={20}
-                color="#ffffff"
-                style={{ marginRight: 10 }}
-              />
+              <GoogleIcon />
               <Text style={styles.googleText}>Continue with Google</Text>
             </>
           )}
@@ -386,15 +395,10 @@ const handleGoogleSignIn = async () => {
             activeOpacity={0.8}
           >
             {appleLoading ? (
-              <ActivityIndicator color="#ffffff" />
+              <ActivityIndicator color={colors.seaDeep} />
             ) : (
               <>
-                <Ionicons
-                  name="logo-apple"
-                  size={22}
-                  color="#ffffff"
-                  style={{ marginRight: 10 }}
-                />
+                <AppleLogo size={20} color={colors.seaDeep} weight="fill" style={{ marginRight: 10 }} />
                 <Text style={styles.appleText}>Continue with Apple</Text>
               </>
             )}
@@ -416,95 +420,101 @@ const handleGoogleSignIn = async () => {
   );
 }
 
-const INPUT_BG = "rgba(255,255,255,0.14)";
-const INPUT_BORDER = "rgba(255,255,255,0.2)";
-
 const styles = StyleSheet.create({
   container: { flex: 1 },
   overlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: "rgba(4, 12, 28, 0.72)",
+    backgroundColor: colors.seaDeep,
+    opacity: 0.3,
   },
-  inner: { paddingHorizontal: 24 },
+  inner: { paddingHorizontal: 16 },
 
   logo: {
-    width: 110,
-    height: 48,
-    marginBottom: 28,
+    width: 86,
+    height: 37,
+    marginBottom: 24,
   },
 
   title: {
-    fontSize: 30,
-    fontWeight: "800",
-    color: "#ffffff",
+    fontFamily: CanelaText.Medium,
+    fontSize: 24,
+    lineHeight: 30,
+    color: colors.paper,
     marginBottom: 8,
-    letterSpacing: -0.3,
   },
   subtitle: {
-    fontSize: 15,
-    color: "rgba(255,255,255,0.7)",
+    fontFamily: Archivo.Regular,
+    fontSize: 16,
+    lineHeight: 24,
+    color: colors.paper,
     marginBottom: 28,
   },
 
   errorBox: {
-    backgroundColor: "rgba(239,68,68,0.18)",
-    borderRadius: 12,
+    backgroundColor: colors.notificationDangerSurface,
+    borderRadius: colors.radius,
     padding: 12,
     marginBottom: 16,
   },
-  errorText: { color: "#fca5a5", fontSize: 14 },
+  errorText: { color: colors.notificationDanger, fontFamily: Archivo.Regular, fontSize: 14 },
 
   label: {
-    color: "rgba(255,255,255,0.85)",
+    color: colors.paper,
+    fontFamily: Archivo.Medium,
     fontSize: 14,
-    fontWeight: "500",
-    marginBottom: 8,
+    lineHeight: 20,
+    marginBottom: 9,
     marginTop: 16,
   },
   input: {
-    backgroundColor: INPUT_BG,
-    borderRadius: 14,
+    backgroundColor: colors.sea,
+    borderRadius: 24,
+    height: 48,
     paddingHorizontal: 16,
-    paddingVertical: 15,
-    fontSize: 16,
-    color: "#ffffff",
+    fontFamily: Archivo.Regular,
+    fontSize: 14,
+    color: colors.paper,
     borderWidth: 1,
-    borderColor: INPUT_BORDER,
+    borderColor: colors.paper,
   },
   inputRow: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: INPUT_BG,
-    borderRadius: 14,
+    backgroundColor: colors.sea,
+    borderRadius: 24,
+    height: 48,
     borderWidth: 1,
-    borderColor: INPUT_BORDER,
+    borderColor: colors.paper,
   },
   inputFlex: {
     flex: 1,
+    height: "100%",
     paddingHorizontal: 16,
-    paddingVertical: 15,
-    fontSize: 16,
-    color: "#ffffff",
+    fontFamily: Archivo.Regular,
+    fontSize: 14,
+    color: colors.paper,
   },
   eyeBtn: { paddingHorizontal: 14 },
 
   forgotRow: { alignItems: "flex-end", marginTop: 10, marginBottom: 24 },
-  forgotText: { color: "#ffffff", fontSize: 14, fontWeight: "500" },
+  forgotText: { color: colors.paper, fontFamily: Archivo.Medium, fontSize: 14 },
 
   signInButton: {
-    backgroundColor: "#ffffff",
-    borderRadius: 100,
-    paddingVertical: 18,
+    backgroundColor: colors.paper,
+    borderRadius: 24,
+    height: 48,
     alignItems: "center",
+    justifyContent: "center",
     marginBottom: 20,
   },
-  disabled: { opacity: 0.5 },
-  signInText: { fontSize: 17, fontWeight: "600", color: "#1b3f6a" },
+  disabled: { opacity: 0.55 },
+  signInText: { fontFamily: Archivo.Bold, fontSize: 14, color: colors.sea },
 
   divider: { flexDirection: "row", alignItems: "center", marginBottom: 16 },
-  dividerLine: { flex: 1, height: 1, backgroundColor: "rgba(255,255,255,0.2)" },
+  dividerLine: { flex: 1, height: 1, backgroundColor: colors.frostBorder },
   dividerText: {
-    color: "rgba(255,255,255,0.6)",
+    color: colors.paper,
+    fontFamily: Archivo.Regular,
     fontSize: 14,
     marginHorizontal: 12,
   },
@@ -513,29 +523,35 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(255,255,255,0.14)",
-    borderRadius: 100,
-    paddingVertical: 16,
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.2)",
-    marginBottom: 32,
+    backgroundColor: colors.paper,
+    borderRadius: 24,
+    height: 48,
+    marginBottom: 12,
+    shadowColor: colors.ink,
+    shadowOpacity: 0.16,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 2,
   },
-  googleText: { fontSize: 16, fontWeight: "500", color: "#ffffff" },
+  googleText: { fontFamily: Archivo.Bold, fontSize: 14, color: colors.seaDeep },
 
   appleButton: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(255,255,255,0.14)",
-    borderRadius: 100,
-    paddingVertical: 16,
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.2)",
+    backgroundColor: colors.paper,
+    borderRadius: 24,
+    height: 48,
     marginBottom: 32,
+    shadowColor: colors.ink,
+    shadowOpacity: 0.16,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 2,
   },
-  appleText: { fontSize: 16, fontWeight: "500", color: "#ffffff" },
+  appleText: { fontFamily: Archivo.Bold, fontSize: 14, color: colors.seaDeep },
 
   createRow: { alignItems: "center" },
-  createText: { fontSize: 15, color: "rgba(255,255,255,0.65)" },
-  createBold: { color: "#ffffff", fontWeight: "600" },
+  createText: { fontFamily: Archivo.Regular, fontSize: 14, color: colors.paper },
+  createBold: { fontFamily: Archivo.Medium, color: colors.paper, textDecorationLine: "underline" },
 });

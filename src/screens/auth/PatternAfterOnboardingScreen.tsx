@@ -8,17 +8,23 @@ import {
   StatusBar,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import {
+  Brain, Lightning, Moon, Barbell, Clock, Link, Smiley, Users,
+  type IconProps as PhosphorIconProps,
+} from 'phosphor-react-native';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { useAppSelector } from '../../hooks/useAppSelector';
 import { confirmAuth, markSetupComplete } from '../../store/slices/authSlice';
 import type { PatternAfterOnboardingScreenProps } from '../../types/navigation';
 
-import { Canela } from '../../constants/fonts';
+import colors from '../../constants/colors';
+import { CanelaText, Archivo } from '../../constants/fonts';
+import { getEnergyColor } from '../../constants/accentColors';
+
+type IconComp = React.FC<PhosphorIconProps>;
 
 interface InsightItem {
-  icon: string;
-  iconFamily?: 'Ionicons' | 'MaterialCommunityIcons';
+  Icon: IconComp;
   title: string;
   body: string;
   cta: string;
@@ -36,8 +42,7 @@ function buildInsights(stat: Record<string, any>): InsightItem[] {
   // Current emotional state
   if (state) {
     insights.push({
-      icon: 'brain',
-      iconFamily: 'MaterialCommunityIcons',
+      Icon: Brain,
       title: "You're Feeling " + capitalize(state),
       body: `You told me life feels like a lot right now. Come share more whenever you're ready — at your own pace.`,
       cta: 'Go to Presence →',
@@ -47,8 +52,7 @@ function buildInsights(stat: Record<string, any>): InsightItem[] {
   // Energy
   if (energy <= 50) {
     insights.push({
-      icon: 'flash-outline',
-      iconFamily: 'Ionicons',
+      Icon: Lightning,
       title: 'Your energy is running low.',
       body: `You said you're feeling drained, and that can make everything harder to carry.`,
       cta: 'Find your footing →',
@@ -58,8 +62,7 @@ function buildInsights(stat: Record<string, any>): InsightItem[] {
   // Sleep
   if (sleep === 'poor' || sleep === 'barely') {
     insights.push({
-      icon: 'moon-outline',
-      iconFamily: 'Ionicons',
+      Icon: Moon,
       title: "Sleep hasn't come easy.",
       body: `You've been struggling to get the rest your body actually needs.`,
       cta: 'Sleep Support →',
@@ -70,8 +73,7 @@ function buildInsights(stat: Record<string, any>): InsightItem[] {
   if (heaviest.length > 0) {
     const top = heaviest[0];
     insights.push({
-      icon: 'barbell-outline',
-      iconFamily: 'Ionicons',
+      Icon: Barbell,
       title: `${capitalize(top)} has been sitting heavy.`,
       body: `You told me it stays on your mind, even when you're not working.`,
       cta: 'Take a breath →',
@@ -81,8 +83,7 @@ function buildInsights(stat: Record<string, any>): InsightItem[] {
   // Hardest hours
   if (hardestHours) {
     insights.push({
-      icon: 'time-outline',
-      iconFamily: 'Ionicons',
+      Icon: Clock,
       title: `${capitalize(hardestHours)} are hardest for you.`,
       body: `You said that's usually when things feel the heaviest.`,
       cta: 'Go to Presence →',
@@ -98,17 +99,10 @@ function capitalize(s: string): string {
 }
 
 interface PatternTile {
-  icon: string;
-  iconFamily?: 'Ionicons' | 'MaterialCommunityIcons';
+  Icon: IconComp;
   label: string;
   value: string;
   valueColor?: string;
-}
-
-function energyTileColor(value: number): string {
-  if (value <= 33) return '#ff6b6b';
-  if (value <= 66) return '#f2b84b';
-  return '#5fe08c';
 }
 
 function buildPatternTiles(stat: Record<string, any>): PatternTile[] {
@@ -122,22 +116,22 @@ function buildPatternTiles(stat: Record<string, any>): PatternTile[] {
   const supportCircle: string[] = stat.user_support_circle ?? [];
 
   if (state) {
-    tiles.push({ icon: 'happy-outline', label: 'Feeling', value: capitalize(state) });
+    tiles.push({ Icon: Smiley, label: 'Feeling', value: capitalize(state) });
   }
   if (typeof energy === 'number') {
-    tiles.push({ icon: 'flash-outline', label: 'Energy', value: `${energy}`, valueColor: energyTileColor(energy) });
+    tiles.push({ Icon: Lightning, label: 'Energy', value: `${energy}`, valueColor: getEnergyColor(energy) });
   }
   if (sleep) {
-    tiles.push({ icon: 'moon-outline', label: 'Sleep', value: capitalize(sleep) });
+    tiles.push({ Icon: Moon, label: 'Sleep', value: capitalize(sleep) });
   }
   if (heaviest.length > 0) {
-    tiles.push({ icon: 'barbell-outline', label: 'Heaviest', value: capitalize(heaviest[0]) });
+    tiles.push({ Icon: Barbell, label: 'Heaviest', value: capitalize(heaviest[0]) });
   }
   if (hardestHours) {
-    tiles.push({ icon: 'time-outline', label: 'Hardest hours', value: capitalize(hardestHours) });
+    tiles.push({ Icon: Clock, label: 'Hardest hours', value: capitalize(hardestHours) });
   }
   if (supportCircle.length > 0) {
-    tiles.push({ icon: 'people-outline', label: 'Support circle', value: capitalize(supportCircle[0]) });
+    tiles.push({ Icon: Users, label: 'Support circle', value: capitalize(supportCircle[0]) });
   }
 
   return tiles;
@@ -199,11 +193,7 @@ export default function PatternAfterOnboardingScreen({ navigation }: PatternAfte
               {patternTiles.map(tile => (
                 <View key={tile.label} style={styles.tile}>
                   <View style={styles.tileIconWrap}>
-                    {tile.iconFamily === 'MaterialCommunityIcons' ? (
-                      <MaterialCommunityIcons name={tile.icon as any} size={16} color="rgba(255,255,255,0.75)" />
-                    ) : (
-                      <Ionicons name={tile.icon as any} size={16} color="rgba(255,255,255,0.75)" />
-                    )}
+                    <tile.Icon size={16} color={colors.cloud} weight="regular" />
                     <Text style={styles.tileLabel}>{tile.label}</Text>
                   </View>
                   <Text style={[styles.tileValue, tile.valueColor && { color: tile.valueColor }]} numberOfLines={1}>
@@ -222,11 +212,7 @@ export default function PatternAfterOnboardingScreen({ navigation }: PatternAfte
           {insights.map((item, index) => (
             <View key={index} style={styles.insightCard}>
               <View style={styles.insightIconWrap}>
-                {item.iconFamily === 'MaterialCommunityIcons' ? (
-                  <MaterialCommunityIcons name={item.icon as any} size={20} color="#38bdf8" />
-                ) : (
-                  <Ionicons name={item.icon as any} size={20} color="#38bdf8" />
-                )}
+                <item.Icon size={20} color={colors.notificationInfo} weight="regular" />
               </View>
               <View style={styles.insightBody}>
                 <Text style={styles.insightTitle}>{item.title}</Text>
@@ -239,7 +225,7 @@ export default function PatternAfterOnboardingScreen({ navigation }: PatternAfte
           {/* Connect integrations card */}
           <View style={[styles.insightCard, styles.connectCard]}>
             <View style={[styles.insightIconWrap, styles.connectCardIconWrap]}>
-              <Ionicons name="link-outline" size={20} color="#38bdf8" />
+              <Link size={20} color={colors.seaDeep} weight="regular" />
             </View>
             <View style={styles.insightBody}>
               <Text style={styles.insightTitle}>Go deeper, when you're ready.</Text>
@@ -280,41 +266,42 @@ const styles = StyleSheet.create({
   },
 
   screenLabel: {
+    fontFamily: CanelaText.Medium,
     fontSize: 22,
-    fontWeight: '700',
-    color: '#ffffff',
+    color: colors.paper,
     marginBottom: 20,
   },
 
   eyebrow: {
+    fontFamily: Archivo.Bold,
     fontSize: 11,
-    fontWeight: '700',
     letterSpacing: 1.8,
-    color: 'rgba(255,255,255,0.55)',
+    color: colors.notificationInfo,
     marginBottom: 10,
   },
 
   heading: {
-    fontFamily: 'Canela-Regular',
-    fontSize: 36,
-    color: '#ffffff',
-    lineHeight: 42,
-    letterSpacing: -0.5,
+    fontFamily: CanelaText.Medium,
+    fontSize: 32,
+    color: colors.paper,
+    lineHeight: 38,
+    letterSpacing: -0.3,
     marginBottom: 16,
   },
 
   summary: {
+    fontFamily: Archivo.Regular,
     fontSize: 15,
     lineHeight: 23,
-    color: 'rgba(255,255,255,0.72)',
+    color: colors.cloud,
     marginBottom: 28,
   },
 
   sectionLabel: {
+    fontFamily: Archivo.Bold,
     fontSize: 11,
-    fontWeight: '700',
     letterSpacing: 1.8,
-    color: 'rgba(255,255,255,0.55)',
+    color: colors.frostText,
     marginBottom: 14,
   },
 
@@ -328,9 +315,9 @@ const styles = StyleSheet.create({
 
   tile: {
     width: '47.5%',
-    backgroundColor: 'rgba(255,255,255,0.07)',
+    backgroundColor: colors.glass,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: colors.glassSeaBorder,
     borderRadius: 14,
     padding: 14,
     gap: 8,
@@ -343,16 +330,16 @@ const styles = StyleSheet.create({
   },
 
   tileLabel: {
+    fontFamily: Archivo.SemiBold,
     fontSize: 11,
-    fontWeight: '600',
     letterSpacing: 0.4,
-    color: 'rgba(255,255,255,0.55)',
+    color: colors.frostText,
   },
 
   tileValue: {
+    fontFamily: CanelaText.Medium,
     fontSize: 17,
-    fontWeight: '700',
-    color: '#ffffff',
+    color: colors.paper,
   },
 
   // ── Insight cards ────────────────────────────────────────────────────────────
@@ -363,9 +350,9 @@ const styles = StyleSheet.create({
   insightCard: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    backgroundColor: 'rgba(255,255,255,0.07)',
+    backgroundColor: colors.glass,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: colors.glassSeaBorder,
     borderRadius: 16,
     padding: 16,
     gap: 14,
@@ -379,14 +366,14 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: colors.glassStrong,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
 
   connectCardIconWrap: {
-    backgroundColor: '#ffffff',
+    backgroundColor: colors.paper,
   },
 
   insightBody: {
@@ -395,22 +382,23 @@ const styles = StyleSheet.create({
   },
 
   insightTitle: {
+    fontFamily: CanelaText.Medium,
     fontSize: 15,
-    fontWeight: '700',
-    color: '#ffffff',
+    color: colors.paper,
     lineHeight: 21,
   },
 
   insightBodyText: {
+    fontFamily: Archivo.Regular,
     fontSize: 13,
-    color: 'rgba(255,255,255,0.62)',
+    color: colors.cloud,
     lineHeight: 19,
   },
 
   insightCta: {
+    fontFamily: Archivo.Medium,
     fontSize: 13,
-    fontWeight: '500',
-    color: '#38bdf8',
+    color: colors.notificationInfo,
     marginTop: 2,
   },
 
@@ -422,19 +410,20 @@ const styles = StyleSheet.create({
     right: 0,
     paddingHorizontal: 20,
     paddingTop: 16,
-    backgroundColor: 'rgba(4,12,28,0.7)',
+    backgroundColor: colors.notificationPanel,
   },
 
   connectBtn: {
-    backgroundColor: '#ffffff',
-    borderRadius: 100,
-    paddingVertical: 18,
+    backgroundColor: colors.paper,
+    borderRadius: 24,
+    height: 48,
     alignItems: 'center',
+    justifyContent: 'center',
   },
 
   connectBtnText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#123d60',
+    fontFamily: Archivo.Bold,
+    fontSize: 14,
+    color: colors.sea,
   },
 });

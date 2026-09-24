@@ -1,9 +1,13 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { THEME_OPTIONS, DEFAULT_THEME_ID, type ThemeId } from '../../constants/themes';
 
-export type BackgroundTheme = 'ocean' | 'forest' | 'waterfall' | 'mountain' | 'desert';
+// Kept as an alias (rather than renaming the field/thunks/AsyncStorage key
+// below) so every existing caller of `state.app.backgroundTheme` and the
+// background-theme thunks keeps working unchanged now that the catalog has
+// grown from 5 video themes to the full nature/space/art/color set.
+export type BackgroundTheme = ThemeId;
 
-const BACKGROUND_THEMES: BackgroundTheme[] = ['ocean', 'forest', 'waterfall', 'mountain', 'desert'];
 const BACKGROUND_KEY = '@reviel/backgroundTheme';
 
 interface AppState {
@@ -16,7 +20,7 @@ interface AppState {
 const initialState: AppState = {
   isOnboarded: false,
   theme: 'dark',
-  backgroundTheme: 'ocean',
+  backgroundTheme: DEFAULT_THEME_ID,
   backgroundLoading: false,
 };
 
@@ -24,8 +28,8 @@ export const hydrateBackgroundTheme = createAsyncThunk(
   'app/hydrateBackgroundTheme',
   async (): Promise<BackgroundTheme> => {
     const saved = await AsyncStorage.getItem(BACKGROUND_KEY);
-    if (saved && BACKGROUND_THEMES.includes(saved as BackgroundTheme)) return saved as BackgroundTheme;
-    return 'ocean';
+    if (saved && THEME_OPTIONS.some(t => t.id === saved)) return saved as BackgroundTheme;
+    return DEFAULT_THEME_ID;
   }
 );
 

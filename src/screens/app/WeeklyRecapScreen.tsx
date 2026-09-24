@@ -4,14 +4,15 @@ import {
   Share, ActivityIndicator, ScrollView,
 } from 'react-native';
 import type { StyleProp, TextStyle } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { CaretLeft, CaretRight, X as XIcon } from 'phosphor-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path, Line, Circle } from 'react-native-svg';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { StatusBar } from 'expo-status-bar';
-import { Canela, CanelaText } from '../../constants/fonts';
+import { Canela, CanelaText, Archivo } from '../../constants/fonts';
+import colors from '../../constants/colors';
 import type { AppStackParamList } from '../../types/navigation';
 import type {
   WeeklyReflection, WeeklyReflectionDay, WeeklyReflectionEnergyLevel,
@@ -562,11 +563,11 @@ export default function WeeklyRecapScreen() {
         <View style={styles.navArrows} pointerEvents="box-none">
           {index > 0 && (
             <TouchableOpacity style={[styles.navBtn, styles.navBtnLeft]} onPress={goPrev} activeOpacity={0.8}>
-              <Ionicons name="chevron-back" size={22} color="#fff" />
+              <CaretLeft size={20} color={colors.paper} weight="bold" />
             </TouchableOpacity>
           )}
           <TouchableOpacity style={[styles.navBtn, styles.navBtnRight]} onPress={goNext} activeOpacity={0.8}>
-            <Ionicons name="chevron-forward" size={22} color="#fff" />
+            <CaretRight size={20} color={colors.paper} weight="bold" />
           </TouchableOpacity>
         </View>
       )}
@@ -580,7 +581,7 @@ export default function WeeklyRecapScreen() {
             resizeMode="contain"
           />
           <TouchableOpacity style={styles.closeBtn} onPress={close} activeOpacity={0.8}>
-            <Ionicons name="close" size={20} color="#fff" />
+            <XIcon size={18} color={colors.paper} weight="regular" />
           </TouchableOpacity>
         </View>
         <View style={styles.progressRow}>
@@ -621,7 +622,8 @@ const styles = StyleSheet.create({
   },
   navBtn: {
     position: 'absolute', width: 42, height: 42, borderRadius: 21,
-    backgroundColor: 'rgba(0,0,0,0.28)', alignItems: 'center', justifyContent: 'center',
+    backgroundColor: colors.glass, borderWidth: 1, borderColor: colors.glassBorder,
+    alignItems: 'center', justifyContent: 'center',
   },
   navBtnLeft: { left: 10 },
   navBtnRight: { right: 10 },
@@ -637,7 +639,7 @@ const styles = StyleSheet.create({
   logo: { width: 96, height: 40 },
   closeBtn: {
     width: 38, height: 38, borderRadius: 19,
-    backgroundColor: 'rgba(0,0,0,0.35)',
+    backgroundColor: colors.glass, borderWidth: 1, borderColor: colors.glassBorder,
     alignItems: 'center', justifyContent: 'center',
   },
   progressRow: { flexDirection: 'row', gap: 6, marginTop: 24 },
@@ -649,13 +651,13 @@ const styles = StyleSheet.create({
 
   // shared text
   eyebrow: {
-    fontSize: 13, fontFamily: CanelaText.Bold, color: 'rgba(255,255,255,0.75)',
-    letterSpacing: 1.4, marginBottom: 24,marginTop: 10,
+    fontSize: 12, fontFamily: Archivo.SemiBold, color: 'rgba(255,255,255,0.75)',
+    letterSpacing: 1.4, marginBottom: 24, marginTop: 10,
   },
   heading: { fontSize: 34, fontFamily: CanelaText.Regular, color: '#fff', lineHeight: 40 },
   headingSub: {
-    fontSize: 17, fontFamily: CanelaText.Regular, color: 'rgba(255,255,255,0.85)',
-    lineHeight: 24, marginTop: 14,
+    fontSize: 16, fontFamily: Archivo.Regular, color: 'rgba(255,255,255,0.85)',
+    lineHeight: 23, marginTop: 14,
   },
   bigQuote: {
     fontSize: 33, fontFamily: CanelaText.Regular, color: '#fff', lineHeight: 46,
@@ -663,8 +665,8 @@ const styles = StyleSheet.create({
   quoteNarrow: { maxWidth: 345 },
   serifTitle: { fontSize: 40, fontFamily: CanelaText.Regular, color: '#fff', marginTop: 4 },
   serifSub: {
-    fontSize: 18, fontFamily: CanelaText.Regular, color: 'rgba(255,255,255,0.9)',
-    lineHeight: 26, marginTop: 12, marginBottom: 20,
+    fontSize: 16, fontFamily: Archivo.Regular, color: 'rgba(255,255,255,0.9)',
+    lineHeight: 24, marginTop: 12, marginBottom: 20,
   },
   // cover
   coverDisplay: { fontSize: 72, fontFamily: CanelaText.Regular, color: '#fff', lineHeight: 78 },
@@ -672,9 +674,9 @@ const styles = StyleSheet.create({
   // everything in between
   dayStack: { gap: 4 },
   dayCard: { borderRadius: 14, padding: 18 },
-  dayName: { fontSize: 24, fontFamily: CanelaText.Bold, color: '#fff' },
+  dayName: { fontSize: 22, fontFamily: CanelaText.Medium, color: '#fff' },
   dayRule: { width: 44, height: 3, borderRadius: 2, marginTop: 8, marginBottom: 14 },
-  dayText: { fontSize: 15, fontFamily: CanelaText.Regular, color: 'rgba(255,255,255,0.92)', lineHeight: 22 },
+  dayText: { fontSize: 15, fontFamily: Archivo.Regular, color: 'rgba(255,255,255,0.92)', lineHeight: 22 },
 
   // energy bars
   barRow: { flexDirection: 'row', alignItems: 'flex-end', height: 220, gap: 8 },
@@ -682,13 +684,13 @@ const styles = StyleSheet.create({
   barTrack: { flex: 1, width: '100%', justifyContent: 'flex-end' },
   bar: { width: '100%', borderRadius: 6 },
   barLabel: {
-    fontSize: 12, fontFamily: CanelaText.Medium, color: 'rgba(255,255,255,0.7)', marginTop: 8,
+    fontSize: 12, fontFamily: Archivo.Medium, color: 'rgba(255,255,255,0.7)', marginTop: 8,
   },
   barDivider: { height: 1, backgroundColor: 'rgba(255,255,255,0.25)', marginVertical: 16 },
   legendWrap: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 14 },
   legendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   legendDot: { width: 9, height: 9, borderRadius: 5 },
-  legendText: { fontSize: 13, fontFamily: CanelaText.Regular, color: 'rgba(255,255,255,0.85)' },
+  legendText: { fontSize: 13, fontFamily: Archivo.Regular, color: 'rgba(255,255,255,0.85)' },
 
   // pie
   chartCard: {
@@ -697,11 +699,11 @@ const styles = StyleSheet.create({
   },
   pieLegend: { flexDirection: 'row', justifyContent: 'center', gap: 18 },
   pieStats: { gap: 4 },
-  pieStat: { fontSize: 15, fontFamily: CanelaText.Medium },
+  pieStat: { fontSize: 15, fontFamily: Archivo.Medium },
 
   // top regulator
   megaStat: { fontSize: 96, fontFamily: CanelaText.Bold, color: '#fff', lineHeight: 100 },
-  megaSub: { fontSize: 18, fontFamily: CanelaText.Regular, color: 'rgba(255,255,255,0.85)', marginBottom: 24 },
+  megaSub: { fontSize: 17, fontFamily: Archivo.Regular, color: 'rgba(255,255,255,0.85)', marginBottom: 24 },
   megaHead: { fontSize: 52, fontFamily: CanelaText.Bold, color: '#fff', lineHeight: 58 },
   pill: {
     flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start',
@@ -709,7 +711,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16, paddingVertical: 10, marginTop: 22,
   },
   pillDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#E4703A' },
-  pillText: { fontSize: 15, fontFamily: CanelaText.Medium, color: '#fff' },
+  pillText: { fontSize: 14, fontFamily: Archivo.Medium, color: '#fff' },
 
   // reached out network
   node: { position: 'absolute', width: 60, alignItems: 'center' },
@@ -718,11 +720,11 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.3)', alignItems: 'center', justifyContent: 'center',
   },
   nodeLetter: { fontSize: 22, fontFamily: CanelaText.Bold },
-  nodeName: { fontSize: 15, fontFamily: CanelaText.Medium, color: '#fff', marginTop: 8 },
-  nodeRole: { fontSize: 12, fontFamily: CanelaText.Regular, color: 'rgba(255,255,255,0.55)', marginTop: 2 },
+  nodeName: { fontSize: 14, fontFamily: Archivo.SemiBold, color: '#fff', marginTop: 8 },
+  nodeRole: { fontSize: 12, fontFamily: Archivo.Regular, color: 'rgba(255,255,255,0.55)', marginTop: 2 },
   youLabel: {
     position: 'absolute', width: 60, textAlign: 'center',
-    fontSize: 15, fontFamily: CanelaText.Bold, color: '#fff',
+    fontSize: 14, fontFamily: Archivo.SemiBold, color: '#fff',
   },
 
   // notices
@@ -731,16 +733,16 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start', backgroundColor: '#fff', borderRadius: 18,
     paddingHorizontal: 16, paddingVertical: 8,
   },
-  anchorBadgeText: { fontSize: 13, fontFamily: CanelaText.Bold, color: '#1D4838', letterSpacing: 0.6 },
+  anchorBadgeText: { fontSize: 12, fontFamily: Archivo.Bold, color: '#1D4838', letterSpacing: 0.6 },
   anchorTitle: { fontSize: 34, fontFamily: CanelaText.Bold, color: '#fff', lineHeight: 40 },
-  anchorBody: { fontSize: 17, fontFamily: CanelaText.Regular, color: 'rgba(255,255,255,0.9)', lineHeight: 25 },
+  anchorBody: { fontSize: 16, fontFamily: Archivo.Regular, color: 'rgba(255,255,255,0.9)', lineHeight: 24 },
   shareBtn: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10,
     backgroundColor: '#fff', borderRadius: 50, paddingVertical: 18, marginTop: 8,
   },
-  shareText: { fontSize: 17, fontFamily: CanelaText.Bold, color: '#1D4838' },
+  shareText: { fontSize: 16, fontFamily: Archivo.Bold, color: '#1D4838' },
   shareCaption: {
-    fontSize: 14, fontFamily: CanelaText.Regular, color: 'rgba(255,255,255,0.75)',
+    fontSize: 13, fontFamily: Archivo.Regular, color: 'rgba(255,255,255,0.75)',
     textAlign: 'center', marginTop: 16,
   },
 });

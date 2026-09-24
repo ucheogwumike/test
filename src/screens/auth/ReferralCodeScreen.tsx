@@ -8,6 +8,8 @@ import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { useAppSelector } from '../../hooks/useAppSelector';
 import { validateReferralCode, clearReferralCode } from '../../store/slices/referralSlice';
 import type { ReferralCodeScreenProps } from '../../types/navigation';
+import colors from '../../constants/colors';
+import { CanelaText, Archivo } from '../../constants/fonts';
 
 export default function ReferralCodeScreen({ navigation }: ReferralCodeScreenProps) {
   const insets = useSafeAreaInsets();
@@ -52,7 +54,7 @@ export default function ReferralCodeScreen({ navigation }: ReferralCodeScreenPro
               <TextInput
                 style={styles.underlineInput}
                 placeholder="Referral code"
-                placeholderTextColor="rgba(255,255,255,0.4)"
+                placeholderTextColor={colors.muted}
                 value={input}
                 onChangeText={onChangeInput}
                 autoCapitalize="characters"
@@ -78,7 +80,7 @@ export default function ReferralCodeScreen({ navigation }: ReferralCodeScreenPro
               activeOpacity={0.85}
             >
               {validateLoading
-                ? <ActivityIndicator color="#1b3f6a" />
+                ? <ActivityIndicator color={colors.sea} />
                 : <Text style={styles.primaryBtnText}>Continue</Text>}
             </TouchableOpacity>
             {!!input.trim() && (
@@ -95,55 +97,58 @@ export default function ReferralCodeScreen({ navigation }: ReferralCodeScreenPro
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(4, 12, 28, 0.55)' },
+  overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: colors.seaDeep, opacity: 0.3 },
   kav: { flex: 1 },
-  content: { flex: 1, paddingHorizontal: 22, justifyContent: 'space-between' },
+  content: { flex: 1, paddingHorizontal: 16, justifyContent: 'space-between' },
 
   body: { flex: 1, justifyContent: 'center' },
   eyebrow: {
+    fontFamily: Archivo.SemiBold,
     fontSize: 12,
-    fontWeight: '600',
     letterSpacing: 2.5,
-    color: 'rgba(255,255,255,0.55)',
+    color: colors.frostText,
     marginBottom: 14,
   },
   heading: {
-    fontSize: 30,
-    fontWeight: '800',
-    color: '#ffffff',
-    letterSpacing: -0.5,
+    fontFamily: CanelaText.Medium,
+    fontSize: 28,
+    color: colors.paper,
+    letterSpacing: -0.3,
     marginBottom: 12,
   },
   subtitle: {
+    fontFamily: Archivo.Regular,
     fontSize: 15,
     lineHeight: 22,
-    color: 'rgba(255,255,255,0.72)',
+    color: colors.cloud,
     marginBottom: 32,
   },
 
   fieldBlock: { gap: 4 },
   underlineInput: {
+    fontFamily: Archivo.Medium,
     fontSize: 20,
-    color: '#ffffff',
+    color: colors.paper,
     paddingVertical: 8,
     letterSpacing: 1,
   },
   underline: {
     height: 1,
-    backgroundColor: 'rgba(255,255,255,0.3)',
+    backgroundColor: colors.glassBorder,
     marginBottom: 10,
   },
-  errorText: { fontSize: 13, color: '#ff8a80' },
-  successText: { fontSize: 13, color: '#8ee6a8' },
+  errorText: { fontFamily: Archivo.Regular, fontSize: 13, color: colors.notificationDanger },
+  successText: { fontFamily: Archivo.Regular, fontSize: 13, color: colors.success },
 
   footer: { gap: 8 },
   primaryBtn: {
-    backgroundColor: '#ffffff',
-    borderRadius: 100,
-    paddingVertical: 18,
+    backgroundColor: colors.paper,
+    borderRadius: 24,
+    height: 48,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  primaryBtnText: { fontSize: 17, fontWeight: '600', color: '#1b3f6a' },
+  primaryBtnText: { fontFamily: Archivo.Bold, fontSize: 14, color: colors.sea },
   skipBtn: { alignItems: 'center', paddingVertical: 10 },
-  skipText: { fontSize: 14, fontWeight: '600', color: 'rgba(255,255,255,0.5)' },
+  skipText: { fontFamily: Archivo.SemiBold, fontSize: 14, color: colors.frostText },
 });

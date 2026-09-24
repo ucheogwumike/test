@@ -2,6 +2,8 @@ import React from 'react';
 import {
   Modal, View, Text, TouchableOpacity, StyleSheet, Pressable,
 } from 'react-native';
+import colors from '../constants/colors';
+import { CanelaText, Archivo } from '../constants/fonts';
 
 export interface ModalButton {
   label: string;
@@ -52,40 +54,41 @@ export default function AppModal({ visible, title, message, buttons, onDismiss }
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.65)',
+    backgroundColor: colors.modalBackdrop,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 32,
   },
   card: {
     width: '100%',
-    backgroundColor: '#111d35',
-    borderRadius: 20,
+    backgroundColor: colors.ink,
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
+    borderColor: colors.frostBorder,
     overflow: 'hidden',
   },
   title: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: '#ffffff',
+    fontFamily: CanelaText.Medium,
+    fontSize: 18,
+    color: colors.paper,
     textAlign: 'center',
     paddingTop: 24,
     paddingHorizontal: 20,
     paddingBottom: 6,
   },
   message: {
+    fontFamily: Archivo.Regular,
     fontSize: 14,
-    color: 'rgba(255,255,255,0.6)',
+    color: colors.cloud,
     textAlign: 'center',
     paddingHorizontal: 20,
     paddingBottom: 24,
-    lineHeight: 20,
+    lineHeight: 21,
   },
   btnRow: {
     flexDirection: 'row',
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.1)',
+    borderTopColor: colors.frostBorder,
   },
   btn: {
     flex: 1,
@@ -95,18 +98,18 @@ const styles = StyleSheet.create({
   },
   btnDivider: {
     borderRightWidth: 1,
-    borderRightColor: 'rgba(255,255,255,0.1)',
+    borderRightColor: colors.frostBorder,
   },
   btnText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#ffffff',
+    fontFamily: Archivo.SemiBold,
+    fontSize: 15,
+    color: colors.paper,
   },
   btnTextCancel: {
-    color: 'rgba(255,255,255,0.5)',
-    fontWeight: '400',
+    fontFamily: Archivo.Regular,
+    color: colors.cloud,
   },
   btnTextDestructive: {
-    color: '#ff6464',
+    color: colors.sand,
   },
 });

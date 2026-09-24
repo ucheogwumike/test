@@ -1,47 +1,50 @@
 import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Waves, RadioButton, Heart, Moon, Users, CaretRight, type IconProps as PhosphorIconProps } from 'phosphor-react-native';
 import BreathingExercise from '../resources/BreathingExercise';
 import GroundingExercise from '../resources/GroundingExercise';
 import CopingExercise    from '../resources/CopingExercise';
 import SleepSupport      from '../resources/SleepSupport';
 import ReachOutExercise  from '../resources/ReachOutExercise';
+import colors from '../../../constants/colors';
+import { CanelaText, Archivo } from '../../../constants/fonts';
 
 type ResourceView = 'list' | 'breathing' | 'grounding' | 'coping' | 'sleep' | 'reachout';
+type IconComp = React.FC<PhosphorIconProps>;
 
 const RESOURCES: {
   id: Exclude<ResourceView, 'list'>;
-  icon: keyof typeof Ionicons.glyphMap;
+  Icon: IconComp;
   title: string;
   description: string;
 }[] = [
   {
     id: 'breathing',
-    icon: 'flower-outline',
+    Icon: Waves,
     title: 'Breathing Exercises',
     description: 'Slow your breath, calm your mind.',
   },
   {
     id: 'grounding',
-    icon: 'leaf-outline',
+    Icon: RadioButton,
     title: 'Grounding Exercises',
     description: 'Come back to the present moment.',
   },
   {
     id: 'coping',
-    icon: 'body-outline',
+    Icon: Heart,
     title: 'Coping Exercises',
     description: 'Release tension with gentle movement.',
   },
   {
     id: 'sleep',
-    icon: 'moon-outline',
+    Icon: Moon,
     title: 'Sleep Support',
     description: 'Soothing sounds for rest and sleep.',
   },
   {
     id: 'reachout',
-    icon: 'people-outline',
+    Icon: Users,
     title: 'Reach Out',
     description: 'Some moments are too big for an app. We\'ll help you find the words.',
   },
@@ -78,7 +81,7 @@ export default function ResourcesTab({ initialView, initialBreathingDuration, on
         </Text>
 
         <View style={styles.cards}>
-          {RESOURCES.map(({ id, icon, title, description }) => (
+          {RESOURCES.map(({ id, Icon, title, description }) => (
             <TouchableOpacity
               key={id}
               style={styles.card}
@@ -86,17 +89,13 @@ export default function ResourcesTab({ initialView, initialBreathingDuration, on
               activeOpacity={0.75}
             >
               <View style={styles.cardIcon}>
-                <Ionicons name={icon} size={22} color="rgba(255,255,255,0.9)" />
+                <Icon size={22} color={colors.cloud} weight="regular" />
               </View>
               <View style={styles.cardText}>
                 <Text style={styles.cardTitle}>{title}</Text>
                 <Text style={styles.cardDesc}>{description}</Text>
               </View>
-              <Ionicons
-                name="chevron-forward"
-                size={18}
-                color="rgba(255,255,255,0.28)"
-              />
+              <CaretRight size={18} color={colors.frostText} weight="bold" />
             </TouchableOpacity>
           ))}
         </View>
@@ -110,19 +109,20 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: 32,
   },
   title: {
-    fontSize: 28,
-    fontWeight: '700',
-    color: '#fff',
+    fontFamily: CanelaText.Medium,
+    fontSize: 26,
+    color: colors.paper,
     marginBottom: 6,
   },
   subtitle: {
+    fontFamily: Archivo.Regular,
     fontSize: 14,
-    color: 'rgba(255,255,255,0.48)',
+    color: colors.cloud,
     lineHeight: 21,
     marginBottom: 28,
   },
@@ -133,20 +133,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
-    backgroundColor: 'rgba(255,255,255,0.07)',
+    minHeight: 78,
+    backgroundColor: colors.frostOption,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-    borderRadius: 18,
-    paddingHorizontal: 16,
-    paddingVertical: 16,
+    borderColor: colors.frostBorder,
+    borderRadius: 7,
+    paddingHorizontal: 15,
+    paddingVertical: 11,
   },
   cardIcon: {
     width: 46,
     height: 46,
-    borderRadius: 23,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
+    borderRadius: 10,
+    backgroundColor: colors.frost,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -155,12 +154,14 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   cardTitle: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#fff',
+    fontFamily: CanelaText.Medium,
+    fontSize: 15,
+    color: colors.paper,
   },
   cardDesc: {
-    fontSize: 13,
-    color: 'rgba(255,255,255,0.48)',
+    fontFamily: Archivo.Regular,
+    fontSize: 12,
+    lineHeight: 17,
+    color: colors.paper,
   },
 });

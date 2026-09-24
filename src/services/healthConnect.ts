@@ -3,6 +3,7 @@ import {
   readRecords,
   aggregateRecord,
   aggregateGroupByPeriod,
+  aggregateGroupByDuration,
   getSdkStatus,
   SdkAvailabilityStatus,
   getGrantedPermissions,
@@ -12,13 +13,19 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type {
   HRVData, StepsData, SleepData, HeartRateData, SleepStageMinutes, DailySteps,
+  SleepDay, RestingHRDay, StepDayCurve,
 } from '../types/api';
+import { addLocalDays, localDateKey, parseLocalDate, startOfLocalDay } from '../utils/dates';
+
+const RESTING_HR_PERMISSION = { accessType: 'read' as const, recordType: 'RestingHeartRate' as const };
+const RESTING_HR_PROMPTED_KEY = 'reviel_hc_resting_hr_prompted';
 
 const HEALTH_CONNECT_PERMISSIONS = [
   { accessType: 'read' as const, recordType: 'Steps' as const },
   { accessType: 'read' as const, recordType: 'SleepSession' as const },
   { accessType: 'read' as const, recordType: 'HeartRate' as const },
   { accessType: 'read' as const, recordType: 'HeartRateVariabilityRmssd' as const },
+  RESTING_HR_PERMISSION,
 ];
 
 const TAG = '[HealthConnect]';
@@ -44,6 +51,21 @@ export async function requestPermissions(): Promise<void> {
   if (!(await ensureInitialized())) return;
   const result = await requestPermission(HEALTH_CONNECT_PERMISSIONS);
   console.log(`${TAG} requestPermission() -> `, JSON.stringify(result));
+}
+
+/**
+ * For people who connected before resting heart rate was added: ask for just
+ * that one permission, once. checkPermissions() deliberately doesn't require
+ * it, so nobody is reported as disconnected for lacking it.
+ */
+export async function ensureRestingHeartRateAccess(): Promise<boolean> {
+  if (!(await ensureInitialized())) return false;
+  const has = (await getGrantedPermissions()).some(p => p.recordType === 'RestingHeartRate');
+  if (has) return true;
+  if (await AsyncStorage.getItem(RESTING_HR_PROMPTED_KEY)) return false;
+  await AsyncStorage.setItem(RESTING_HR_PROMPTED_KEY, '1');
+  const granted = await requestPermission([RESTING_HR_PERMISSION]);
+  return granted.some(p => p.recordType === 'RestingHeartRate');
 }
 
 export async function revokePermissions(): Promise<void> {
@@ -155,9 +177,11 @@ export async function detectPrimaryOrigin(days = 14): Promise<string | null> {
  * Builds resilient date bounds mapping precisely to the user's local day sequence
  */
 function getLocalDayBounds(dateString: string) {
-  const start = new Date(dateString);
+  // parseLocalDate, not new Date(dateString): a date-only string parses as UTC
+  // midnight, which is the previous evening for anyone west of UTC.
+  const start = parseLocalDate(dateString);
   start.setHours(0,0,0,0);
-  const end = new Date(dateString);
+  const end = parseLocalDate(dateString);
   end.setHours(23,59,59,999);
   return { startTime: start.toISOString(), endTime: end.toISOString() };
 }
@@ -202,7 +226,7 @@ export async function readSteps(days: number = 7): Promise<StepsData | null> {
   if (!(await ensureInitialized())) return null;
   // "Today" (days <= 1) → the local calendar day, midnight→23:59:59.999 in the
   // device's time zone; multi-day history → midnight-anchored range.
-  const { startTime, endTime } = days <= 1 ? getLocalDayBounds(new Date().toISOString()) : rangeFor(days);
+  const { startTime, endTime } = days <= 1 ? getLocalDayBounds(localDateKey()) : rangeFor(days);
   const dataOriginFilter = await originFilter();
   console.log(`${TAG} readSteps range=${startTime} -> ${endTime} origin=${dataOriginFilter?.[0] ?? 'ALL'}`);
 
@@ -227,7 +251,10 @@ export async function readSteps(days: number = 7): Promise<StepsData | null> {
         timeRangeSlicer: { period: 'DAYS', length: 1 },
         dataOriginFilter,
       });
-      daily = groups.map(g => ({ date: g.startTime.split('T')[0], steps: g.result.COUNT_TOTAL }));
+      // startTime may be a zoned instant or a bare local date-time; parsing it
+      // as a Date and formatting locally is right for both, splitting the
+      // string is only right when it already happens to be local.
+      daily = groups.map(g => ({ date: localDateKey(new Date(g.startTime)), steps: g.result.COUNT_TOTAL }));
     } catch (e) {
       console.log(`${TAG} readSteps group-by-period failed`, e);
     }
@@ -327,4 +354,123 @@ export async function readHeartRate(hours: number = 24): Promise<HeartRateData |
   );
   console.log(`${TAG} readHeartRate readings=${readings.length}`);
   return { readings };
+}
+
+// ─── Range readers (one query instead of one-per-day) ────────────────────────
+
+function daysWindow(days: number, extraBack = 0): { start: Date; end: Date } {
+  return { start: startOfLocalDay(addLocalDays(new Date(), -(days - 1 + extraBack))), end: new Date() };
+}
+
+/** Average HRV per local day for the last `days` days, oldest first. */
+export async function readHRVDaily(days: number): Promise<HRVData[]> {
+  if (!(await ensureInitialized())) return [];
+  const { start, end } = daysWindow(days);
+  const { records } = await readRecords('HeartRateVariabilityRmssd', {
+    timeRangeFilter: { operator: 'between', startTime: start.toISOString(), endTime: end.toISOString() },
+    dataOriginFilter: await originFilter(),
+    pageSize: 1000,
+  });
+  const byDay = new Map<string, number[]>();
+  (records ?? []).forEach(r => {
+    const key = localDateKey(new Date(r.time));
+    byDay.set(key, [...(byDay.get(key) ?? []), r.heartRateVariabilityMillis]);
+  });
+  return [...byDay.entries()]
+    .map(([date, values]) => ({ date, value: Math.round(values.reduce((a, b) => a + b, 0) / values.length) }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** Resting heart rate per local day. Empty when the permission isn't granted. */
+export async function readRestingHeartRateDaily(days: number): Promise<RestingHRDay[]> {
+  if (!(await ensureRestingHeartRateAccess())) return [];
+  const { start, end } = daysWindow(days);
+  const { records } = await readRecords('RestingHeartRate', {
+    timeRangeFilter: { operator: 'between', startTime: start.toISOString(), endTime: end.toISOString() },
+    dataOriginFilter: await originFilter(),
+    pageSize: 1000,
+  });
+  const byDay = new Map<string, number[]>();
+  (records ?? []).forEach(r => {
+    const key = localDateKey(new Date(r.time));
+    byDay.set(key, [...(byDay.get(key) ?? []), r.beatsPerMinute]);
+  });
+  return [...byDay.entries()]
+    .map(([date, values]) => ({ date, bpm: Math.round(values.reduce((a, b) => a + b, 0) / values.length) }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** Per-night sleep, keyed by the local date each session ended (i.e. woke up). */
+export async function readSleepDaily(days: number): Promise<SleepDay[]> {
+  if (!(await ensureInitialized())) return [];
+  // One extra day back so a night that began the evening before the window isn't clipped.
+  const { start, end } = daysWindow(days, 1);
+  const { records } = await readRecords('SleepSession', {
+    timeRangeFilter: { operator: 'between', startTime: start.toISOString(), endTime: end.toISOString() },
+    dataOriginFilter: await originFilter(),
+  });
+
+  const nights = new Map<string, SleepStageMinutes>();
+  (records ?? []).forEach(session => {
+    const night = localDateKey(new Date(session.endTime));
+    const stages = nights.get(night) ?? { awake: 0, sleep: 0, out_of_bed: 0, light: 0, deep: 0, rem: 0 };
+    const staged = session.stages ?? [];
+    if (staged.length) {
+      staged.forEach(stage => {
+        const key = STAGE_KEY[stage.stage];
+        if (key) stages[key] += (new Date(stage.endTime).getTime() - new Date(stage.startTime).getTime()) / 60_000;
+      });
+    } else {
+      stages.sleep += (new Date(session.endTime).getTime() - new Date(session.startTime).getTime()) / 60_000;
+    }
+    nights.set(night, stages);
+  });
+
+  const earliest = localDateKey(addLocalDays(new Date(), -(days - 1)));
+  return [...nights.entries()]
+    .map(([date, stages]) => {
+      const total = ASLEEP_STAGES.reduce((sum, k) => sum + stages[k], 0);
+      const rounded = { ...stages };
+      (Object.keys(rounded) as (keyof SleepStageMinutes)[]).forEach(k => { rounded[k] = Math.round(rounded[k]); });
+      return { date, total_minutes: Math.round(total), stage_minutes: rounded };
+    })
+    .filter(n => n.date >= earliest && n.total_minutes > 0)
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/**
+ * For each of the previous `days` days: steps up to this same time of day, and
+ * the full-day total. One hourly aggregate query covers the whole range.
+ */
+export async function readStepCurve(days: number): Promise<StepDayCurve[]> {
+  if (!(await ensureInitialized())) return [];
+  const now = new Date();
+  const start = startOfLocalDay(addLocalDays(now, -days));
+  const groups = await aggregateGroupByDuration({
+    recordType: 'Steps',
+    timeRangeFilter: { operator: 'between', startTime: start.toISOString(), endTime: now.toISOString() },
+    timeRangeSlicer: { duration: 'HOURS', length: 1 },
+    dataOriginFilter: await originFilter(),
+  });
+
+  const todayKey = localDateKey(now);
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  const byDay = new Map<string, { by_now: number; total: number }>();
+  groups.forEach(g => {
+    const bucketStart = new Date(g.startTime);
+    const key = localDateKey(bucketStart);
+    if (key === todayKey) return;
+    const steps = g.result.COUNT_TOTAL ?? 0;
+    const startMinute = bucketStart.getHours() * 60;
+    const entry = byDay.get(key) ?? { by_now: 0, total: 0 };
+    entry.total += steps;
+    if (startMinute + 60 <= nowMinutes) entry.by_now += steps;
+    else if (startMinute < nowMinutes) entry.by_now += (steps * (nowMinutes - startMinute)) / 60;
+    byDay.set(key, entry);
+  });
+
+  return [...byDay.entries()]
+    .map(([date, v]) => ({ date, by_now: Math.round(v.by_now), total: Math.round(v.total) }))
+    .filter(d => d.total > 0)
+    .sort((a, b) => a.date.localeCompare(b.date));
 }

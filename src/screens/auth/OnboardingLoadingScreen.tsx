@@ -5,7 +5,10 @@ import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { useAppSelector } from '../../hooks/useAppSelector';
 import { seedWelcomeMessage } from '../../store/slices/intelligenceSlice';
 import { intelligenceApi } from '../../api/intelligence';
+import { setOnboardingWizardData } from '../../store/onboardingWizardData';
 import type { OnboardingLoadingScreenProps } from '../../types/navigation';
+import colors from '../../constants/colors';
+import { CanelaText, Archivo } from '../../constants/fonts';
 
 function energyDescriptor(level: number) {
   if (level <= 33) return 'low';
@@ -26,9 +29,16 @@ function buildSummary(preferredName: string, energyLevel: number, sleepState: st
 }
 
 export default function OnboardingLoadingScreen({ navigation, route }: OnboardingLoadingScreenProps) {
-  const { preferredName, currentState, energyLevel, sleepState, heaviestOn, hardestHours } = route.params;
+  const { preferredName, profession, currentState, energyLevel, sleepState, heaviestOn, hardestHours } = route.params;
   const dispatch = useAppDispatch();
   const insets   = useSafeAreaInsets();
+
+  // PostOnboardingWizardScreen now runs after the paywall rather than right
+  // here, so its recap data is stashed for later instead of passed forward
+  // through ReferralCode/Paywall (which don't otherwise need it).
+  useEffect(() => {
+    setOnboardingWizardData({ preferredName, profession, currentState, energyLevel });
+  }, []);
 
   const authState = useAppSelector(s => s.auth);
   const pendingUser = authState.pendingAuth?.user ?? authState.user;
@@ -128,74 +138,79 @@ function InsightCard({ label, value, wide }: { label: string; value: string; wid
   );
 }
 
+const CARD = 'rgba(255,255,255,0.07)';
+const CARD_B = 'rgba(255,255,255,0.13)';
+
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(4, 12, 28, 0.55)' },
+  overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: colors.seaDeep, opacity: 0.45 },
   content: {
     flex: 1,
     paddingHorizontal: 22,
     justifyContent: 'space-between',
   },
   screenLabel: {
+    fontFamily: CanelaText.Medium,
     fontSize: 22,
-    fontWeight: '700',
-    color: '#ffffff',
+    color: colors.paper,
     marginBottom: 20,
   },
 
   body: { flex: 1 },
   summaryCard: {
-    backgroundColor: 'rgba(255,255,255,0.09)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
-    borderRadius: 16,
+    backgroundColor: CARD,
+    borderWidth: 0.5,
+    borderColor: CARD_B,
+    borderRadius: 8,
     padding: 16,
   },
   eyebrow: {
+    fontFamily: Archivo.Bold,
     fontSize: 11,
-    fontWeight: '700',
     letterSpacing: 2,
-    color: 'rgba(255,255,255,0.55)',
+    color: colors.frostText,
     marginBottom: 10,
   },
   summaryText: {
+    fontFamily: Archivo.Regular,
     fontSize: 15,
     lineHeight: 22,
-    color: 'rgba(255,255,255,0.85)',
+    color: colors.cloud,
   },
   insightsLabel: {
+    fontFamily: Archivo.Bold,
     fontSize: 11,
-    fontWeight: '700',
     letterSpacing: 1.5,
-    color: 'rgba(255,255,255,0.5)',
+    color: colors.frostText,
     marginTop: 22,
     marginBottom: 12,
   },
 
-  insightGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  insightGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   insightCard: {
-    width: '47%',
-    backgroundColor: 'rgba(255,255,255,0.09)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
-    borderRadius: 16,
+    width: '48.5%',
+    backgroundColor: CARD,
+    borderWidth: 0.5,
+    borderColor: CARD_B,
+    borderRadius: 10,
     padding: 16,
     gap: 6,
   },
   insightCardWide: { width: '100%' },
   insightDot: {
     width: 6, height: 6, borderRadius: 3,
-    backgroundColor: 'rgba(255,255,255,0.4)',
+    backgroundColor: colors.frostText,
   },
-  insightLabel: { fontSize: 13, color: 'rgba(255,255,255,0.6)' },
-  insightValue: { fontSize: 19, fontWeight: '700', color: '#ffffff' },
+  insightLabel: { fontFamily: Archivo.Regular, fontSize: 13, color: colors.frostText },
+  insightValue: { fontFamily: CanelaText.Medium, fontSize: 19, color: colors.paper },
 
   startBtn: {
-    backgroundColor: '#ffffff',
-    borderRadius: 100,
-    paddingVertical: 18,
+    backgroundColor: colors.paper,
+    borderRadius: 24,
+    height: 48,
     alignItems: 'center',
+    justifyContent: 'center',
     marginTop: 20,
   },
-  startBtnText: { fontSize: 17, fontWeight: '600', color: '#1b3f6a' },
+  startBtnText: { fontFamily: Archivo.Bold, fontSize: 14, color: colors.sea },
 });

@@ -3,7 +3,11 @@ import {
   View, Text, ScrollView, TouchableOpacity,
   StyleSheet, ActivityIndicator, AppState, Modal, Pressable, RefreshControl, Platform,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import {
+  Heartbeat, CalendarBlank, Heart, Stack, Clock, Cloud, DeviceMobile, Watch, CircleIcon,
+  LockKey, CheckCircle, CaretRight, RadioButton, ArrowsMerge,
+  type IconProps as PhosphorIconProps,
+} from 'phosphor-react-native';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import {
@@ -17,19 +21,21 @@ import {
   setHealthPrimaryOrigin,
 } from '../../../store/slices/integrationsSlice';
 import type { HealthSource, CalendarSource } from '../../../store/slices/integrationsSlice';
-import SettingsHeader from './SettingsHeader';
+import GlassHeader from '../../../components/GlassHeader';
 import AppModal from '../../../components/AppModal';
 import type { SettingsNavProps } from './types';
+import colors from '../../../constants/colors';
+import { CanelaText, Archivo } from '../../../constants/fonts';
 
+type IconComp = React.FC<PhosphorIconProps>;
 type ServiceKey = 'health' | 'calendar';
 
 interface ServiceConfig {
   subtitle: string;
   title: string;
   description: string;
-  icon: string;
-  iconColor: string;
-  whatWeRead: { icon: string; title: string; desc: string }[];
+  Icon: IconComp;
+  whatWeRead: { Icon: IconComp; title: string; desc: string }[];
   privacyNote: string;
   connectLabel: string;
   successTitle: string;
@@ -41,11 +47,10 @@ const SERVICE_CONFIG: Record<ServiceKey, ServiceConfig> = {
     subtitle: 'HEALTH',
     title: 'Track your physical resilience',
     description: 'Reviel uses anonymised biometric data to understand your energy and recovery cycles — never to judge, only to support.',
-    icon: 'fitness-outline',
-    iconColor: 'rgba(80,180,120,0.6)',
+    Icon: Heartbeat,
     whatWeRead: [
-      { icon: 'pulse-outline', title: 'Heart Rate Variability', desc: 'HRV reflects your nervous system recovery' },
-      { icon: 'heart-outline', title: 'Recent Heart Rate',      desc: 'Elevated resting HR can signal stress' },
+      { Icon: Heartbeat, title: 'Heart Rate Variability', desc: 'HRV reflects your nervous system recovery' },
+      { Icon: Heart,      title: 'Recent Heart Rate',      desc: 'Elevated resting HR can signal stress' },
     ],
     privacyNote: 'Raw health values are never stored. Only derived signals (e.g. "recovery low today") are used.',
     connectLabel: 'Connect Health',
@@ -56,11 +61,10 @@ const SERVICE_CONFIG: Record<ServiceKey, ServiceConfig> = {
     subtitle: 'CALENDAR',
     title: 'Understand your schedule pressure',
     description: 'We detect meeting overload and after-hours work pressure — not the content of your meetings.',
-    icon: 'calendar-outline',
-    iconColor: 'rgba(80,130,255,0.6)',
+    Icon: CalendarBlank,
     whatWeRead: [
-      { icon: 'layers-outline', title: 'Meeting Density',    desc: 'Number of events per day to detect cognitive overload' },
-      { icon: 'time-outline',   title: 'After-hours events', desc: 'Late meetings signal burnout risk' },
+      { Icon: Stack, title: 'Meeting Density',    desc: 'Number of events per day to detect cognitive overload' },
+      { Icon: Clock, title: 'After-hours events', desc: 'Late meetings signal burnout risk' },
     ],
     privacyNote: 'Event titles, attendees, and meeting content are never read or stored. We only see timestamp and event count.',
     connectLabel: 'Connect Calendar',
@@ -75,7 +79,7 @@ type SourceValue = HealthSource | CalendarSource;
 
 interface SourceOption {
   source: SourceValue;
-  icon: string;
+  Icon: IconComp;
   title: string;
   desc: string;
 }
@@ -88,13 +92,13 @@ const HEALTH_SOURCE_OPTIONS: SourceOption[] = Platform.OS === 'ios'
   ? [
       {
         source: 'healthkit',
-        icon: 'heart-outline',
+        Icon: Heart,
         title: 'Apple Health',
         desc: 'Read directly from this device. Works offline — no Google account needed after setup.',
       },
       {
         source: 'api',
-        icon: 'cloud-outline',
+        Icon: Cloud,
         title: 'Google Health API',
         desc: 'Connect via your Google account. Reads data synced to Google Fit from wearables and apps.',
       },
@@ -102,7 +106,7 @@ const HEALTH_SOURCE_OPTIONS: SourceOption[] = Platform.OS === 'ios'
   : [
       {
         source: 'health_connect',
-        icon: 'phone-portrait-outline',
+        Icon: DeviceMobile,
         title: 'Android Health Connect',
         desc: 'Read directly from this device. Works offline — no Google account needed after setup.',
       },
@@ -114,13 +118,13 @@ const CALENDAR_SOURCE_OPTIONS: SourceOption[] = Platform.OS === 'ios'
   ? [
       {
         source: 'apple_calendar',
-        icon: 'calendar-outline',
+        Icon: CalendarBlank,
         title: 'Apple Calendar',
         desc: 'Read directly from this device via EventKit. No Google account needed.',
       },
       {
         source: 'api',
-        icon: 'cloud-outline',
+        Icon: Cloud,
         title: 'Google Calendar',
         desc: 'Connect via your Google account.',
       },
@@ -128,7 +132,7 @@ const CALENDAR_SOURCE_OPTIONS: SourceOption[] = Platform.OS === 'ios'
   : [
       {
         source: 'api',
-        icon: 'cloud-outline',
+        Icon: Cloud,
         title: 'Google Calendar',
         desc: 'Connect via your Google account.',
       },
@@ -138,34 +142,34 @@ const CALENDAR_SOURCE_OPTIONS: SourceOption[] = Platform.OS === 'ios'
 
 // Friendly labels for known Health Connect writers; unknown packages fall back
 // to the raw package name.
-const ORIGIN_META: Record<string, { label: string; icon: string }> = {
-  'com.fitbit.FitbitMobile':               { label: 'Fitbit',              icon: 'watch-outline' },
-  'com.google.android.apps.fitness':       { label: 'Google Fit',          icon: 'fitness-outline' },
-  'com.google.android.apps.healthdata':    { label: 'Health Connect',      icon: 'phone-portrait-outline' },
-  'com.sec.android.app.shealth':           { label: 'Samsung Health',      icon: 'heart-outline' },
-  'com.garmin.android.apps.connectmobile': { label: 'Garmin Connect',      icon: 'watch-outline' },
-  'com.google.android.gms':                { label: 'Google Play services', icon: 'phone-portrait-outline' },
+const ORIGIN_META: Record<string, { label: string; Icon: IconComp }> = {
+  'com.fitbit.FitbitMobile':               { label: 'Fitbit',              Icon: Watch },
+  'com.google.android.apps.fitness':       { label: 'Google Fit',          Icon: Heartbeat },
+  'com.google.android.apps.healthdata':    { label: 'Health Connect',      Icon: DeviceMobile },
+  'com.sec.android.app.shealth':           { label: 'Samsung Health',      Icon: Heart },
+  'com.garmin.android.apps.connectmobile': { label: 'Garmin Connect',      Icon: Watch },
+  'com.google.android.gms':                { label: 'Google Play services', Icon: DeviceMobile },
 };
 
-function originMeta(pkg: string): { label: string; icon: string } {
+function originMeta(pkg: string): { label: string; Icon: IconComp } {
   if (ORIGIN_META[pkg]) return ORIGIN_META[pkg];
   // Health Connect tags data it attributes directly to the phone (no
   // originating app) with a synthetic com.android.healthconnect.phone.<hash>
   // id rather than a real package name — show it as "This phone" instead of
   // the raw hash.
   if (pkg.startsWith('com.android.healthconnect.phone')) {
-    return { label: 'This phone', icon: 'phone-portrait-outline' };
+    return { label: 'This phone', Icon: DeviceMobile };
   }
-  return { label: pkg, icon: 'ellipse-outline' };
+  return { label: pkg, Icon: CircleIcon };
 }
 
-function SourceRadio({ selected, icon, title, desc, badge, onPress }: {
-  selected: boolean; icon: string; title: string; desc: string; badge?: string; onPress: () => void;
+function SourceRadio({ selected, Icon, title, desc, badge, onPress }: {
+  selected: boolean; Icon: IconComp; title: string; desc: string; badge?: string; onPress: () => void;
 }) {
   return (
     <TouchableOpacity style={styles.radioRow} onPress={onPress} activeOpacity={0.75}>
       <View style={styles.readIcon}>
-        <Ionicons name={icon as any} size={18} color="rgba(255,255,255,0.8)" />
+        <Icon size={18} color={colors.cloud} weight="regular" />
       </View>
       <View style={styles.radioBody}>
         <View style={styles.radioTitleRow}>
@@ -176,10 +180,10 @@ function SourceRadio({ selected, icon, title, desc, badge, onPress }: {
         </View>
         <Text style={styles.readDesc} numberOfLines={1}>{desc}</Text>
       </View>
-      <Ionicons
-        name={selected ? 'radio-button-on' : 'radio-button-off'}
+      <RadioButton
         size={20}
-        color={selected ? '#4ade80' : 'rgba(255,255,255,0.3)'}
+        color={selected ? colors.sand : colors.frostText}
+        weight={selected ? 'fill' : 'regular'}
       />
     </TouchableOpacity>
   );
@@ -382,7 +386,7 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
 
   return (
     <View style={{ flex: 1 }}>
-      <SettingsHeader title={config.subtitle} onBack={goBack} />
+      <GlassHeader title={config.subtitle} onBack={goBack} />
 
       <ScrollView
         style={styles.scroll}
@@ -392,12 +396,12 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
           <RefreshControl
             refreshing={refreshing}
             onRefresh={handlePullToRefresh}
-            tintColor="rgba(255,255,255,0.6)"
+            tintColor={colors.cloud}
           />
         }
       >
-        <View style={[styles.heroIcon, { backgroundColor: config.iconColor }]}>
-          <Ionicons name={config.icon as any} size={36} color="#ffffff" />
+        <View style={styles.heroIcon}>
+          <config.Icon size={36} color={colors.paper} weight="regular" />
         </View>
 
         <Text style={styles.title}>{config.title}</Text>
@@ -410,7 +414,7 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
               {i > 0 && <View style={styles.divider} />}
               <View style={styles.readRow}>
                 <View style={styles.readIcon}>
-                  <Ionicons name={item.icon as any} size={18} color="rgba(255,255,255,0.8)" />
+                  <item.Icon size={18} color={colors.cloud} weight="regular" />
                 </View>
                 <View style={styles.readBody}>
                   <Text style={styles.readTitle}>{item.title}</Text>
@@ -422,14 +426,14 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
         </View>
 
         <View style={styles.privacyNote}>
-          <Ionicons name="lock-closed-outline" size={14} color="rgba(255,255,255,0.45)" />
+          <LockKey size={14} color={colors.frostText} weight="regular" />
           <Text style={styles.privacyText}>{config.privacyNote}</Text>
         </View>
 
         {isConnected ? (
           <>
             <View style={styles.connectedBanner}>
-              <Ionicons name="checkmark-circle" size={20} color="#4ade80" />
+              <CheckCircle size={20} color={colors.success} weight="fill" />
               <Text style={styles.connectedText}>Connected</Text>
             </View>
 
@@ -443,7 +447,7 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
                 <View style={styles.card}>
                   <SourceRadio
                     selected={!googleHealth.primaryOrigin}
-                    icon="git-merge-outline"
+                    Icon={ArrowsMerge}
                     title="All sources"
                     desc="Health Connect reconciles every connected app."
                     onPress={() => selectPrimary(null)}
@@ -455,7 +459,7 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
                         <View style={styles.divider} />
                         <SourceRadio
                           selected={googleHealth.primaryOrigin === pkg}
-                          icon={meta.icon}
+                          Icon={meta.Icon}
                           title={meta.label}
                           desc={pkg === suggestedOrigin ? 'Most active on this device' : pkg}
                           badge={pkg === suggestedOrigin ? 'Suggested' : undefined}
@@ -466,7 +470,7 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
                   })}
                   {originsLoading && (
                     <View style={styles.originsStatus}>
-                      <ActivityIndicator size="small" color="rgba(255,255,255,0.5)" />
+                      <ActivityIndicator size="small" color={colors.cloud} />
                     </View>
                   )}
                   {!originsLoading && googleHealth.dataOrigins.length === 0 && (
@@ -488,7 +492,7 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
               activeOpacity={0.7}
             >
               {disconnecting
-                ? <ActivityIndicator size="small" color="rgba(255,90,90,0.8)" />
+                ? <ActivityIndicator size="small" color={colors.sand} />
                 : <Text style={styles.disconnectText}>Disconnect</Text>
               }
             </TouchableOpacity>
@@ -501,7 +505,7 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
             disabled={connecting || isLoading}
           >
             {connecting || isLoading
-              ? <ActivityIndicator size="small" color="rgba(0,0,0,0.6)" />
+              ? <ActivityIndicator size="small" color={colors.seaDeep} />
               : <Text style={styles.connectBtnText}>{config.connectLabel}</Text>
             }
           </TouchableOpacity>
@@ -557,13 +561,13 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
                   activeOpacity={0.75}
                 >
                   <View style={styles.sourceIconWrap}>
-                    <Ionicons name={opt.icon as any} size={22} color="rgba(255,255,255,0.85)" />
+                    <opt.Icon size={22} color={colors.paper} weight="regular" />
                   </View>
                   <View style={styles.sourceBody}>
                     <Text style={styles.sourceTitle}>{opt.title}</Text>
                     <Text style={styles.sourceDesc}>{opt.desc}</Text>
                   </View>
-                  <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.3)" />
+                  <CaretRight size={16} color={colors.frostText} weight="bold" />
                 </TouchableOpacity>
               ))}
             </View>
@@ -585,7 +589,8 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
   content: {
-    paddingHorizontal: 24,
+    paddingHorizontal: 16,
+    paddingTop: 24,
     paddingBottom: 48,
     alignItems: 'center',
     width: '100%',
@@ -601,37 +606,39 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 20,
     marginTop: 12,
+    backgroundColor: colors.sea,
   },
   title: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: '#ffffff',
+    fontFamily: CanelaText.Medium,
+    fontSize: 22,
+    color: colors.paper,
     textAlign: 'center',
     marginBottom: 12,
-    lineHeight: 32,
+    lineHeight: 28,
   },
   description: {
+    fontFamily: Archivo.Regular,
     fontSize: 15,
-    color: 'rgba(255,255,255,0.6)',
+    color: colors.cloud,
     textAlign: 'center',
     lineHeight: 22,
     marginBottom: 32,
   },
 
   sectionLabel: {
+    fontFamily: Archivo.SemiBold,
     fontSize: 11,
-    fontWeight: '600',
-    color: 'rgba(255,255,255,0.4)',
+    color: colors.frostText,
     letterSpacing: 1.2,
     alignSelf: 'flex-start',
     marginBottom: 10,
   },
   card: {
     width: '100%',
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: colors.frostOption,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: colors.frostBorder,
     marginBottom: 16,
     overflow: 'hidden',
   },
@@ -645,21 +652,22 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: colors.frost,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 1,
   },
   readBody: { flex: 1, gap: 3 },
-  readTitle: { fontSize: 14, fontWeight: '600', color: '#ffffff', flexShrink: 1 },
-  readDesc:  { fontSize: 12, color: 'rgba(255,255,255,0.5)', lineHeight: 18 },
-  divider: { height: 1, backgroundColor: 'rgba(255,255,255,0.07)', marginHorizontal: 14 },
+  readTitle: { fontFamily: Archivo.SemiBold, fontSize: 14, color: colors.paper, flexShrink: 1 },
+  readDesc:  { fontFamily: Archivo.Regular, fontSize: 12, color: colors.cloud, lineHeight: 18 },
+  divider: { height: 1, backgroundColor: colors.frostBorder, marginHorizontal: 14 },
 
   // ── Source of truth (data-origin picker) ──
   sourceHint: {
     width: '100%',
+    fontFamily: Archivo.Regular,
     fontSize: 12,
-    color: 'rgba(255,255,255,0.5)',
+    color: colors.cloud,
     lineHeight: 18,
     marginBottom: 10,
   },
@@ -673,16 +681,17 @@ const styles = StyleSheet.create({
   radioTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   badge: {
     flexShrink: 0,
-    backgroundColor: 'rgba(74,222,128,0.15)',
+    backgroundColor: 'rgba(214,179,99,0.16)',
     borderRadius: 6,
     paddingHorizontal: 6,
     paddingVertical: 2,
   },
-  badgeText: { fontSize: 10, fontWeight: '700', color: '#4ade80', letterSpacing: 0.4 },
+  badgeText: { fontFamily: Archivo.Bold, fontSize: 10, color: colors.sand, letterSpacing: 0.4 },
   originsStatus: { padding: 16, alignItems: 'center' },
   originsEmpty: {
+    fontFamily: Archivo.Regular,
     fontSize: 12,
-    color: 'rgba(255,255,255,0.4)',
+    color: colors.frostText,
     padding: 14,
     lineHeight: 18,
   },
@@ -692,76 +701,80 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 8,
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: colors.frost,
     borderRadius: 12,
     padding: 12,
     marginBottom: 32,
   },
   privacyText: {
     flex: 1,
+    fontFamily: Archivo.Regular,
     fontSize: 12,
-    color: 'rgba(255,255,255,0.45)',
+    color: colors.frostText,
     lineHeight: 18,
   },
 
   connectBtn: {
     width: '100%',
-    backgroundColor: 'rgba(255,255,255,0.92)',
-    borderRadius: 50,
-    paddingVertical: 17,
+    height: 50,
+    borderRadius: 25,
+    backgroundColor: colors.paper,
     alignItems: 'center',
+    justifyContent: 'center',
     marginBottom: 14,
   },
-  connectBtnDisabled: { opacity: 0.5 },
+  connectBtnDisabled: { opacity: 0.55 },
   connectBtnText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#08162A',
+    fontFamily: Archivo.Bold,
+    fontSize: 14,
+    color: colors.seaDeep,
   },
   skipBtn: { paddingVertical: 8 },
   skipText: {
+    fontFamily: Archivo.Medium,
     fontSize: 14,
-    color: 'rgba(255,255,255,0.45)',
+    color: colors.frostText,
   },
 
   connectedBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: 'rgba(74,222,128,0.12)',
+    backgroundColor: colors.notificationInfoSurface,
     borderRadius: 50,
     paddingVertical: 14,
     paddingHorizontal: 24,
     marginBottom: 14,
     borderWidth: 1,
-    borderColor: 'rgba(74,222,128,0.3)',
+    borderColor: colors.success,
   },
   connectedText: {
+    fontFamily: Archivo.SemiBold,
     fontSize: 16,
-    fontWeight: '600',
-    color: '#4ade80',
+    color: colors.success,
   },
 
   disconnectBtn: {
     width: '100%',
-    borderRadius: 50,
-    paddingVertical: 17,
+    height: 50,
+    borderRadius: 25,
     alignItems: 'center',
+    justifyContent: 'center',
     marginBottom: 14,
     borderWidth: 1,
-    borderColor: 'rgba(255,90,90,0.3)',
-    backgroundColor: 'rgba(255,90,90,0.08)',
+    borderColor: colors.sand,
+    backgroundColor: 'rgba(214,179,99,0.08)',
   },
   disconnectText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: 'rgba(255,90,90,0.9)',
+    fontFamily: Archivo.SemiBold,
+    fontSize: 14,
+    color: colors.sand,
   },
 
   // ── Source picker modal ──
   pickerBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.7)',
+    backgroundColor: colors.modalBackdrop,
     alignItems: 'center',
     justifyContent: 'flex-end',
     padding: 16,
@@ -770,22 +783,23 @@ const styles = StyleSheet.create({
   pickerCard: {
     width: '100%',
     maxWidth: 420,
-    backgroundColor: '#111d35',
+    backgroundColor: colors.seaDeep,
     borderRadius: 24,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
+    borderColor: colors.glassBorder,
     padding: 24,
   },
   pickerTitle: {
+    fontFamily: CanelaText.Medium,
     fontSize: 18,
-    fontWeight: '700',
-    color: '#ffffff',
+    color: colors.paper,
     textAlign: 'center',
     marginBottom: 6,
   },
   pickerSubtitle: {
+    fontFamily: Archivo.Regular,
     fontSize: 13,
-    color: 'rgba(255,255,255,0.45)',
+    color: colors.frostText,
     textAlign: 'center',
     marginBottom: 24,
   },
@@ -797,30 +811,31 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
-    backgroundColor: 'rgba(255,255,255,0.07)',
+    backgroundColor: colors.glass,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: colors.glassBorder,
     padding: 16,
   },
   sourceIconWrap: {
     width: 44,
     height: 44,
     borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: colors.glassStrong,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
   sourceBody: { flex: 1, gap: 4 },
-  sourceTitle: { fontSize: 15, fontWeight: '600', color: '#ffffff' },
-  sourceDesc:  { fontSize: 12, color: 'rgba(255,255,255,0.5)', lineHeight: 17 },
+  sourceTitle: { fontFamily: CanelaText.Medium, fontSize: 15, color: colors.paper },
+  sourceDesc:  { fontFamily: Archivo.Regular, fontSize: 12, color: colors.cloud, lineHeight: 17 },
   pickerCancel: {
     alignItems: 'center',
     paddingVertical: 6,
   },
   pickerCancelText: {
+    fontFamily: Archivo.Medium,
     fontSize: 15,
-    color: 'rgba(255,255,255,0.4)',
+    color: colors.frostText,
   },
 });

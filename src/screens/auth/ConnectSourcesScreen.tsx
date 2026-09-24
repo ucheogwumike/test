@@ -1,0 +1,261 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View, ActivityIndicator } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  Watch, Heart, CalendarBlank, DeviceMobile, MusicNotes, CircleDashed, Check,
+  type IconProps as PhosphorIconProps,
+} from 'phosphor-react-native';
+import { useAppDispatch } from '../../hooks/useAppDispatch';
+import { useAppSelector } from '../../hooks/useAppSelector';
+import {
+  fetchGoogleHealthStatus,
+  fetchCalendarStatus,
+  fetchSpotifyStatus,
+  connectGoogleHealth,
+  connectCalendar,
+  connectSpotify,
+} from '../../store/slices/integrationsSlice';
+import { loadScreenTimePrefs, saveScreenTimePrefs, DEFAULT_TRACKED_APPS } from '../../lib/screenTimePrefs';
+import { confirmAuth, markSetupComplete } from '../../store/slices/authSlice';
+import { redeemReferralCode } from '../../store/slices/referralSlice';
+import type { ConnectSourcesScreenProps } from '../../types/navigation';
+import colors from '../../constants/colors';
+import { CanelaText, Archivo } from '../../constants/fonts';
+
+// First-run "connect your world" prompt, shown at the end of the post-onboarding
+// wizard — the last screen before the person actually enters the app. Every
+// card is optional and reuses the same connect thunks as Settings > Connected
+// Services — nothing here is a placeholder button.
+
+type IconComp = React.FC<PhosphorIconProps>;
+
+interface SourceCard {
+  key: string;
+  Icon: IconComp;
+  title: string;
+  subtitle: string;
+  connected: boolean;
+  loading: boolean;
+  available: boolean;
+  onConnect: () => void;
+}
+
+function SourceRow({ card }: { card: SourceCard }) {
+  return (
+    <TouchableOpacity
+      style={[styles.card, !card.available && styles.cardDisabled]}
+      onPress={card.available && !card.connected ? card.onConnect : undefined}
+      activeOpacity={card.available ? 0.75 : 1}
+    >
+      <View style={styles.cardIcon}>
+        <card.Icon size={20} color={colors.paper} weight="regular" />
+      </View>
+      <View style={styles.cardCopy}>
+        <Text style={styles.cardTitle}>{card.title}</Text>
+        <Text style={styles.cardSubtitle}>{card.subtitle}</Text>
+      </View>
+      {card.loading ? (
+        <ActivityIndicator size="small" color={colors.cloud} />
+      ) : !card.available ? (
+        <Text style={styles.comingSoon}>Coming soon</Text>
+      ) : (
+        <View style={[styles.actionPill, card.connected && styles.actionPillConnected]}>
+          {card.connected && <Check size={13} color={colors.paper} weight="bold" />}
+          <Text style={styles.actionPillText}>{card.connected ? 'Connected' : 'Connect'}</Text>
+        </View>
+      )}
+    </TouchableOpacity>
+  );
+}
+
+export default function ConnectSourcesScreen({}: ConnectSourcesScreenProps) {
+  const insets = useSafeAreaInsets();
+  const dispatch = useAppDispatch();
+  const { googleHealth, calendar, spotify } = useAppSelector(s => s.integrations);
+  const [screenTimeOn, setScreenTimeOn] = useState(false);
+  const [screenTimeBusy, setScreenTimeBusy] = useState(false);
+
+  const refresh = useCallback(() => {
+    dispatch(fetchGoogleHealthStatus());
+    dispatch(fetchCalendarStatus());
+    dispatch(fetchSpotifyStatus());
+    loadScreenTimePrefs().then(p => setScreenTimeOn(p.enabled));
+  }, [dispatch]);
+
+  useEffect(() => { refresh(); }, [refresh]);
+
+  // This is the last screen of the signup funnel — connecting is optional and
+  // never blocks it, so "Skip for now" is what actually drops the person into
+  // the app, same as it would after connecting one or more sources.
+  const finishOnboarding = () => {
+    dispatch(confirmAuth());
+    dispatch(markSetupComplete());
+    dispatch(redeemReferralCode());
+  };
+
+  const connectScreenTime = async () => {
+    setScreenTimeBusy(true);
+    try {
+      await saveScreenTimePrefs({ enabled: true, trackedApps: DEFAULT_TRACKED_APPS });
+      setScreenTimeOn(true);
+    } finally {
+      setScreenTimeBusy(false);
+    }
+  };
+
+  const cards: SourceCard[] = [
+    {
+      key: 'fitbit',
+      Icon: Watch,
+      title: 'Fitbit',
+      subtitle: 'HRV, sleep, steps',
+      connected: googleHealth.connected && googleHealth.source === 'api',
+      loading: googleHealth.isLoading,
+      available: true,
+      onConnect: () => dispatch(connectGoogleHealth({ source: 'api' })),
+    },
+    {
+      key: 'health',
+      Icon: Heart,
+      title: Platform.OS === 'ios' ? 'Apple HealthKit' : 'Health Connect',
+      subtitle: 'Biometric signals',
+      connected: googleHealth.connected && googleHealth.source !== 'api',
+      loading: googleHealth.isLoading,
+      available: true,
+      onConnect: () => dispatch(connectGoogleHealth({ source: Platform.OS === 'ios' ? 'healthkit' : 'health_connect' })),
+    },
+    {
+      key: 'calendar',
+      Icon: CalendarBlank,
+      title: 'Calendar',
+      subtitle: 'Meeting load tracking',
+      connected: calendar.connected,
+      loading: calendar.isLoading,
+      available: true,
+      onConnect: () => dispatch(connectCalendar({ source: 'api' })),
+    },
+    {
+      key: 'screentime',
+      Icon: DeviceMobile,
+      title: 'Screen Time',
+      subtitle: 'Late night usage',
+      connected: screenTimeOn,
+      loading: screenTimeBusy,
+      available: Platform.OS === 'android',
+      onConnect: connectScreenTime,
+    },
+    {
+      key: 'music',
+      Icon: MusicNotes,
+      title: 'Music App',
+      subtitle: 'Let music support you',
+      connected: spotify.connected,
+      loading: spotify.isLoading,
+      available: true,
+      onConnect: () => dispatch(connectSpotify()),
+    },
+    {
+      key: 'oura',
+      Icon: CircleDashed,
+      title: 'Oura Ring',
+      subtitle: 'Coming soon',
+      connected: false,
+      loading: false,
+      available: false,
+      onConnect: () => {},
+    },
+  ];
+
+  return (
+    <View style={styles.container}>
+      <View style={styles.overlay} pointerEvents="none" />
+      <View style={[styles.shell, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }]}>
+        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+          <Text style={styles.heading}>Let's Connect your World</Text>
+          <Text style={styles.description}>
+            Reviel becomes more intelligent with each data source you connect. Every one is optional.
+          </Text>
+          <View style={styles.list}>
+            {cards.map(card => <SourceRow key={card.key} card={card} />)}
+          </View>
+        </ScrollView>
+
+        <Text style={styles.note}>You can come back to this whenever it feels useful.</Text>
+        <TouchableOpacity onPress={finishOnboarding} activeOpacity={0.7} style={styles.skipBtn}>
+          <Text style={styles.skipText}>Skip for now</Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+}
+
+const CARD = 'rgba(255,255,255,0.07)';
+const CARD_B = 'rgba(255,255,255,0.13)';
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: colors.seaDeep, opacity: 0.55 },
+  shell: { flex: 1, paddingHorizontal: 22 },
+  scrollContent: { paddingBottom: 12 },
+
+  heading: {
+    fontFamily: CanelaText.Bold,
+    fontSize: 28,
+    lineHeight: 34,
+    color: colors.paper,
+    letterSpacing: -0.3,
+    marginBottom: 10,
+  },
+  description: {
+    fontFamily: Archivo.Regular,
+    fontSize: 14,
+    lineHeight: 21,
+    color: colors.cloud,
+    marginBottom: 22,
+  },
+
+  list: { gap: 10 },
+  card: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: 0.5,
+    borderColor: CARD_B,
+    backgroundColor: CARD,
+  },
+  cardDisabled: { opacity: 0.6 },
+  cardIcon: {
+    width: 38, height: 38, borderRadius: 10,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  cardCopy: { flex: 1, gap: 2 },
+  cardTitle: { fontFamily: Archivo.SemiBold, fontSize: 15, color: colors.paper },
+  cardSubtitle: { fontFamily: Archivo.Regular, fontSize: 12, color: colors.frostText },
+  comingSoon: { fontFamily: Archivo.Regular, fontSize: 12, color: colors.frostText },
+
+  actionPill: {
+    flexDirection: 'row', alignItems: 'center', gap: 5,
+    paddingHorizontal: 12, paddingVertical: 7,
+    borderRadius: 14, borderWidth: 1, borderColor: colors.glassBorder,
+  },
+  actionPillConnected: { backgroundColor: colors.success, borderColor: colors.success },
+  actionPillText: { fontFamily: Archivo.SemiBold, fontSize: 12, color: colors.paper },
+
+  note: {
+    fontFamily: Archivo.Regular,
+    fontSize: 12,
+    color: colors.frostText,
+    textAlign: 'center',
+    marginTop: 14,
+  },
+  skipBtn: { alignItems: 'center', paddingVertical: 14 },
+  skipText: {
+    fontFamily: Archivo.SemiBold,
+    fontSize: 14,
+    color: colors.paper,
+    textDecorationLine: 'underline',
+  },
+});

@@ -1,41 +1,13 @@
 import React, { useState } from 'react';
-import {
-  View, Text, TouchableOpacity, StyleSheet, Linking,
-} from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { View, StyleSheet, Linking } from 'react-native';
+import { FileText, File } from 'phosphor-react-native';
 import AppModal, { ModalButton } from '../../../components/AppModal';
-import SettingsHeader from './SettingsHeader';
+import GlassHeader from '../../../components/GlassHeader';
 import type { SettingsNavProps } from './types';
+import { GlassCard, SettingsRow, RowDivider } from './SettingsUI';
 
 const PRIVACY_URL = 'https://www.reviel.app/privacy';
 const TERMS_URL   = 'https://www.reviel.app/terms';
-
-function DocRow({
-  icon, title, url, onError,
-}: { icon: string; title: string; url: string; onError: () => void }) {
-  const handlePress = async () => {
-    try {
-      const supported = await Linking.canOpenURL(url);
-      if (supported) {
-        await Linking.openURL(url);
-      } else {
-        onError();
-      }
-    } catch {
-      onError();
-    }
-  };
-
-  return (
-    <TouchableOpacity style={styles.row} onPress={handlePress} activeOpacity={0.7}>
-      <View style={styles.rowIcon}>
-        <Ionicons name={icon as any} size={19} color="rgba(255,255,255,0.88)" />
-      </View>
-      <Text style={styles.rowTitle}>{title}</Text>
-      <Ionicons name="chevron-forward" size={17} color="rgba(255,255,255,0.28)" />
-    </TouchableOpacity>
-  );
-}
 
 export default function DataPrivacyScreen({ goBack }: SettingsNavProps) {
   const [modal, setModal] = useState<{
@@ -46,15 +18,28 @@ export default function DataPrivacyScreen({ goBack }: SettingsNavProps) {
   const showLinkError = () =>
     setModal({ visible: true, title: 'Error', message: 'Unable to open this link', buttons: [{ label: 'OK' }] });
 
+  const openLink = async (url: string) => {
+    try {
+      const supported = await Linking.canOpenURL(url);
+      if (supported) {
+        await Linking.openURL(url);
+      } else {
+        showLinkError();
+      }
+    } catch {
+      showLinkError();
+    }
+  };
+
   return (
     <View style={{ flex: 1 }}>
-      <SettingsHeader title="Data & Privacy" onBack={goBack} />
+      <GlassHeader title="Data & Privacy" onBack={goBack} />
       <View style={styles.content}>
-        <View style={styles.card}>
-          <DocRow icon="document-text-outline" title="Privacy Policy" url={PRIVACY_URL} onError={showLinkError} />
-          <View style={styles.divider} />
-          <DocRow icon="document-outline" title="Terms of Use" url={TERMS_URL} onError={showLinkError} />
-        </View>
+        <GlassCard>
+          <SettingsRow label="Privacy Policy" Icon={FileText} onPress={() => openLink(PRIVACY_URL)} />
+          <RowDivider />
+          <SettingsRow label="Terms of Use" Icon={File} onPress={() => openLink(TERMS_URL)} />
+        </GlassCard>
       </View>
 
       <AppModal
@@ -70,40 +55,7 @@ export default function DataPrivacyScreen({ goBack }: SettingsNavProps) {
 
 const styles = StyleSheet.create({
   content: {
-    paddingHorizontal: 20,
-    paddingTop: 8,
-  },
-  card: {
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-    overflow: 'hidden',
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
     paddingHorizontal: 16,
-    paddingVertical: 16,
-    gap: 12,
-  },
-  rowIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  rowTitle: {
-    flex: 1,
-    fontSize: 15,
-    fontWeight: '500',
-    color: '#ffffff',
-  },
-  divider: {
-    height: 1,
-    backgroundColor: 'rgba(255,255,255,0.07)',
-    marginLeft: 64,
+    paddingTop: 24,
   },
 });

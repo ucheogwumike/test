@@ -1,9 +1,12 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet,
-  ScrollView, RefreshControl,
+  View, Text, TouchableOpacity, StyleSheet, ScrollView, RefreshControl,
+  Animated, AccessibilityInfo, ActivityIndicator, Platform,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import {
+  CalendarBlank, CaretRight, ArrowRight, ChatCircleDots, DeviceMobile, Heartbeat,
+  LinkSimple, MusicNotes, SunHorizon, Users,
+} from 'phosphor-react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { AppStackParamList } from '../../../types/navigation';
@@ -12,9 +15,15 @@ import { useAppSelector } from '../../../hooks/useAppSelector';
 import {
   fetchGoogleHealthStatus,
   fetchHRV,
+  fetchHRVHistory,
   fetchRecentHeartRate,
   fetchTodaySteps,
+  fetchSteps,
   fetchSleep,
+  fetchSleepBaseline,
+  fetchRestingHRHistory,
+  fetchSleepDaily,
+  fetchStepCurve,
   fetchCalendarStatus,
   fetchMeetings,
   fetchTodayMeetings,
@@ -25,53 +34,53 @@ import {
   fetchSpotifyStatus,
   fetchSpotifyListening,
 } from '../../../store/slices/integrationsSlice';
-import { useScreenTime, fmtMinutes } from '../../../hooks/useScreenTime';
+import { addLocalDays, localDateKey, localWeekBounds } from '../../../utils/dates';
+import { useScreenTime } from '../../../hooks/useScreenTime';
 import { useWeather } from '../../../hooks/useWeather';
 import { intelligenceApi } from '../../../api/intelligence';
+import GlassHeader from '../../../components/GlassHeader';
 import type { SettingsScreenName } from '../settings/types';
+import colors from '../../../constants/colors';
+import { CanelaText, Archivo } from '../../../constants/fonts';
+import { buildDailySignals } from './patterns/buildSignals';
+import { buildReflections, formatClock } from './patterns/buildReflections';
+import {
+  InsightTab, SignalsTab, ReflectionsTab, LearningPatterns, TabSwitcher, Reveal,
+  type PatternsTabId, type SourceItem,
+} from './patterns/PatternsSections';
 
 // ── Date helpers ──────────────────────────────────────────────────────────────
 
-function todayISO(): string {
-  return new Date().toISOString().split('T')[0];
-}
-
-function weekBounds(): { start: string; end: string } {
-  const now = new Date();
-  const monday = new Date(now);
-  monday.setDate(now.getDate() - ((now.getDay() + 6) % 7));
-  const sunday = new Date(monday);
-  sunday.setDate(monday.getDate() + 6);
-  return {
-    start: monday.toISOString().split('T')[0],
-    end:   sunday.toISOString().split('T')[0],
-  };
-}
+const HISTORY_DAYS = 28;
+const FETCH_TTL_MS = 5 * 60 * 1000;
 
 function calcAvgBPM(readings: { bpm: number }[]): number | null {
   if (!readings.length) return null;
   return Math.round(readings.reduce((s, r) => s + r.bpm, 0) / readings.length);
 }
 
+function useReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(false);
+  useEffect(() => {
+    let active = true;
+    AccessibilityInfo.isReduceMotionEnabled().then(v => { if (active) setReduced(v); }).catch(() => {});
+    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', v => setReduced(v));
+    return () => { active = false; sub.remove(); };
+  }, []);
+  return reduced;
+}
+
 // ── Types ─────────────────────────────────────────────────────────────────────
-
-interface Signal {
-  id: string;
-  icon: keyof typeof Ionicons.glyphMap;
-  label: string;
-  value: string | null;
-  unit: string;
-  connected?: boolean;
-}
-
-interface Insight {
-  icon: keyof typeof Ionicons.glyphMap;
-  text: string;
-}
 
 interface Props {
   onOpenSettings: (screen?: SettingsScreenName) => void;
   onGoToReachOut: () => void;
+  onGoToPresence?: () => void;
+}
+
+interface AIPatterns {
+  narrative: string;
+  insights: Array<{ category: string; text: string }>;
 }
 
 const REACH_OUT_KEYWORDS = [
@@ -81,116 +90,22 @@ const REACH_OUT_KEYWORDS = [
   'text someone you trust',
 ];
 
-// ── Signals expanded view ─────────────────────────────────────────────────────
-
-function SignalsView({ signals, onBack }: { signals: Signal[]; onBack: () => void }) {
-  return (
-    <View style={styles.container}>
-      <View style={styles.navHeader}>
-        <TouchableOpacity style={styles.backBtn} onPress={onBack} activeOpacity={0.7}>
-          <Ionicons name="chevron-back" size={22} color="rgba(255,255,255,0.9)" />
-        </TouchableOpacity>
-        <Text style={styles.navTitle}>Today's Signals</Text>
-        <View style={styles.navSpacer} />
-      </View>
-
-      <ScrollView
-        contentContainerStyle={styles.signalsScrollContent}
-        showsVerticalScrollIndicator={false}
-      >
-        <Text style={styles.sectionLabel}>TODAY'S SIGNALS</Text>
-        <View style={styles.signalGrid}>
-          {signals.map(sig => {
-            const dim = !sig.value && !sig.connected;
-            return (
-              <View key={sig.id} style={[styles.signalCard, dim && styles.signalCardDim]}>
-                <Ionicons
-                  name={sig.icon}
-                  size={20}
-                  color={dim ? 'rgba(255,255,255,0.25)' : 'rgba(255,255,255,0.75)'}
-                />
-                <Text style={[styles.signalValue, dim && styles.signalValueDim]}>
-                  {sig.value ?? '—'}
-                  {sig.value && sig.unit
-                    ? <Text style={styles.signalUnit}> {sig.unit}</Text>
-                    : null}
-                </Text>
-                <Text style={[styles.signalLabel, dim && styles.signalLabelDim]}>
-                  {sig.label}
-                </Text>
-              </View>
-            );
-          })}
-        </View>
-      </ScrollView>
-    </View>
-  );
-}
-
-// ── Empty state ───────────────────────────────────────────────────────────────
-
-const INTEGRATION_CARDS = [
-  { icon: 'heart-outline'          as const, title: 'Health & Fitness', sub: 'Fitbit, Apple HealthKit'     },
-  { icon: 'calendar-outline'       as const, title: 'Calendar',         sub: 'Google Calendar'             },
-  { icon: 'phone-portrait-outline' as const, title: 'Screen & Usage',   sub: 'Screen time, app activity'   },
-  { icon: 'musical-notes-outline'  as const, title: 'Music App',        sub: 'Spotify, Apple Music e.t.c'  },
-];
-
-function EmptyState({ onOpenSettings }: { onOpenSettings: (screen?: SettingsScreenName) => void }) {
-  return (
-    <ScrollView contentContainerStyle={styles.emptyContainer} showsVerticalScrollIndicator={false}>
-      <Text style={styles.emptyTitle}>Your patterns will appear here</Text>
-      <Text style={styles.emptySubtitle}>
-        Once you connect your health and calendar apps, Reviel starts recognizing patterns in your energy, sleep, stress and focus.
-      </Text>
-
-      <View style={styles.integrationGrid}>
-        {INTEGRATION_CARDS.map(card => (
-          <View key={card.title} style={styles.integrationCard}>
-            <Ionicons name={card.icon} size={26} color="rgba(255,255,255,0.75)" />
-            <Text style={styles.integrationTitle}>{card.title}</Text>
-            <Text style={styles.integrationSub}>{card.sub}</Text>
-          </View>
-        ))}
-      </View>
-
-      <TouchableOpacity style={styles.goButton} onPress={() => onOpenSettings('connected-services')} activeOpacity={0.85}>
-        <Text style={styles.goButtonText}>Go to Integrations</Text>
-      </TouchableOpacity>
-    </ScrollView>
-  );
-}
-
-// ── AI patterns types ─────────────────────────────────────────────────────────
-
-interface AIPatterns {
-  narrative: string;
-  insights: Array<{ category: string; text: string }>;
-}
-
-const CATEGORY_ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
-  health:   'heart-outline',
-  calendar: 'calendar-outline',
-  screen:   'phone-portrait-outline',
-  music:    'musical-notes-outline',
-  weather:  'sunny-outline',
-};
-
 // ── Main component ────────────────────────────────────────────────────────────
 
-export default function PatternsTab({ onOpenSettings, onGoToReachOut }: Props) {
+export default function PatternsTab({ onOpenSettings, onGoToReachOut, onGoToPresence }: Props) {
   const dispatch    = useAppDispatch();
   const navigation  = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
   const screenTime  = useScreenTime();
-  const [view, setView]             = useState<'main' | 'signals'>('main');
+  const reducedMotion = useReducedMotion();
+  const [activeTab, setActiveTab]   = useState<PatternsTabId>('insight');
   const [refreshing, setRefreshing] = useState(false);
   const [aiPatterns, setAiPatterns] = useState<AIPatterns | null>(null);
-  const [isLoadingAI, setIsLoadingAI] = useState(false);
   const [aiRefreshKey, setAiRefreshKey] = useState(0);
   const aiCallActive = useRef(false);
 
+  const entryProgress = useRef(new Animated.Value(0)).current;
+
   const user         = useAppSelector(s => s.auth.user);
-  useEffect(() => { console.log('[user profile]', JSON.stringify(user, null, 2)); }, [user]);
   const health       = useAppSelector(s => s.integrations.googleHealth);
   const calendar     = useAppSelector(s => s.integrations.calendar);
   const spotify      = useAppSelector(s => s.integrations.spotify);
@@ -227,28 +142,49 @@ export default function PatternsTab({ onOpenSettings, onGoToReachOut }: Props) {
     dispatch(fetchSpotifyStatus());
   }, [dispatch]);
 
-  const fetchHealthData = useCallback(() => {
-    dispatch(fetchHRV({ date: todayISO() }));
+  // Per-source last-fetch times so focusing the tab doesn't refire ~20 requests
+  // every time; pull-to-refresh bypasses the TTL.
+  const lastFetch = useRef<Record<string, number>>({});
+  const fresh = (key: string, force: boolean) => {
+    const t = Date.now();
+    if (!force && t - (lastFetch.current[key] ?? 0) < FETCH_TTL_MS) return false;
+    lastFetch.current[key] = t;
+    return true;
+  };
+
+  const fetchHealthData = useCallback((force = false) => {
+    if (!fresh('health', force)) return;
+    dispatch(fetchHRV({ date: localDateKey() }));
+    dispatch(fetchHRVHistory({ days: 14 }));
+    dispatch(fetchRestingHRHistory({ days: 14 }));
     dispatch(fetchRecentHeartRate({ hours: 24 }));
     dispatch(fetchTodaySteps());
+    dispatch(fetchSteps({ days: 7 }));
+    dispatch(fetchStepCurve({ days: 7 }));
     dispatch(fetchSleep({}));
+    dispatch(fetchSleepBaseline({ days: 14 }));
+    dispatch(fetchSleepDaily({ days: 14 }));
   }, [dispatch]);
 
-  const fetchSpotifyData = useCallback(() => {
+  const fetchSpotifyData = useCallback((force = false) => {
+    if (!fresh('spotify', force)) return;
     dispatch(fetchSpotifyListening());
   }, [dispatch]);
 
-  const fetchCalendarData = useCallback(() => {
-    const { start, end } = weekBounds();
+  const fetchCalendarData = useCallback((force = false) => {
+    if (!fresh('calendar', force)) return;
+    const { end } = localWeekBounds();
+    const start = localDateKey(addLocalDays(new Date(), -HISTORY_DAYS));
     dispatch(fetchWorkDetails());
     dispatch(fetchTodayMeetings());
-    dispatch(fetchMeetingDensity({ date: todayISO() }));
+    dispatch(fetchMeetingDensity({ date: localDateKey() }));
     dispatch(fetchMeetings({ start_date: start, end_date: end }));
     dispatch(fetchAfterHours({ start_date: start, end_date: end }));
     dispatch(fetchTodayAfterHours());
   }, [dispatch]);
 
-  // Refetch everything each time the screen is focused
+  // Statuses always refresh on focus (cheap); data refetches once stale, and as
+  // soon as a source flips to connected.
   useFocusEffect(
     useCallback(() => {
       dispatch(fetchGoogleHealthStatus());
@@ -261,109 +197,99 @@ export default function PatternsTab({ onOpenSettings, onGoToReachOut }: Props) {
     }, [healthConnected, calendarConnected, spotifyConnected, fetchHealthData, fetchCalendarData, fetchSpotifyData, screenTime.refresh, dispatch]),
   );
 
-  // Initial load: when status flips to connected for the first time, fetch data
-  useEffect(() => { if (healthConnected)   fetchHealthData();   }, [healthConnected]);
-  useEffect(() => { if (calendarConnected) fetchCalendarData(); }, [calendarConnected]);
-  useEffect(() => { if (spotifyConnected)  fetchSpotifyData();  }, [spotifyConnected]);
-
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     setAiPatterns(null);
     setAiRefreshKey(k => k + 1);
     fetchStatuses();
-    if (healthConnected)   fetchHealthData();
-    if (calendarConnected) fetchCalendarData();
-    if (spotifyConnected)  fetchSpotifyData();
+    if (healthConnected)   fetchHealthData(true);
+    if (calendarConnected) fetchCalendarData(true);
+    if (spotifyConnected)  fetchSpotifyData(true);
     await Promise.all([
       screenTime.refresh(),
       weather.refresh(),
     ]);
     setRefreshing(false);
-  }, [healthConnected, calendarConnected, fetchStatuses, fetchHealthData, fetchCalendarData, screenTime.refresh]);
+  }, [healthConnected, calendarConnected, spotifyConnected, fetchStatuses, fetchHealthData, fetchCalendarData, fetchSpotifyData, screenTime.refresh, weather.refresh]);
+
+  // Fade/rise-in on focus and whenever the tab changes.
+  useFocusEffect(
+    useCallback(() => {
+      entryProgress.setValue(reducedMotion ? 1 : 0);
+      if (reducedMotion) return undefined;
+      const a = Animated.timing(entryProgress, { toValue: 1, duration: 680, useNativeDriver: true });
+      a.start();
+      return () => a.stop();
+    }, [entryProgress, reducedMotion]),
+  );
+  useEffect(() => {
+    entryProgress.stopAnimation();
+    entryProgress.setValue(reducedMotion ? 1 : 0);
+    if (reducedMotion) return;
+    const a = Animated.timing(entryProgress, { toValue: 1, duration: 620, useNativeDriver: true });
+    a.start();
+    return () => a.stop();
+  }, [activeTab, reducedMotion]);
 
   // ── Derived values ────────────────────────────────────────────────────────
 
-  const hrv            = health.hrv;
-  const heartRate      = health.heartRate;
-  const todaySteps     = health.todaySteps;
-  const sleep          = health.sleep;
-  const meetings       = calendar.meetings;
-  const todayMeetingsList = calendar.todayMeetings;
-  const workDetails    = calendar.workDetails;
-  const meetingDensity = calendar.meetingDensity;
-  const afterHours      = calendar.afterHours;
-  const todayAfterHours = calendar.todayAfterHours;
+  const now = new Date();
+  const heartRateAvg = health.heartRate ? calcAvgBPM(health.heartRate.readings) : null;
 
-  const heartRateAvg        = heartRate ? calcAvgBPM(heartRate.readings) : null;
-  const todayMeetings       = meetingDensity?.total_meeting_count ?? null;
-  const afterHoursCount     = afterHours.length;
-  const todayAfterHoursCount = todayAfterHours.length;
+  const signals = buildDailySignals({
+    now,
+    firstName: user?.first_name?.trim() ?? '',
+    health: {
+      connected: healthConnected,
+      hrv: health.hrv,
+      hrvHistory: health.hrvHistory,
+      heartRateAvg,
+      sleep: health.sleep,
+      sleepBaseline: health.sleepBaseline,
+      sleepDaily: health.sleepDaily,
+      restingHRHistory: health.restingHRHistory,
+      stepCurve: health.stepCurve,
+      todaySteps: health.todaySteps,
+      weeklySteps: health.steps?.daily ?? [],
+    },
+    calendar: {
+      connected: calendarConnected,
+      todayMeetings: calendar.todayMeetings,
+      weekMeetings: calendar.meetings,
+      meetingDensity: calendar.meetingDensity,
+      afterHours: calendar.afterHours,
+      todayAfterHours: calendar.todayAfterHours,
+      workDetails: calendar.workDetails,
+    },
+    screenTime: {
+      enabled: screenTimeConnected,
+      totalMinutes: screenTime.totalMinutes,
+      lateNightMinutes: screenTime.lateNightMinutes,
+      doomscrollingEpisodes: screenTime.doomscrollingEpisodes,
+      doomscrollingMinutes: screenTime.doomscrollingMinutes,
+      doomscrollSessions: screenTime.doomscrollSessions,
+      usual: screenTime.usual,
+    },
+    weather: weather.weatherSignal
+      ? { temp: weather.weatherSignal.temp, condition: weather.weatherSignal.condition, uvIndex: weather.weatherSignal.uvIndex }
+      : null,
+  });
 
-  // ── Signals list ──────────────────────────────────────────────────────────
+  // ── AI-generated narrative (used in Reflections) ──────────────────────────
 
-  const ALL_SIGNALS: Signal[] = [
-    { id: 'hrv',        icon: 'heart-outline',          label: 'HRV',                 value: hrv?.value        ? `${Math.round(hrv.value)}`   : null,  unit: 'ms',  connected: healthConnected },
-    { id: 'hr',         icon: 'heart',                  label: 'Resting HR',           value: heartRateAvg      ? `${heartRateAvg}`            : null,  unit: 'bpm', connected: healthConnected },
-    { id: 'sleep',      icon: 'moon-outline',           label: 'Sleep',                value: sleep             ? `${(sleep.total_sleep_minutes / 60).toFixed(1)}` : null, unit: 'hrs', connected: healthConnected },
-    { id: 'steps',      icon: 'walk-outline',           label: 'Steps',                value: todaySteps        ? `${todaySteps.total_steps.toLocaleString()}` : null, unit: '', connected: healthConnected },
-    { id: 'meetings',   icon: 'calendar-outline',       label: 'Meeting Density',      value: todayMeetings    !== null ? `${todayMeetings}`    : null,  unit: '',    connected: calendarConnected },
-    { id: 'afterhours', icon: 'time-outline',           label: 'After hours meetings', value: calendarConnected ? `${todayAfterHoursCount}`     : null,  unit: '',    connected: calendarConnected },
-    { id: 'screentime', icon: 'phone-portrait-outline', label: 'Screen Time',          value: screenTime.totalMinutes          !== null ? fmtMinutes(screenTime.totalMinutes)          : null, unit: '' },
-    { id: 'latenight',  icon: 'eye-outline',            label: 'Late night usage',     value: screenTime.lateNightMinutes      !== null ? fmtMinutes(screenTime.lateNightMinutes)      : null, unit: '' },
-    { id: 'doomscroll', icon: 'infinite-outline',       label: 'Doomscrolling',        value: screenTime.doomscrollingEpisodes !== null ? `${screenTime.doomscrollingEpisodes}`        : null, unit: screenTime.doomscrollingEpisodes === 1 ? 'session' : 'sessions' },
-    { id: 'doomscrolltime', icon: 'hourglass-outline',  label: 'Doomscroll time',      value: screenTime.doomscrollingMinutes  !== null ? fmtMinutes(screenTime.doomscrollingMinutes)   : null, unit: '' },
-    { id: 'weather',    icon: (weather.weatherSignal?.icon ?? 'partly-sunny-outline') as any, label: 'Weather', value: weather.weatherSignal ? `${weather.weatherSignal.temp}  ${weather.weatherSignal.condition}` : null, unit: '' },
-    { id: 'spotify',   icon: 'musical-notes-outline',  label: 'Top Artist',   value: spotify.listening?.top_artists?.[0]?.name ?? null,  unit: '', connected: spotifyConnected },
-    { id: 'spotify2',  icon: 'headset-outline',         label: 'Recent Track', value: spotify.listening?.recently_played?.[0]?.name ?? null, unit: '', connected: spotifyConnected },
-  ];
-
-  const summarySignals = ALL_SIGNALS.filter(s => s.value !== null).slice(0, 4);
-
-  // ── Insights ──────────────────────────────────────────────────────────────
-
-  const insights: Insight[] = [];
-
-  if (hrv?.value && hrv.value < 55) {
-    insights.push({ icon: 'heart-outline', text: "Your energy this week has been running quieter than last week's." });
-  }
-  if (todayMeetings !== null && todayMeetings >= 3) {
-    insights.push({ icon: 'calendar-outline', text: "Yesterday had a high meeting load — more back-to-backs than usual." });
-  }
-  if (afterHoursCount > 0) {
-    insights.push({ icon: 'time-outline', text: "You had meetings outside your usual work hours this week." });
-  }
-  if (heartRateAvg && heartRateAvg > 70) {
-    insights.push({ icon: 'pulse-outline', text: "Your resting heart rate has been slightly elevated recently." });
-  }
-  if (screenTime.lateNightMinutes !== null && screenTime.lateNightMinutes > 30) {
-    insights.push({ icon: 'phone-portrait-outline', text: "Late-night screen time has been higher than your recent average." });
-  }
-  if (screenTime.doomscrollingEpisodes !== null && screenTime.doomscrollingEpisodes > 3) {
-    insights.push({ icon: 'infinite-outline', text: "You've had several short app-switching sessions today — a sign of restlessness." });
-  }
-  if (weather.weatherSignal && weather.weatherSignal.uvIndex >= 6) {
-    insights.push({ icon: 'sunny-outline', text: `UV index is ${weather.weatherSignal.uvIndex} today — consider sunscreen if you're heading outside.` });
-  }
-  if (anyConnected && insights.length === 0) {
-    insights.push({ icon: 'checkmark-circle-outline', text: "Your signals look balanced today. Keep building on it." });
-  }
-
-  // ── Weekly narrative ──────────────────────────────────────────────────────
-
-  const weeklyNarrative = (() => {
-    const parts: string[] = [];
-    if (meetings.length > 8 || (meetingDensity?.total_meeting_count ?? 0) >= 3) parts.push("This week carried more than most.");
-    if (afterHoursCount > 1)                                     parts.push("Your evenings have been extending into work territory.");
-    if (hrv?.value && hrv.value < 55)                           parts.push("Your HRV has been quieter — a natural response to sustained effort.");
-    if (!parts.length) {
-      return anyConnected
-        ? "Your signals this week look steady. A good week to build on."
-        : "Connect your apps to see your weekly story here.";
-    }
-    return parts.join(" ") + " You've been here before. You know how to find your way back.";
-  })();
-
-  // ── AI-generated observations ─────────────────────────────────────────────
+  const hrv         = health.hrv;
+  const sleep       = health.sleep;
+  const todaySteps  = health.todaySteps;
+  const weekRange   = localWeekBounds();
+  const meetings    = calendar.meetings.filter(m => {
+    const k = localDateKey(new Date(m.start));
+    return k >= weekRange.start && k <= weekRange.end;
+  });
+  const todayMeetings = calendar.meetingDensity?.total_meeting_count ?? null;
+  const afterHoursCount = calendar.afterHours.filter(m => {
+    const k = localDateKey(new Date(m.start));
+    return k >= weekRange.start && k <= weekRange.end;
+  }).length;
 
   const signalDataReady = anyConnected && (
     hrv !== null || todaySteps !== null || sleep !== null || todayMeetings !== null ||
@@ -379,12 +305,12 @@ export default function PatternsTab({ onOpenSettings, onGoToReachOut }: Props) {
     if (hrv?.value)              lines.push(`HRV: ${Math.round(hrv.value)} ms (${hrv.value >= 60 ? 'good' : hrv.value >= 50 ? 'moderate' : 'low'})`);
     if (heartRateAvg)            lines.push(`Resting heart rate: ${heartRateAvg} bpm`);
     if (sleep)                   lines.push(`Sleep: ${(sleep.total_sleep_minutes / 60).toFixed(1)} hrs`);
-    if (todaySteps)               lines.push(`Steps: ${todaySteps.total_steps.toLocaleString()}`);
+    if (todaySteps)              lines.push(`Steps: ${todaySteps.total_steps.toLocaleString()}`);
     if (todayMeetings !== null)  lines.push(`Meetings today: ${todayMeetings}`);
     if (afterHoursCount > 0)     lines.push(`After-hours meetings this week: ${afterHoursCount}`);
     if (meetings.length > 0)     lines.push(`Total meetings this week: ${meetings.length}`);
     if (screenTime.lateNightMinutes !== null && screenTime.lateNightMinutes > 0)
-      lines.push(`Late-night screen time: ${fmtMinutes(screenTime.lateNightMinutes)}`);
+      lines.push(`Late-night screen time: ${screenTime.lateNightMinutes} min`);
     if (screenTime.doomscrollingEpisodes !== null && screenTime.doomscrollingEpisodes > 0)
       lines.push(`App-switching sessions: ${screenTime.doomscrollingEpisodes}`);
     if (weather.weatherSignal)
@@ -404,7 +330,6 @@ Return only this JSON, no other text:
 
 Rules: max 4 insights, only include insights for signals provided, no generic wellness advice, reference real numbers.`;
 
-    setIsLoadingAI(true);
     intelligenceApi.sendMessage(prompt, user.user_id)
       .then(({ data }) => {
         const raw = data.message.replace(/<[^>]*>/g, '').trim();
@@ -417,539 +342,280 @@ Rules: max 4 insights, only include insights for signals provided, no generic we
         }
       })
       .catch(() => {})
-      .finally(() => { setIsLoadingAI(false); aiCallActive.current = false; });
+      .finally(() => { aiCallActive.current = false; });
   }, [signalDataReady, user?.user_id, aiRefreshKey]); // signal values captured at effect-run time
 
-  const displayInsights = aiPatterns
-    ? aiPatterns.insights.map(({ category, text }) => ({
-        icon: (CATEGORY_ICON[category] ?? 'information-circle-outline') as keyof typeof Ionicons.glyphMap,
-        text,
-      }))
-    : insights;
+  // ── Sources + music (Signals tab) ─────────────────────────────────────────
+
+  const healthSourceName = health.source === 'healthkit' ? 'Apple Health'
+    : health.source === 'health_connect' ? 'Health Connect' : 'Fitbit';
+
+  const sources: SourceItem[] = [
+    { name: 'Your check ins', detail: 'Always part of Patterns', status: 'Daily', Icon: ChatCircleDots },
+    ...(healthConnected ? [{ name: healthSourceName, detail: 'HRV, resting heart rate, sleep and steps', status: 'Connected', Icon: Heartbeat }] : []),
+    ...(calendarConnected ? [{ name: 'Calendar', detail: 'Meeting density and after hours meetings', status: 'Connected', Icon: CalendarBlank }] : []),
+    ...(screenTimeConnected ? [{ name: 'Screen Time', detail: 'Usage, late night activity and long scrolls', status: 'Connected', Icon: DeviceMobile }] : []),
+    ...(weather.weatherSignal ? [{ name: 'Weather', detail: 'Temperature and local UV index', status: 'Connected', Icon: SunHorizon }] : []),
+    ...(spotifyConnected ? [{ name: 'Music', detail: 'Listening context, kept separate from daily core signals', status: 'Connected', Icon: MusicNotes }] : []),
+  ];
+  const allSourcesConnected = healthConnected && calendarConnected && spotifyConnected && (screenTimeConnected || Platform.OS !== 'android');
+
+  const music = (() => {
+    const artists = spotify.listening?.top_artists ?? [];
+    const counts = new Map<string, number>();
+    artists.forEach(a => (a.genres ?? []).forEach(g => counts.set(g, (counts.get(g) ?? 0) + 1)));
+    const top = Array.from(counts.entries()).sort((a, b) => b[1] - a[1])[0]?.[0];
+    const body = 'Listening can add context to your reflections. It is not a score or one of today’s core signals.';
+    if (top) return { title: `${top.replace(/\b\w/g, c => c.toUpperCase())} is what you return to most`, body };
+    if (artists[0]) return { title: `${artists[0].name} is what you return to most`, body };
+    return null;
+  })();
+
+  const reflections = buildReflections({ signals, firstName: user?.first_name?.trim() ?? '', aiNarrative: aiPatterns?.narrative ?? null, now });
+  const weekday = now.toLocaleDateString('en-US', { weekday: 'long' }).toUpperCase();
+  const goConnect = () => onOpenSettings('connected-services');
 
   // ── Render ────────────────────────────────────────────────────────────────
 
-  if (view === 'signals') {
-    return <SignalsView signals={ALL_SIGNALS} onBack={() => setView('main')} />;
-  }
-
-  if (!anyConnected && !isCheckingStatus) {
-    return <EmptyState onOpenSettings={onOpenSettings} />;
-  }
-
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.scrollContent}
-      showsVerticalScrollIndicator={false}
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={onRefresh}
-          tintColor="rgba(255,255,255,0.45)"
-        />
-      }
-    >
-      <Text style={styles.title}>Patterns</Text>
+    <View style={styles.container}>
+      <GlassHeader>
+        <Reveal index={0} progress={entryProgress}>
+          <View style={styles.header}>
+            <View>
+              <Text style={styles.headerKicker}>{`${weekday} · ${formatClock(now)}`}</Text>
+              <Text style={styles.title}>Your Patterns</Text>
+            </View>
+            <View style={[styles.livePill, { backgroundColor: colors.notificationInfoSurface }]}>
+              <View style={[styles.liveDot, { backgroundColor: colors.notificationInfo }]} />
+              <Text style={styles.liveText}>Today</Text>
+            </View>
+          </View>
+        </Reveal>
+      </GlassHeader>
 
-      {/* ── Weekly Recap CTA ──────────────────────────────────────────── */}
-      <TouchableOpacity
-        style={styles.recapCard}
-        onPress={() => navigation.navigate('WeeklyRecap')}
-        activeOpacity={0.85}
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.muted} />}
       >
-        <View style={styles.recapIconWrap}>
-          <Ionicons name="sparkles-outline" size={20} color="rgba(255,255,255,0.95)" />
-        </View>
-        <View style={styles.recapBody}>
-          <Text style={styles.recapTitle}>Weekly Recap</Text>
-          <Text style={styles.recapSub}>Your week, looking back — a story in a few taps</Text>
-        </View>
-        <Ionicons name="chevron-forward" size={18} color="rgba(255,255,255,0.55)" />
-      </TouchableOpacity>
+        <Reveal index={0.5} progress={entryProgress}>
+          <TabSwitcher active={activeTab} onChange={setActiveTab} />
+        </Reveal>
 
-      {/* ── This Week ─────────────────────────────────────────────────── */}
-      <View style={styles.weekCard}>
-        <Text style={styles.sectionLabel}>THIS WEEK</Text>
-        <Text style={[styles.weekText, isLoadingAI && !aiPatterns && styles.weekTextLoading]}>
-          {aiPatterns?.narrative ?? weeklyNarrative}
-        </Text>
-      </View>
-
-      {/* ── Screen time permission banner (Android only, shown until granted) ── */}
-      {screenTime.supported && !screenTime.hasPermission && (
-        <TouchableOpacity
-          style={styles.permissionBanner}
-          onPress={() => onOpenSettings('connected-services')}
-          activeOpacity={0.8}
-        >
-          <Ionicons name="phone-portrait-outline" size={18} color="rgba(255,255,255,0.85)" />
-          <View style={styles.permissionBannerBody}>
-            <Text style={styles.permissionBannerTitle}>Screen Time signals are off</Text>
-            <Text style={styles.permissionBannerSub}>
-              Go to your phone's Settings {'>'} Apps {'>'} Special access {'>'} Usage access, then enable it for Reviel
-            </Text>
-          </View>
-          <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.35)" />
-        </TouchableOpacity>
-      )}
-
-      {/* ── Today's Signals ───────────────────────────────────────────── */}
-      <View style={styles.sectionRow}>
-        <Text style={styles.sectionLabel}>TODAY'S SIGNALS</Text>
-        <TouchableOpacity style={styles.seeAllBtn} onPress={() => setView('signals')} activeOpacity={0.7}>
-          <Text style={styles.seeAllText}>See All</Text>
-          <Ionicons name="arrow-forward" size={13} color="rgba(255,255,255,0.55)" />
-        </TouchableOpacity>
-      </View>
-
-      <View style={styles.signalGrid}>
-        {summarySignals.length > 0
-          ? summarySignals.map(sig => (
-              <View key={sig.id} style={styles.signalCard}>
-                <Ionicons name={sig.icon} size={20} color="rgba(255,255,255,0.7)" />
-                <Text style={styles.signalValue}>
-                  {sig.value}
-                  {sig.unit ? <Text style={styles.signalUnit}> {sig.unit}</Text> : null}
-                </Text>
-                <Text style={styles.signalLabel}>{sig.label}</Text>
-              </View>
-            ))
-          : [0, 1, 2, 3].map(i => (
-              <View key={i} style={[styles.signalCard, styles.signalCardSkeleton]} />
-            ))
-        }
-      </View>
-
-      {/* ── Today's Meetings ──────────────────────────────────────────── */}
-      {calendarConnected && (
-        <>
-          <Text style={[styles.sectionLabel, styles.noticesLabel]}>TODAY'S MEETINGS</Text>
-          {todayMeetingsList.length === 0 ? (
-            <View style={styles.emptyMeetingsCard}>
-              <Ionicons name="calendar-outline" size={20} color="rgba(255,255,255,0.25)" />
-              <Text style={styles.emptyMeetingsText}>No meetings scheduled for today</Text>
+        {/* Screen time permission banner (Android only, shown until granted) */}
+        {screenTime.supported && screenTime.enabled && !screenTime.hasPermission && (
+          <TouchableOpacity style={styles.permissionBanner} onPress={goConnect} activeOpacity={0.8}>
+            <DeviceMobile size={18} color={colors.paper} weight="regular" />
+            <View style={styles.permissionBannerBody}>
+              <Text style={styles.permissionBannerTitle}>Screen Time signals are off</Text>
+              <Text style={styles.permissionBannerSub}>
+                Go to your phone's Settings {'>'} Apps {'>'} Special access {'>'} Usage access, then enable it for Reviel
+              </Text>
             </View>
+            <CaretRight size={16} color={colors.frostText} weight="bold" />
+          </TouchableOpacity>
+        )}
+
+        {signals.length === 0 ? (
+          isCheckingStatus || (anyConnected && (health.isLoading || calendar.isLoading || spotify.isLoading || screenTime.isLoading)) ? (
+            <ActivityIndicator style={styles.loading} color={colors.cloud} />
           ) : (
-            <View style={styles.meetingsList}>
-              {todayMeetingsList.map((m, i) => (
-                <View key={m.id ?? i} style={styles.meetingRow}>
-                  <View style={styles.meetingDot} />
-                  <View style={styles.meetingBody}>
-                    <Text style={styles.meetingTitle} numberOfLines={1}>{m.summary}</Text>
-                    {(m.meeting_time || m.start) ? (
-                      <Text style={styles.meetingTime}>
-                        {m.meeting_time ?? new Date(m.start).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
-                      </Text>
-                    ) : null}
-                  </View>
-                  {m.reason ? (
-                    <View style={styles.afterHoursBadge}>
-                      <Text style={styles.afterHoursBadgeText}>After hours</Text>
-                    </View>
-                  ) : null}
-                </View>
-              ))}
-            </View>
-          )}
-        </>
-      )}
+            <LearningPatterns
+              activeTab={activeTab}
+              onConnect={goConnect}
+              onTalk={() => (onGoToPresence ? onGoToPresence() : onGoToReachOut())}
+            />
+          )
+        ) : (
+          <>
+            {activeTab === 'insight' && <InsightTab signals={signals} reducedMotion={reducedMotion} />}
+            {activeTab === 'signals' && <SignalsTab signals={signals} sources={sources} music={music} onManage={goConnect} />}
+            {activeTab === 'reflections' && <ReflectionsTab reflections={reflections} progress={entryProgress} weekday={weekday} />}
+          </>
+        )}
 
-      {/* ── Work Details ──────────────────────────────────────────────── */}
-      {calendarConnected && workDetails && (
-        <>
-          <Text style={[styles.sectionLabel, styles.noticesLabel]}>WORK SCHEDULE</Text>
-          <View style={styles.workCard}>
-            <View style={styles.workRow}>
-              <Ionicons name="time-outline" size={16} color="rgba(255,255,255,0.55)" />
-              <Text style={styles.workLabel}>Start</Text>
-              <Text style={styles.workValue}>{workDetails.work_start}</Text>
+        {anyConnected && !allSourcesConnected && (
+          <TouchableOpacity onPress={goConnect} activeOpacity={0.85} style={[styles.addSourceCard, { backgroundColor: colors.glass, borderColor: colors.glassBorder }]}>
+            <LinkSimple size={19} color={colors.notificationInfo} weight="bold" />
+            <View style={styles.flex1}>
+              <Text style={styles.addSourceTitle}>Connect another source</Text>
+              <Text style={styles.addSourceDetail}>Add another part of your day when you are ready</Text>
             </View>
-            <View style={styles.workDivider} />
-            <View style={styles.workRow}>
-              <Ionicons name="time-outline" size={16} color="rgba(255,255,255,0.55)" />
-              <Text style={styles.workLabel}>End</Text>
-              <Text style={styles.workValue}>{workDetails.work_end}</Text>
-            </View>
-            <View style={styles.workDivider} />
-            <View style={styles.workRow}>
-              <Ionicons name="globe-outline" size={16} color="rgba(255,255,255,0.55)" />
-              <Text style={styles.workLabel}>Timezone</Text>
-              <Text style={styles.workValue}>{workDetails.timezone}</Text>
-            </View>
-          </View>
-        </>
-      )}
+            <ArrowRight size={18} color={colors.cloud} />
+          </TouchableOpacity>
+        )}
 
-      {/* ── What I've Noticed ─────────────────────────────────────────── */}
-      {displayInsights.length > 0 && (
-        <>
-          <Text style={[styles.sectionLabel, styles.noticesLabel]}>WHAT I'VE NOTICED</Text>
-          <View style={styles.insightsList}>
-            {displayInsights.map((insight, i) => (
-              <View key={i} style={styles.insightRow}>
-                <View style={styles.insightIconWrap}>
-                  <Ionicons name={insight.icon} size={16} color="rgba(255,255,255,0.75)" />
-                </View>
-                <Text style={styles.insightText}>{insight.text}</Text>
-              </View>
-            ))}
-          </View>
-        </>
-      )}
+        {/* ── Reach Out CTA ─────────────────────────────────────────────── */}
+        {showReachOutCTA && (
+          <TouchableOpacity
+            style={[styles.reachOutCard, isCrisis && styles.reachOutCardCrisis]}
+            onPress={onGoToReachOut}
+            activeOpacity={0.82}
+          >
+            <View style={styles.reachOutIconWrap}>
+              <Users size={20} color={isCrisis ? colors.notificationDanger : colors.paper} weight="regular" />
+            </View>
+            <View style={styles.reachOutBody}>
+              <Text style={[styles.reachOutTitle, isCrisis && styles.reachOutTitleCrisis]}>
+                {isCrisis ? 'You don\'t have to carry this alone' : 'Would talking to someone help?'}
+              </Text>
+              <Text style={styles.reachOutSub}>
+                {isCrisis
+                  ? 'Reach out to someone you trust — we\'ll help you find the words.'
+                  : reachOutOptions.length > 0
+                    ? reachOutOptions[0]
+                    : 'Your patterns suggest real-world connection could help right now.'}
+              </Text>
+            </View>
+            <CaretRight size={16} color={isCrisis ? colors.notificationDanger : colors.frostText} weight="bold" />
+          </TouchableOpacity>
+        )}
 
-      {/* ── Reach Out CTA ─────────────────────────────────────────────── */}
-      {showReachOutCTA && (
-        <TouchableOpacity
-          style={[styles.reachOutCard, isCrisis && styles.reachOutCardCrisis]}
-          onPress={onGoToReachOut}
-          activeOpacity={0.82}
-        >
-          <View style={styles.reachOutIconWrap}>
-            <Ionicons name="people-outline" size={20} color={isCrisis ? '#fca5a5' : 'rgba(255,255,255,0.85)'} />
-          </View>
-          <View style={styles.reachOutBody}>
-            <Text style={[styles.reachOutTitle, isCrisis && styles.reachOutTitleCrisis]}>
-              {isCrisis ? 'You don\'t have to carry this alone' : 'Would talking to someone help?'}
-            </Text>
-            <Text style={styles.reachOutSub}>
-              {isCrisis
-                ? 'Reach out to someone you trust — we\'ll help you find the words.'
-                : reachOutOptions.length > 0
-                  ? reachOutOptions[0]
-                  : 'Your patterns suggest real-world connection could help right now.'}
-            </Text>
-          </View>
-          <Ionicons name="chevron-forward" size={16} color={isCrisis ? '#fca5a5' : 'rgba(255,255,255,0.35)'} />
-        </TouchableOpacity>
-      )}
-    </ScrollView>
+        <Reveal index={5} progress={entryProgress}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Open your animated weekly Patterns report"
+            onPress={() => navigation.navigate('WeeklyRecap')}
+            activeOpacity={0.85}
+            style={[styles.weeklyDoorway, { backgroundColor: colors.glass, borderColor: colors.glassSeaBorder }]}
+          >
+            <View style={[styles.weeklyDoorwayIcon, { backgroundColor: colors.notificationInfoSurface }]}>
+              <CalendarBlank size={18} color={colors.notificationInfo} weight="duotone" />
+            </View>
+            <View style={styles.flex1}>
+              <Text style={styles.weeklyDoorwayKicker}>WEEKLY REPORT</Text>
+              <Text style={styles.weeklyDoorwayTitle}>Your week, as one story</Text>
+              <Text style={styles.weeklyDoorwayBody}>See what shaped your energy, your hardest day, and your return to rest.</Text>
+            </View>
+            <ArrowRight size={18} color={colors.frostText} />
+          </TouchableOpacity>
+        </Reveal>
+      </ScrollView>
+    </View>
   );
 }
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
-const CARD_BG     = 'rgba(255,255,255,0.07)';
-const CARD_BORDER = 'rgba(255,255,255,0.1)';
-
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  flex1: { flex: 1 },
+  scroll: { flex: 1 },
+  scrollContent: { paddingTop: 4, paddingBottom: 32 },
+  loading: { marginTop: 48 },
 
-  scrollContent: {
+  header: {
+    minHeight: 62,
     paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 40,
-  },
-  signalsScrollContent: {
-    paddingHorizontal: 20,
-    paddingTop: 8,
-    paddingBottom: 32,
-  },
-
-  // ── Signals-view header ──
-  navHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 14,
   },
-  backBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
-    alignItems: 'center',
-    justifyContent: 'center',
+  headerKicker: {
+    marginBottom: 3,
+    fontFamily: Archivo.SemiBold,
+    fontSize: 10,
+    lineHeight: 14,
+    letterSpacing: 1.1,
+    color: colors.mutedForeground,
   },
-  navTitle: { fontSize: 17, fontWeight: '600', color: '#fff', letterSpacing: 0.2 },
-  navSpacer: { width: 38 },
-
-  // ── Main view ──
-  title: { fontSize: 28, fontWeight: '700', color: '#fff', marginBottom: 18 },
-
-  // ── Weekly recap CTA ──
-  recapCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    backgroundColor: 'rgba(124,124,240,0.14)',
-    borderWidth: 1,
-    borderColor: 'rgba(124,124,240,0.3)',
+  title: {
+    fontFamily: CanelaText.Medium,
+    fontSize: 28,
+    lineHeight: 34,
+    letterSpacing: -0.6,
+    color: colors.paper,
+  },
+  livePill: {
+    minHeight: 32,
+    paddingHorizontal: 12,
     borderRadius: 16,
-    padding: 16,
-    marginBottom: 24,
-  },
-  recapIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(124,124,240,0.25)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  recapBody: { flex: 1, gap: 3 },
-  recapTitle: { fontSize: 15, fontWeight: '700', color: '#fff' },
-  recapSub: { fontSize: 12, color: 'rgba(255,255,255,0.6)', lineHeight: 17 },
-
-  // ── This week card ──
-  weekCard: {
-    backgroundColor: CARD_BG,
-    borderWidth: 1,
-    borderColor: CARD_BORDER,
-    borderRadius: 18,
-    padding: 18,
-    marginBottom: 24,
-    gap: 10,
-  },
-  weekText: {
-    fontSize: 15,
-    color: 'rgba(255,255,255,0.72)',
-    lineHeight: 24,
-  },
-  weekTextLoading: {
-    color: 'rgba(255,255,255,0.35)',
-  },
-
-  // ── Section labels + row ──
-  sectionLabel: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: 'rgba(255,255,255,0.45)',
-    letterSpacing: 0.9,
-    marginBottom: 12,
-  },
-  sectionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 12,
-  },
-  seeAllBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  seeAllText: { fontSize: 13, color: 'rgba(255,255,255,0.55)', fontWeight: '500' },
-
-  // ── Signal grid ──
-  signalGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-    marginBottom: 24,
-  },
-  signalCard: {
-    width: '47.5%',
-    backgroundColor: CARD_BG,
-    borderWidth: 1,
-    borderColor: CARD_BORDER,
-    borderRadius: 16,
-    padding: 16,
     gap: 6,
   },
-  signalCardDim: { opacity: 0.4 },
-  signalCardSkeleton: { height: 100, opacity: 0.25 },
-  signalValue: { fontSize: 26, fontWeight: '700', color: '#fff', lineHeight: 32 },
-  signalValueDim: { fontSize: 22, color: 'rgba(255,255,255,0.4)' },
-  signalUnit: { fontSize: 14, fontWeight: '400', color: 'rgba(255,255,255,0.55)' },
-  signalLabel: { fontSize: 13, color: 'rgba(255,255,255,0.5)' },
-  signalLabelDim: { color: 'rgba(255,255,255,0.3)' },
+  liveDot: { width: 7, height: 7, borderRadius: 4 },
+  liveText: { fontFamily: Archivo.SemiBold, fontSize: 11, color: colors.notificationInfo },
 
-  // ── Today's meetings ──
-  emptyMeetingsCard: {
+  weeklyDoorway: {
+    minHeight: 82,
+    marginHorizontal: 16,
+    marginTop: 24,
+    marginBottom: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderWidth: 1,
+    borderRadius: 20,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    backgroundColor: CARD_BG,
-    borderWidth: 1,
-    borderColor: CARD_BORDER,
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 24,
+    gap: 11,
   },
-  emptyMeetingsText: { fontSize: 14, color: 'rgba(255,255,255,0.35)' },
-  meetingsList: {
-    backgroundColor: CARD_BG,
-    borderWidth: 1,
-    borderColor: CARD_BORDER,
-    borderRadius: 16,
-    overflow: 'hidden',
-    marginBottom: 24,
-  },
-  meetingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  weeklyDoorwayIcon: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
+  weeklyDoorwayKicker: { fontFamily: Archivo.Bold, fontSize: 9, lineHeight: 13, letterSpacing: 1, color: colors.notificationInfo },
+  weeklyDoorwayTitle: { marginTop: 2, fontFamily: CanelaText.Medium, fontSize: 14, lineHeight: 19, color: colors.paper },
+  weeklyDoorwayBody: { marginTop: 1, fontFamily: Archivo.Regular, fontSize: 11, lineHeight: 15, color: colors.mutedForeground },
+
+  addSourceCard: {
+    minHeight: 70,
+    marginHorizontal: 16,
+    marginTop: 24,
     paddingHorizontal: 16,
-    paddingVertical: 14,
+    borderWidth: 1,
+    borderRadius: 22,
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255,255,255,0.06)',
   },
-  meetingDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: 'rgba(255,255,255,0.45)',
-    flexShrink: 0,
-  },
-  meetingBody: { flex: 1 },
-  meetingTitle: { fontSize: 14, fontWeight: '500', color: 'rgba(255,255,255,0.85)', marginBottom: 2 },
-  meetingTime: { fontSize: 12, color: 'rgba(255,255,255,0.4)' },
-  afterHoursBadge: {
-    backgroundColor: 'rgba(239,68,68,0.18)',
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  afterHoursBadgeText: { fontSize: 11, color: '#fca5a5', fontWeight: '600' },
-
-  // ── Work schedule ──
-  workCard: {
-    backgroundColor: CARD_BG,
-    borderWidth: 1,
-    borderColor: CARD_BORDER,
-    borderRadius: 16,
-    overflow: 'hidden',
-    marginBottom: 24,
-  },
-  workRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    gap: 10,
-  },
-  workDivider: { height: 1, backgroundColor: 'rgba(255,255,255,0.06)', marginHorizontal: 16 },
-  workLabel: { flex: 1, fontSize: 14, color: 'rgba(255,255,255,0.5)' },
-  workValue: { fontSize: 14, fontWeight: '500', color: 'rgba(255,255,255,0.85)' },
-
-  // ── Insights ──
-  noticesLabel: { marginTop: 4 },
-  insightsList: { gap: 10 },
-  insightRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 14,
-    backgroundColor: CARD_BG,
-    borderWidth: 1,
-    borderColor: CARD_BORDER,
-    borderRadius: 16,
-    padding: 16,
-  },
-  insightIconWrap: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-    marginTop: 1,
-  },
-  insightText: { flex: 1, fontSize: 14, color: 'rgba(255,255,255,0.78)', lineHeight: 22 },
+  addSourceTitle: { fontFamily: Archivo.SemiBold, fontSize: 14, lineHeight: 19, color: colors.paper },
+  addSourceDetail: { marginTop: 2, fontFamily: Archivo.Regular, fontSize: 11, lineHeight: 16, color: colors.cloud },
 
   // ── Reach Out CTA ──
   reachOutCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
-    backgroundColor: 'rgba(255,255,255,0.07)',
+    marginHorizontal: 16,
+    backgroundColor: colors.glass,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
+    borderColor: colors.glassBorder,
     borderRadius: 16,
     padding: 16,
-    marginTop: 16,
+    marginTop: 24,
   },
   reachOutCardCrisis: {
-    backgroundColor: 'rgba(239,68,68,0.12)',
-    borderColor: 'rgba(239,68,68,0.35)',
+    backgroundColor: colors.notificationDangerSurface,
+    borderColor: colors.notificationDanger,
   },
   reachOutIconWrap: {
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: colors.glassStrong,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
   reachOutBody: { flex: 1, gap: 3 },
-  reachOutTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: 'rgba(255,255,255,0.9)',
-  },
-  reachOutTitleCrisis: { color: '#fca5a5' },
-  reachOutSub: {
-    fontSize: 12,
-    color: 'rgba(255,255,255,0.5)',
-    lineHeight: 18,
-  },
-
-  // ── Empty state ──
-  emptyContainer: {
-    flexGrow: 1,
-    paddingHorizontal: 24,
-    paddingTop: 32,
-    paddingBottom: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emptyTitle: {
-    fontSize: 22,
-    fontWeight: '700',
-    color: '#fff',
-    textAlign: 'center',
-    marginBottom: 12,
-  },
-  emptySubtitle: {
-    fontSize: 14,
-    color: 'rgba(255,255,255,0.55)',
-    textAlign: 'center',
-    lineHeight: 22,
-    marginBottom: 32,
-  },
-  integrationGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-    width: '100%',
-    marginBottom: 32,
-  },
-  integrationCard: {
-    width: '47.5%',
-    backgroundColor: CARD_BG,
-    borderWidth: 1,
-    borderColor: CARD_BORDER,
-    borderRadius: 16,
-    padding: 16,
-    gap: 8,
-  },
-  integrationTitle: { fontSize: 14, fontWeight: '600', color: '#fff' },
-  integrationSub: { fontSize: 12, color: 'rgba(255,255,255,0.45)', lineHeight: 18 },
-  goButton: {
-    alignSelf: 'stretch',
-    backgroundColor: 'rgba(255,255,255,0.92)',
-    borderRadius: 50,
-    paddingVertical: 16,
-    alignItems: 'center',
-  },
-  goButtonText: { fontSize: 16, fontWeight: '600', color: '#0a1220' },
+  reachOutTitle: { fontFamily: Archivo.SemiBold, fontSize: 14, color: colors.paper },
+  reachOutTitleCrisis: { color: colors.notificationDanger },
+  reachOutSub: { fontFamily: Archivo.Regular, fontSize: 12, color: colors.cloud, lineHeight: 18 },
 
   permissionBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: 'rgba(255,255,255,0.07)',
+    backgroundColor: colors.glass,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
+    borderColor: colors.glassBorder,
     borderRadius: 12,
     paddingVertical: 12,
     paddingHorizontal: 14,
-    marginBottom: 20,
+    marginHorizontal: 16,
+    marginTop: 16,
   },
   permissionBannerBody: { flex: 1 },
-  permissionBannerTitle: { fontSize: 13, fontWeight: '600', color: 'rgba(255,255,255,0.9)' },
-  permissionBannerSub:   { fontSize: 11, color: 'rgba(255,255,255,0.45)', marginTop: 2 },
+  permissionBannerTitle: { fontFamily: Archivo.SemiBold, fontSize: 13, color: colors.paper },
+  permissionBannerSub:   { fontFamily: Archivo.Regular, fontSize: 11, color: colors.frostText, marginTop: 2 },
 });

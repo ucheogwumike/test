@@ -1,3 +1,10 @@
+export const Archivo = {
+  Regular:  'Archivo_400Regular',
+  Medium:   'Archivo_500Medium',
+  SemiBold: 'Archivo_600SemiBold',
+  Bold:     'Archivo_700Bold',
+} as const;
+
 export const Canela = {
   Thin:              'Canela-Thin',
   ThinItalic:        'Canela-ThinItalic',

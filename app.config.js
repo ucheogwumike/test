@@ -346,6 +346,7 @@ module.exports = {
         'android.permission.ACCESS_NOTIFICATION_POLICY',
         'android.permission.health.READ_HEART_RATE',
         'android.permission.health.READ_HEART_RATE_VARIABILITY',
+        'android.permission.health.READ_RESTING_HEART_RATE',
         'android.permission.health.READ_SLEEP',
         'android.permission.health.READ_STEPS',
         // Required by react-native-appsflyer for install attribution on

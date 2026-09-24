@@ -3,17 +3,25 @@ import {
   View, Text, ScrollView, TouchableOpacity,
   StyleSheet, Linking,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import {
+  EnvelopeSimple, ArrowRight, CaretDown,
+  LinkedinLogo, InstagramLogo, TwitterLogo, FacebookLogo,
+  type IconProps as PhosphorIconProps,
+} from 'phosphor-react-native';
 import AppModal, { ModalButton } from '../../../components/AppModal';
-import SettingsHeader from './SettingsHeader';
+import GlassHeader from '../../../components/GlassHeader';
 import type { SettingsNavProps } from './types';
+import colors from '../../../constants/colors';
+import { CanelaText, Archivo } from '../../../constants/fonts';
+import { SectionLabel, GlassCard, RowDivider } from './SettingsUI';
 
-const SOCIAL_LINKS = [
-  { key: 'email',     icon: 'mail-outline',    label: 'Email us: presence@reviel.app', color: 'rgba(255,255,255,0.15)', url: 'mailto:presence@reviel.app' },
-  { key: 'linkedin',  icon: 'logo-linkedin',   label: 'LinkedIn',   color: 'rgba(10,102,194,0.6)',  url: 'https://linkedin.com' },
-  { key: 'instagram', icon: 'logo-instagram',  label: 'Instagram',  color: 'rgba(193,53,132,0.6)',  url: 'https://instagram.com' },
-  { key: 'twitter',   icon: 'logo-twitter',    label: 'Twitter',    color: 'rgba(29,161,242,0.6)',  url: 'https://twitter.com' },
-  { key: 'facebook',  icon: 'logo-facebook',   label: 'Facebook',   color: 'rgba(66,103,178,0.6)',  url: 'https://facebook.com' },
+type IconComp = React.FC<PhosphorIconProps>;
+
+const SOCIAL_LINKS: { key: string; Icon: IconComp; label: string; url: string }[] = [
+  { key: 'linkedin',  Icon: LinkedinLogo,  label: 'LinkedIn',  url: 'https://linkedin.com' },
+  { key: 'instagram', Icon: InstagramLogo, label: 'Instagram', url: 'https://instagram.com' },
+  { key: 'twitter',   Icon: TwitterLogo,   label: 'Twitter',   url: 'https://twitter.com' },
+  { key: 'facebook',  Icon: FacebookLogo,  label: 'Facebook',  url: 'https://facebook.com' },
 ];
 
 const FAQS = [
@@ -50,21 +58,17 @@ const FAQS = [
 function FAQItem({ question, answer }: { question: string; answer: string }) {
   const [open, setOpen] = useState(false);
   return (
-    <View style={styles.faqItem}>
+    <>
       <TouchableOpacity
-        style={styles.faqQuestion}
+        style={styles.faqRow}
         onPress={() => setOpen(v => !v)}
         activeOpacity={0.7}
       >
-        <Text style={styles.faqQuestionText}>{question}</Text>
-        <Ionicons
-          name={open ? 'chevron-up' : 'chevron-down'}
-          size={16}
-          color="rgba(255,255,255,0.4)"
-        />
+        <Text style={styles.faqQuestion}>{question}</Text>
+        <CaretDown size={16} color={colors.cloud} weight="bold" style={open ? styles.caretOpen : undefined} />
       </TouchableOpacity>
       {open && <Text style={styles.faqAnswer}>{answer}</Text>}
-    </View>
+    </>
   );
 }
 
@@ -88,47 +92,50 @@ export default function HelpSupportScreen({ goBack }: SettingsNavProps) {
 
   return (
     <View style={{ flex: 1 }}>
-      <SettingsHeader title="Help & Support" onBack={goBack} />
+      <GlassHeader title="Help & Support" onBack={goBack} />
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
         {/* Reach us on */}
-        <Text style={styles.sectionLabel}>REACH US ON</Text>
+        <SectionLabel>REACH US ON</SectionLabel>
         <TouchableOpacity
-          style={styles.emailRow}
+          style={styles.contactCard}
           onPress={() => openLink('mailto:presence@reviel.app')}
           activeOpacity={0.7}
         >
-          <Ionicons name="mail-outline" size={18} color="rgba(255,255,255,0.7)" />
-          <Text style={styles.emailText}>Email us: presence@reviel.app</Text>
+          <View style={styles.contactIcon}>
+            <EnvelopeSimple size={18} color={colors.paper} weight="regular" />
+          </View>
+          <Text style={styles.contactEmail}>presence@reviel.app</Text>
+          <ArrowRight size={17} color={colors.cloud} weight="regular" />
         </TouchableOpacity>
 
         <View style={styles.socialGrid}>
-          {SOCIAL_LINKS.slice(1).map(link => (
+          {SOCIAL_LINKS.map(link => (
             <TouchableOpacity
               key={link.key}
-              style={[styles.socialBtn, { backgroundColor: link.color }]}
+              style={styles.socialBtn}
               onPress={() => openLink(link.url)}
               activeOpacity={0.7}
             >
-              <Ionicons name={link.icon as any} size={20} color="#ffffff" />
+              <link.Icon size={17} color={colors.paper} weight="fill" />
               <Text style={styles.socialLabel}>{link.label}</Text>
             </TouchableOpacity>
           ))}
         </View>
 
         {/* FAQ */}
-        <Text style={[styles.sectionLabel, { marginTop: 28 }]}>FREQUENTLY ASKED QUESTIONS</Text>
-        <View style={styles.faqCard}>
+        <SectionLabel>FREQUENTLY ASKED QUESTIONS</SectionLabel>
+        <GlassCard>
           {FAQS.map((faq, i) => (
             <React.Fragment key={i}>
-              {i > 0 && <View style={styles.faqDivider} />}
+              {i > 0 && <RowDivider />}
               <FAQItem question={faq.q} answer={faq.a} />
             </React.Fragment>
           ))}
-        </View>
+        </GlassCard>
       </ScrollView>
 
       <AppModal
@@ -145,91 +152,73 @@ export default function HelpSupportScreen({ goBack }: SettingsNavProps) {
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
   content: {
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
+    paddingTop: 24,
     paddingBottom: 48,
   },
 
-  sectionLabel: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: 'rgba(255,255,255,0.4)',
-    letterSpacing: 1.2,
-    marginBottom: 12,
-    marginLeft: 2,
-  },
-
-  emailRow: {
+  contactCard: {
+    minHeight: 56,
+    paddingHorizontal: 13,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.frostBorder,
+    backgroundColor: colors.frostOption,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    marginBottom: 10,
   },
-  emailText: {
-    fontSize: 14,
-    color: '#ffffff',
-    fontWeight: '500',
+  contactIcon: {
+    width: 34, height: 34, borderRadius: 9,
+    alignItems: 'center', justifyContent: 'center',
+    backgroundColor: colors.frost,
   },
+  contactEmail: { flex: 1, color: colors.paper, fontFamily: Archivo.Medium, fontSize: 13 },
 
   socialGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 10,
+    marginTop: 11,
   },
   socialBtn: {
-    flex: 1,
-    minWidth: '45%',
+    width: '48%',
+    minHeight: 44,
+    paddingHorizontal: 12,
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: colors.frostBorder,
+    backgroundColor: colors.frostOption,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    gap: 9,
   },
   socialLabel: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: '#ffffff',
+    fontFamily: Archivo.Medium,
+    fontSize: 12,
+    color: colors.paper,
   },
 
-  faqCard: {
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-    overflow: 'hidden',
-  },
-  faqItem: {
-    paddingHorizontal: 16,
-  },
-  faqQuestion: {
+  faqRow: {
+    minHeight: 54,
+    paddingHorizontal: 14,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 16,
+    gap: 10,
   },
-  faqQuestionText: {
+  faqQuestion: {
     flex: 1,
-    fontSize: 14,
-    fontWeight: '500',
-    color: '#ffffff',
-    paddingRight: 12,
-  },
-  faqAnswer: {
+    fontFamily: CanelaText.Medium,
     fontSize: 13,
-    color: 'rgba(255,255,255,0.55)',
-    lineHeight: 20,
-    paddingBottom: 16,
+    color: colors.paper,
   },
-  faqDivider: {
-    height: 1,
-    backgroundColor: 'rgba(255,255,255,0.07)',
+  caretOpen: { transform: [{ rotate: '180deg' }] },
+  faqAnswer: {
+    paddingHorizontal: 14,
+    paddingBottom: 14,
+    fontFamily: Archivo.Regular,
+    fontSize: 12,
+    color: colors.cloud,
+    lineHeight: 18,
   },
 });

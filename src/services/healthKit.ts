@@ -9,9 +9,12 @@ import {
   AuthorizationRequestStatus,
   CategoryValueSleepAnalysis,
 } from '@kingstinct/react-native-healthkit';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import type {
   HRVData, StepsData, SleepData, HeartRateData, SleepStageMinutes, DailySteps,
+  SleepDay, RestingHRDay, StepDayCurve,
 } from '../types/api';
+import { addLocalDays, localDateKey, parseLocalDate, startOfLocalDay } from '../utils/dates';
 
 const HEALTHKIT_READ_TYPES = [
   'HKQuantityTypeIdentifierStepCount',
@@ -19,6 +22,13 @@ const HEALTHKIT_READ_TYPES = [
   'HKQuantityTypeIdentifierHeartRateVariabilitySDNN',
   'HKCategoryTypeIdentifierSleepAnalysis',
 ] as const;
+
+// Requested separately from the core set above: adding a type to
+// HEALTHKIT_READ_TYPES would make checkPermissions() report "not connected"
+// for everyone who already granted access, since HealthKit sees a type it
+// hasn't been asked about yet.
+const HEALTHKIT_EXTRA_READ_TYPES = ['HKQuantityTypeIdentifierRestingHeartRate'] as const;
+const RESTING_HR_PROMPTED_KEY = 'reviel_hk_resting_hr_prompted';
 
 const TAG = '[HealthKit]';
 
@@ -35,8 +45,23 @@ export async function checkPermissions(): Promise<boolean> {
 
 export async function requestPermissions(): Promise<void> {
   if (!isHealthDataAvailable()) return;
-  const result = await requestAuthorization({ toRead: HEALTHKIT_READ_TYPES });
+  const result = await requestAuthorization({ toRead: [...HEALTHKIT_READ_TYPES, ...HEALTHKIT_EXTRA_READ_TYPES] });
   console.log(`${TAG} requestAuthorization() -> ${result}`);
+}
+
+/**
+ * For people who connected before resting heart rate was added: ask for just
+ * that one type, once. Never re-prompts after the first attempt — HealthKit
+ * won't tell us whether it was granted or denied, so an empty read simply
+ * means "no resting HR available".
+ */
+export async function ensureRestingHeartRateAccess(): Promise<void> {
+  if (!isHealthDataAvailable()) return;
+  const status = await getRequestStatusForAuthorization({ toRead: HEALTHKIT_EXTRA_READ_TYPES });
+  if (status !== AuthorizationRequestStatus.shouldRequest) return;
+  if (await AsyncStorage.getItem(RESTING_HR_PROMPTED_KEY)) return;
+  await AsyncStorage.setItem(RESTING_HR_PROMPTED_KEY, '1');
+  await requestAuthorization({ toRead: HEALTHKIT_EXTRA_READ_TYPES });
 }
 
 export async function revokePermissions(): Promise<void> {
@@ -46,9 +71,11 @@ export async function revokePermissions(): Promise<void> {
 }
 
 function getLocalDayBounds(dateString: string): { startDate: Date; endDate: Date } {
-  const startDate = new Date(dateString);
+  // parseLocalDate, not new Date(dateString): a date-only string parses as UTC
+  // midnight, which is the previous evening for anyone west of UTC.
+  const startDate = parseLocalDate(dateString);
   startDate.setHours(0, 0, 0, 0);
-  const endDate = new Date(dateString);
+  const endDate = parseLocalDate(dateString);
   endDate.setHours(23, 59, 59, 999);
   return { startDate, endDate };
 }
@@ -87,7 +114,7 @@ export async function readHRV(date: string): Promise<HRVData | null> {
 export async function readSteps(days: number = 7): Promise<StepsData | null> {
   if (!isHealthDataAvailable()) return null;
   // "Today" (days <= 1) → the local calendar day; multi-day history → midnight-anchored range.
-  const { startDate, endDate } = days <= 1 ? getLocalDayBounds(new Date().toISOString()) : rangeFor(days);
+  const { startDate, endDate } = days <= 1 ? getLocalDayBounds(localDateKey()) : rangeFor(days);
   console.log(`${TAG} readSteps range=${startDate.toISOString()} -> ${endDate.toISOString()}`);
 
   const stats = await queryStatisticsForQuantity(
@@ -112,7 +139,7 @@ export async function readSteps(days: number = 7): Promise<StepsData | null> {
       daily = collection
         .filter(bucket => bucket.startDate)
         .map(bucket => ({
-          date: bucket.startDate!.toISOString().split('T')[0],
+          date: localDateKey(bucket.startDate!),
           steps: Math.round(bucket.sumQuantity?.quantity ?? 0),
         }));
     } catch (e) {
@@ -200,4 +227,120 @@ export async function readHeartRate(hours: number = 24): Promise<HeartRateData |
   if (!samples.length) return null;
   const readings = samples.map(s => ({ time: s.startDate.toISOString(), bpm: Math.round(s.quantity) }));
   return { readings };
+}
+
+// ─── Range readers (one query instead of one-per-day) ────────────────────────
+
+/** Average HRV per local day for the last `days` days, oldest first. */
+export async function readHRVDaily(days: number): Promise<HRVData[]> {
+  if (!isHealthDataAvailable()) return [];
+  const startDate = startOfLocalDay(addLocalDays(new Date(), -(days - 1)));
+  const endDate = new Date();
+  const collection = await queryStatisticsCollectionForQuantity(
+    'HKQuantityTypeIdentifierHeartRateVariabilitySDNN',
+    ['discreteAverage'],
+    startDate,
+    { day: 1 },
+    { filter: { date: { startDate, endDate } }, unit: 'ms' },
+  );
+  return collection
+    .filter(b => b.startDate && b.averageQuantity != null)
+    .map(b => ({ date: localDateKey(b.startDate!), value: Math.round(b.averageQuantity!.quantity) }));
+}
+
+/** Resting heart rate per local day (HealthKit writes one estimate a day). */
+export async function readRestingHeartRateDaily(days: number): Promise<RestingHRDay[]> {
+  if (!isHealthDataAvailable()) return [];
+  const startDate = startOfLocalDay(addLocalDays(new Date(), -(days - 1)));
+  const endDate = new Date();
+  const samples = await queryQuantitySamples('HKQuantityTypeIdentifierRestingHeartRate', {
+    filter: { date: { startDate, endDate } },
+    unit: 'count/min',
+    limit: 0,
+    ascending: true,
+  });
+  const byDay = new Map<string, number[]>();
+  samples.forEach(s => {
+    const key = localDateKey(s.startDate);
+    byDay.set(key, [...(byDay.get(key) ?? []), s.quantity]);
+  });
+  return [...byDay.entries()]
+    .map(([date, values]) => ({ date, bpm: Math.round(values.reduce((a, b) => a + b, 0) / values.length) }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
+// A night is keyed by the local date you woke up on. Shifting a sample's start
+// by 6 hours lands 22:00–03:00 bedtimes on the following morning's date.
+const NIGHT_SHIFT_MS = 6 * 3_600_000;
+
+/** Per-night sleep (time asleep + stage breakdown) for the last `days` days. */
+export async function readSleepDaily(days: number): Promise<SleepDay[]> {
+  if (!isHealthDataAvailable()) return [];
+  // One extra day back so a night that began the evening before the window isn't clipped.
+  const startDate = startOfLocalDay(addLocalDays(new Date(), -days));
+  const endDate = new Date();
+  const samples = await queryCategorySamples('HKCategoryTypeIdentifierSleepAnalysis', {
+    filter: { date: { startDate, endDate } },
+    limit: 0,
+  });
+
+  const nights = new Map<string, SleepStageMinutes>();
+  samples.forEach(sample => {
+    const key = STAGE_KEY[sample.value as CategoryValueSleepAnalysis];
+    if (!key) return;
+    const night = localDateKey(new Date(sample.startDate.getTime() + NIGHT_SHIFT_MS));
+    const stages = nights.get(night) ?? { awake: 0, sleep: 0, out_of_bed: 0, light: 0, deep: 0, rem: 0 };
+    stages[key] += (sample.endDate.getTime() - sample.startDate.getTime()) / 60_000;
+    nights.set(night, stages);
+  });
+
+  const earliest = localDateKey(addLocalDays(new Date(), -(days - 1)));
+  return [...nights.entries()]
+    .map(([date, stages]) => {
+      const total = ASLEEP_STAGES.reduce((sum, k) => sum + stages[k], 0);
+      const rounded = { ...stages };
+      (Object.keys(rounded) as (keyof SleepStageMinutes)[]).forEach(k => { rounded[k] = Math.round(rounded[k]); });
+      return { date, total_minutes: Math.round(total), stage_minutes: rounded };
+    })
+    .filter(n => n.date >= earliest && n.total_minutes > 0)
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/**
+ * For each of the previous `days` days: steps up to this same time of day, and
+ * the full-day total. Built from one hourly collection, so it costs a single
+ * query.
+ */
+export async function readStepCurve(days: number): Promise<StepDayCurve[]> {
+  if (!isHealthDataAvailable()) return [];
+  const now = new Date();
+  const startDate = startOfLocalDay(addLocalDays(now, -days));
+  const collection = await queryStatisticsCollectionForQuantity(
+    'HKQuantityTypeIdentifierStepCount',
+    ['cumulativeSum'],
+    startDate,
+    { hour: 1 },
+    { filter: { date: { startDate, endDate: now } }, unit: 'count' },
+  );
+
+  const todayKey = localDateKey(now);
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  const byDay = new Map<string, { by_now: number; total: number }>();
+  collection.forEach(bucket => {
+    if (!bucket.startDate) return;
+    const key = localDateKey(bucket.startDate);
+    if (key === todayKey) return;
+    const steps = bucket.sumQuantity?.quantity ?? 0;
+    const startMinute = bucket.startDate.getHours() * 60;
+    const entry = byDay.get(key) ?? { by_now: 0, total: 0 };
+    entry.total += steps;
+    if (startMinute + 60 <= nowMinutes) entry.by_now += steps;
+    else if (startMinute < nowMinutes) entry.by_now += (steps * (nowMinutes - startMinute)) / 60;
+    byDay.set(key, entry);
+  });
+
+  return [...byDay.entries()]
+    .map(([date, v]) => ({ date, by_now: Math.round(v.by_now), total: Math.round(v.total) }))
+    .filter(d => d.total > 0)
+    .sort((a, b) => a.date.localeCompare(b.date));
 }
