@@ -9,7 +9,6 @@ import {
   Platform,
   ScrollView,
   ActivityIndicator,
-  Linking,
 } from "react-native";
 import { ArrowLeft, Eye, EyeSlash, Check } from "phosphor-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -26,9 +25,6 @@ import type { SignUpScreenProps } from "../../types/navigation";
 import colors from "../../constants/colors";
 import { CanelaText, Archivo } from "../../constants/fonts";
 
-const PRIVACY_URL = "https://www.reviel.app/privacy";
-const TERMS_URL = "https://www.reviel.app/terms";
-
 export default function SignUpScreen({ navigation }: SignUpScreenProps) {
   const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
@@ -41,7 +37,6 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
-  const [termsAccepted, setTermsAccepted] = useState(false);
   const [localError, setLocalError] = useState("");
 
   const handleContinue = async () => {
@@ -60,10 +55,6 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
     }
     if (password !== confirmPassword) {
       setLocalError("Passwords do not match.");
-      return;
-    }
-    if (!termsAccepted) {
-      setLocalError("Please accept the Terms of Use and Privacy Policy.");
       return;
     }
 
@@ -89,10 +80,6 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
     }
   };
 
-
-  const openLink = (url: string) => {
-    Linking.openURL(url).catch(() => {});
-  };
 
   const displayError = localError || error;
 
@@ -211,39 +198,14 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
           </TouchableOpacity>
         </View>
 
-        {/* Terms */}
-        <TouchableOpacity
-          style={styles.termsRow}
-          onPress={() => setTermsAccepted(!termsAccepted)}
-          activeOpacity={0.7}
-        >
-          <View
-            style={[styles.checkbox, termsAccepted && styles.checkboxChecked]}
-          >
-            {termsAccepted && (
-              <Check size={13} color={colors.ink} weight="bold" />
-            )}
-          </View>
-          <Text style={styles.termsText}>
-            I am 18 or older and agree to the{" "}
-            <Text style={styles.termsLink} onPress={() => openLink(TERMS_URL)}>
-              Terms of Use
-            </Text>{" "}
-            and{" "}
-            <Text style={styles.termsLink} onPress={() => openLink(PRIVACY_URL)}>
-              Privacy Policy
-            </Text>
-          </Text>
-        </TouchableOpacity>
-
         {/* Continue */}
         <TouchableOpacity
           style={[
             styles.continueButton,
-            (isLoading || !termsAccepted) && styles.disabled,
+            isLoading && styles.disabled,
           ]}
           onPress={handleContinue}
-          disabled={isLoading || !termsAccepted}
+          disabled={isLoading}
           activeOpacity={0.85}
         >
           {isLoading ? (
@@ -346,37 +308,6 @@ const styles = StyleSheet.create({
     color: colors.paper,
   },
   eyeBtn: { paddingHorizontal: 14 },
-
-  termsRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    marginTop: 20,
-    marginBottom: 24,
-    gap: 12,
-  },
-  checkbox: {
-    width: 20,
-    height: 20,
-    borderRadius: 4,
-    borderWidth: 1,
-    borderColor: colors.muted,
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: 1,
-    flexShrink: 0,
-  },
-  checkboxChecked: {
-    backgroundColor: colors.paper,
-    borderColor: colors.paper,
-  },
-  termsText: {
-    flex: 1,
-    fontFamily: Archivo.Regular,
-    fontSize: 14,
-    color: colors.paper,
-    lineHeight: 20,
-  },
-  termsLink: { color: colors.cloud, fontFamily: Archivo.SemiBold, textDecorationLine: "underline" },
 
   continueButton: {
     backgroundColor: colors.paper,

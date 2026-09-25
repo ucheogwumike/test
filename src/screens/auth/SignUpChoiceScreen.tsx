@@ -14,7 +14,7 @@ import * as Linking from "expo-linking";
 // import * as AppleAuthentication from "expo-apple-authentication";
 // import * as Crypto from "expo-crypto";
 import Svg, { Path } from "react-native-svg";
-import { AppleLogo } from "phosphor-react-native";
+import { AppleLogo, Check } from "phosphor-react-native";
 
 WebBrowser.maybeCompleteAuthSession();
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -25,6 +25,9 @@ import { oauthApi } from "../../api/auth";
 import type { SignUpChoiceScreenProps } from "../../types/navigation";
 import colors from "../../constants/colors";
 import { CanelaText, Archivo } from "../../constants/fonts";
+
+const PRIVACY_URL = "https://www.reviel.app/privacy";
+const TERMS_URL = "https://www.reviel.app/terms";
 
 function GoogleIcon() {
   return (
@@ -45,6 +48,11 @@ export default function SignUpChoiceScreen({ navigation }: SignUpChoiceScreenPro
   const [googleLoading, setGoogleLoading] = useState(false);
   const [appleLoading, setAppleLoading] = useState(false);
   const [oauthError, setOauthError] = useState("");
+  const [termsAccepted, setTermsAccepted] = useState(false);
+
+  const openLink = (url: string) => {
+    Linking.openURL(url).catch(() => {});
+  };
 
   const handleGoogleSignUp = async () => {
     dispatch(clearError());
@@ -198,6 +206,27 @@ export default function SignUpChoiceScreen({ navigation }: SignUpChoiceScreenPro
 
           <Text style={styles.title}>Create your Reviel account</Text>
           <Text style={styles.subtitle}>Choose how you'd like to create your account.</Text>
+
+          <TouchableOpacity
+            style={styles.termsRow}
+            onPress={() => setTermsAccepted(!termsAccepted)}
+            activeOpacity={0.7}
+          >
+            <View style={[styles.checkbox, termsAccepted && styles.checkboxChecked]}>
+              {termsAccepted && <Check size={13} color={colors.ink} weight="bold" />}
+            </View>
+            <Text style={styles.termsText}>
+              I'm 18 or over and I agree to the{" "}
+              <Text style={styles.termsLink} onPress={() => openLink(TERMS_URL)}>
+                Terms of Use
+              </Text>{" "}
+              and{" "}
+              <Text style={styles.termsLink} onPress={() => openLink(PRIVACY_URL)}>
+                Privacy Policy
+              </Text>
+              .
+            </Text>
+          </TouchableOpacity>
         </View>
 
         <View>
@@ -208,9 +237,9 @@ export default function SignUpChoiceScreen({ navigation }: SignUpChoiceScreenPro
           ) : null}
 
           <TouchableOpacity
-            style={[styles.googleButton, googleLoading && styles.disabled]}
+            style={[styles.googleButton, (googleLoading || !termsAccepted) && styles.disabled]}
             onPress={handleGoogleSignUp}
-            disabled={googleLoading}
+            disabled={googleLoading || !termsAccepted}
             activeOpacity={0.85}
           >
             {googleLoading ? (
@@ -225,9 +254,9 @@ export default function SignUpChoiceScreen({ navigation }: SignUpChoiceScreenPro
 
           {Platform.OS === "ios" && (
             <TouchableOpacity
-              style={[styles.appleButton, appleLoading && styles.disabled]}
+              style={[styles.appleButton, (appleLoading || !termsAccepted) && styles.disabled]}
               onPress={handleAppleSignUp}
-              disabled={appleLoading}
+              disabled={appleLoading || !termsAccepted}
               activeOpacity={0.85}
             >
               {appleLoading ? (
@@ -248,8 +277,9 @@ export default function SignUpChoiceScreen({ navigation }: SignUpChoiceScreenPro
           </View>
 
           <TouchableOpacity
-            style={styles.emailButton}
+            style={[styles.emailButton, !termsAccepted && styles.disabled]}
             onPress={() => navigation.navigate("SignUp")}
+            disabled={!termsAccepted}
             activeOpacity={0.8}
           >
             <Text style={styles.emailText}>Create account with email</Text>
@@ -343,6 +373,36 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   appleText: { fontFamily: Archivo.Bold, fontSize: 15, color: colors.seaDeep },
+
+  termsRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    marginTop: 24,
+    gap: 12,
+  },
+  checkbox: {
+    width: 20,
+    height: 20,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: colors.paper,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 1,
+    flexShrink: 0,
+  },
+  checkboxChecked: {
+    backgroundColor: colors.paper,
+    borderColor: colors.paper,
+  },
+  termsText: {
+    flex: 1,
+    fontFamily: Archivo.Regular,
+    fontSize: 14,
+    color: colors.paper,
+    lineHeight: 20,
+  },
+  termsLink: { color: colors.cloud, fontFamily: Archivo.SemiBold, textDecorationLine: "underline" },
 
   disabled: { opacity: 0.6 },
 
