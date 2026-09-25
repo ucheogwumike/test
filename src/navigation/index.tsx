@@ -143,7 +143,16 @@ export default function RootNavigator() {
   useEffect(() => {
     if (!token || setupComplete !== true) return;
     registerForPushNotifications().then((pushToken) => {
-      if (pushToken) notificationsApi.registerPushToken(pushToken).catch(() => {});
+      console.log('Push token registered:', pushToken);
+      if (pushToken){
+        notificationsApi.registerPushToken(pushToken).then(() => {
+          console.log('Push token registered successfully');
+        }).catch(() => {
+          console.error('Failed to register push token');
+        });
+      }
+    }).catch((error) => {
+      console.error('Failed to register for push notifications:', error);
     });
   }, [token, setupComplete]);
 

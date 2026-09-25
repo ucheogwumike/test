@@ -304,7 +304,7 @@ module.exports = {
     ios: {
       supportsTablet: true,
       bundleIdentifier: 'com.reviel.ios',
-      buildNumber: '10',
+      buildNumber: '11',
       googleServicesFile: './GoogleService-Info.plist',
       usesAppleSignIn: true,
       config: {
@@ -372,6 +372,7 @@ module.exports = {
       favicon: './assets/favicon.png',
     },
     plugins: [
+      '@react-native-firebase/app',
       'expo-notifications',
       // Adds UIBackgroundModes:processing + the BGTaskScheduler identifier to
       // Info.plist. Required for the hourly presence check-in (see
