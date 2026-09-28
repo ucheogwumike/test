@@ -297,7 +297,7 @@ module.exports = {
     name: 'reviel',
     slug: 'reviel',
     scheme: 'reviel',
-    version: '1.0.7',
+    version: '1.0.8',
     orientation: 'default',
     icon: './assets/icon.png',
     userInterfaceStyle: 'light',
