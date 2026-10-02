@@ -23,6 +23,7 @@ import { completeTour } from '../../store/slices/authSlice';
 import { clearPendingDeepLink, fetchNotificationReveal } from '../../store/slices/notificationsSlice';
 import { parseNotificationReveal } from '../../utils/notificationMessage';
 import BroadcastingOrb from '../../components/BroadcastingOrb';
+import { buildPerspectiveFollowupMessage, type PerspectiveAnswers } from '../../constants/regulation';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import TourGuide from '../../../components/TourGuide';
 import type { AppStackParamList } from '../../types/navigation';
@@ -37,6 +38,7 @@ type ResourceDeepLink =
   | { resource: 'breathing'; duration: number; source?: Tab }
   | { resource: 'grounding'; source?: Tab }
   | { resource: 'coping'; source?: Tab }
+  | { resource: 'perspective'; source?: Tab }
   | null;
 
 const TABS: { name: Tab; Icon: typeof RadioButton }[] = [
@@ -160,6 +162,11 @@ export default function HomeScreen() {
     setActiveTab('Resources');
   }, []);
 
+  const goToPerspective = useCallback(() => {
+    setResourceDeepLink({ resource: 'perspective', source: 'Presence' });
+    setActiveTab('Resources');
+  }, []);
+
   // Consume a notification tap (or cold-start launch) routed here via redux by RootNavigator.
   // Crisis bypasses the app entirely and goes straight to the Connect/reach-out UI; a
   // weekly-reflection INAPP notification goes straight to the recap screen; everything else
@@ -208,6 +215,19 @@ export default function HomeScreen() {
     dispatch(sendMessage({ message: `[System] ${msg}`, user_id: user?.user_id ?? 'anonymous', silent: true }));
   }, [dispatch, user]);
 
+  // Perspective carries the person's own answers rather than a generic
+  // "I just did X" line, so it bypasses RESOURCE_FOLLOWUP and builds its own
+  // prompt — still sent silently (see buildPerspectiveFollowupMessage's
+  // "[PERSPECTIVE_RESPONSES]" tag, matched by HistoryTab's isSystemQuery()).
+  const handlePerspectiveComplete = useCallback((answers: PerspectiveAnswers) => {
+    setActiveTab('Presence');
+    dispatch(sendMessage({
+      message: buildPerspectiveFollowupMessage(answers),
+      user_id: user?.user_id ?? 'anonymous',
+      silent: true,
+    }));
+  }, [dispatch, user]);
+
   const orbOpacity     = useRef(new Animated.Value(0)).current;
   const overlayOpacity = useRef(new Animated.Value(0)).current;
 
@@ -232,7 +252,7 @@ export default function HomeScreen() {
 
   const renderTab = () => {
     switch (activeTab) {
-      case 'Presence':  return <PresenceTab onGoToBreathing={goToBreathing} onGoToGrounding={goToGrounding} onGoToCoping={goToCoping} onGoToReachOut={goToReachOut} />;
+      case 'Presence':  return <PresenceTab onGoToBreathing={goToBreathing} onGoToGrounding={goToGrounding} onGoToCoping={goToCoping} onGoToReachOut={goToReachOut} onGoToPerspective={goToPerspective} />;
       case 'Patterns':  return (
         <PatternsTab
           onOpenSettings={(screen) => { setSettingsInitialScreen(screen); setSettingsOpen(true); }}
@@ -260,6 +280,7 @@ export default function HomeScreen() {
                 ? () => setActiveTab(resourceDeepLink.source!)
                 : undefined
           }
+          onPerspectiveComplete={handlePerspectiveComplete}
         />
       );
     }

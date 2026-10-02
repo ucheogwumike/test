@@ -62,6 +62,9 @@ function SubscribeNavigator() {
   return (
     <SubscribeStack.Navigator initialRouteName="Paywall" screenOptions={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' }, gestureEnabled: false }}>
       <SubscribeStack.Screen name="Paywall"                  component={PaywallScreen as any} />
+      {/* Dev-only: the paywall's "Skip for now" runs the post-onboarding wizard for already-onboarded accounts too */}
+      <SubscribeStack.Screen name="PostOnboardingWizard"      component={PostOnboardingWizardScreen as any} />
+      <SubscribeStack.Screen name="ConnectSources"            component={ConnectSourcesScreen as any} />
     </SubscribeStack.Navigator>
   );
 }
@@ -99,7 +102,7 @@ function parseOAuthCallback(url: string): { token?: string; sessionId?: string; 
 export default function RootNavigator() {
   const dispatch = useAppDispatch();
   const { token, setupComplete, isHydrating } = useAppSelector((s) => s.auth);
-  const { status: billingStatus, error: billingError } = useAppSelector((s) => s.billing);
+  const { status: billingStatus, unifiedChecked } = useAppSelector((s) => s.billing);
 
   // Silences other apps' notifications while Reviel is foregrounded (opt-in, Android).
   useFocusMode();
@@ -140,10 +143,10 @@ export default function RootNavigator() {
   // has no Stripe subscription at all, so /billing/status reports them inactive
   // and would strand a paying user on the paywall.
   useEffect(() => {
-    if (token && setupComplete === true && billingStatus === null && billingError === null) {
+    if (token && setupComplete === true && !unifiedChecked) {
       dispatch(fetchUnifiedStatus());
     }
-  }, [token, setupComplete, billingStatus, billingError]);
+  }, [token, setupComplete, unifiedChecked]);
 
   // Register for push notifications once the user is fully authenticated
   useEffect(() => {
@@ -301,7 +304,7 @@ export default function RootNavigator() {
   if (
     isHydrating
     || (token && setupComplete === null)
-    || (token && setupComplete === true && billingStatus === null && billingError === null)
+    || (token && setupComplete === true && !unifiedChecked)
   ) return null;
 
   return (

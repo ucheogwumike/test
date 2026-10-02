@@ -362,9 +362,14 @@ export default function OnboardingChatScreen({ navigation }: OnboardingChatScree
   const submitReflection = useCallback(async () => {
     setIsSubmittingReflection(true);
     try {
-      const { data } = await intelligenceApi.submitOnboardingAnswers(buildAnswersPayload(answers));
+      const payload = buildAnswersPayload(answers);
+      console.log('[onboarding] calling /v2/reviel/onboarding with payload:', payload);
+      const { data } = await intelligenceApi.submitOnboardingAnswers(payload);
+      console.log('[onboarding] /v2/reviel/onboarding response:', data);
       setReflectionData(data.data);
-    } catch {
+      intelligenceApi.saveOnboardingAnswers(userId, payload).catch(() => {});
+    } catch (err) {
+      console.log('[onboarding] /v2/reviel/onboarding error:', err);
       // Falls back to placeholder copy below — the person still gets a
       // complete-looking screen even if the request fails.
       setReflectionData(null);
@@ -372,7 +377,7 @@ export default function OnboardingChatScreen({ navigation }: OnboardingChatScree
       setIsSubmittingReflection(false);
       transition(() => setPhase('reflection'));
     }
-  }, [answers, transition]);
+  }, [answers, userId, transition]);
 
   const goNextQuestion = useCallback(() => {
     if (stepIndex >= QUESTIONS.length - 1) {

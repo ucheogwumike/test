@@ -1,16 +1,18 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, Platform, Modal, TextInput, Pressable, RefreshControl } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 import {
-  BellSimple, CalendarBlank, LockSimple, Check, AppleLogo, Storefront,
+  BellSimple, CalendarBlank, LockSimple, Check,
   type IconProps as PhosphorIconProps,
 } from 'phosphor-react-native';
+import { setPendingDebugPlan } from '../../store/onboardingWizardData';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { useAppSelector } from '../../hooks/useAppSelector';
 import { confirmAuth, logout } from '../../store/slices/authSlice';
 import {
   startCheckout, validateCoupon, confirmSubscriptionActive,
-  fetchPlans, debugForceActiveSubscription, fetchUnifiedStatus,
+  fetchPlans, fetchUnifiedStatus,
 } from '../../store/slices/billingSlice';
 import { redeemReferralCode } from '../../store/slices/referralSlice';
 import { openBillingUrl } from '../../lib/billingCheckout';
@@ -395,8 +397,8 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
           >
             <View style={styles.walletBtnRow}>
               {Platform.OS === 'ios'
-                ? <AppleLogo size={18} color={colors.paper} weight="fill" />
-                : <Storefront size={18} color={colors.paper} weight="regular" />}
+                ? <Ionicons name="logo-apple" size={18} color="#ffffff" />
+                : <Ionicons name="logo-google-playstore" size={18} color="#ffffff" />}
               <Text style={styles.walletBtnText}>Subscribe with {STORE_LABEL}</Text>
             </View>
           </TouchableOpacity>
@@ -430,8 +432,11 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
               onPress={() => {
                 const selectedPlan = plans.find(p => p.key === plan);
                 if (!selectedPlan) return; // plans still loading — button is disabled below
-                dispatch(debugForceActiveSubscription(selectedPlan));
-                enterApp();
+                // Deferred until the wizard finishes so a dev skip walks the same
+                // post-onboarding flow as a real purchase, even for an
+                // already-onboarded account (see onboardingWizardData.ts).
+                setPendingDebugPlan(selectedPlan);
+                navigation.navigate('PostOnboardingWizard');
               }}
               activeOpacity={0.7}
               disabled={busy || !plan}

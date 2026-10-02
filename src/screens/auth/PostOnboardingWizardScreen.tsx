@@ -14,7 +14,8 @@ import { useAppSelector } from '../../hooks/useAppSelector';
 import { accountApi } from '../../api/account';
 import { confirmAuth, markSetupComplete } from '../../store/slices/authSlice';
 import { redeemReferralCode } from '../../store/slices/referralSlice';
-import { getOnboardingWizardData } from '../../store/onboardingWizardData';
+import { getOnboardingWizardData, takePendingDebugPlan } from '../../store/onboardingWizardData';
+import { debugForceActiveSubscription } from '../../store/slices/billingSlice';
 import type { PostOnboardingWizardScreenProps } from '../../types/navigation';
 import { getThemeById } from '../../constants/themes';
 import EnvironmentDrawer from '../../../components/EnvironmentDrawer';
@@ -223,6 +224,8 @@ export default function PostOnboardingWizardScreen({ navigation }: PostOnboardin
   // nothing left after this, so it's what actually drops the person into the
   // app (see ConnectSourcesScreen's matching skip for the other exit point).
   const finishOnboarding = () => {
+    const debugPlan = __DEV__ ? takePendingDebugPlan() : null;
+    if (debugPlan) dispatch(debugForceActiveSubscription(debugPlan));
     dispatch(confirmAuth());
     dispatch(markSetupComplete());
     dispatch(redeemReferralCode());

@@ -177,6 +177,48 @@ export const calendarApi = {
     }),
 };
 
+// ─── Outlook Calendar ─────────────────────────────────────────────────────────
+
+const OUTLOOK_CALENDAR_BASE = '/api/account/v1/connect/outlook/calendar';
+
+export const outlookCalendarApi = {
+  getAuthUrl: (redirectUri: string) =>
+    apiClient.get<ApiEnvelope<{ auth_url: string }>>(
+      `${OUTLOOK_CALENDAR_BASE}/initiate`,
+      { params: { redirect_uri: redirectUri } },
+    ),
+
+  getStatus: () =>
+    apiClient.get<ApiEnvelope<{ is_connected: boolean }>>(`${OUTLOOK_CALENDAR_BASE}/status`),
+
+  disconnect: () =>
+    apiClient.delete<ApiEnvelope>(`${OUTLOOK_CALENDAR_BASE}/disconnect`),
+
+  getMeetings: (start_date: string, end_date: string, config?: AxiosRequestConfig) =>
+    apiClient.get<ApiEnvelope>(`${OUTLOOK_CALENDAR_BASE}/meetings`, {
+      ...config,
+      params: { start_date, end_date },
+    }),
+
+  getMeetingDensity: (date: string, config?: AxiosRequestConfig) =>
+    apiClient.get<ApiEnvelope>(`${OUTLOOK_CALENDAR_BASE}/meeting-density`, {
+      ...config,
+      params: { date },
+    }),
+
+  saveWorkDetails: (payload: WorkDetails) =>
+    apiClient.post<ApiEnvelope>(`${OUTLOOK_CALENDAR_BASE}/work-details`, payload),
+
+  getWorkDetails: (config?: AxiosRequestConfig) =>
+    apiClient.get<ApiEnvelope<{ work_details: WorkDetails }>>(`${OUTLOOK_CALENDAR_BASE}/work-details`, config),
+
+  getAfterHours: (start_date: string, end_date: string, config?: AxiosRequestConfig) =>
+    apiClient.get<ApiEnvelope>(`${OUTLOOK_CALENDAR_BASE}/after-hours`, {
+      ...config,
+      params: { start_date, end_date },
+    }),
+};
+
 // ─── Apple Calendar (EventKit, device-push) ──────────────────────────────────
 //
 // No OAuth: the iOS app reads events on-device via EventKit and POSTs them to

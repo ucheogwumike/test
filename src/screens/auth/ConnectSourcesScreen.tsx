@@ -18,6 +18,8 @@ import {
 import { loadScreenTimePrefs, saveScreenTimePrefs, DEFAULT_TRACKED_APPS } from '../../lib/screenTimePrefs';
 import { confirmAuth, markSetupComplete } from '../../store/slices/authSlice';
 import { redeemReferralCode } from '../../store/slices/referralSlice';
+import { takePendingDebugPlan } from '../../store/onboardingWizardData';
+import { debugForceActiveSubscription } from '../../store/slices/billingSlice';
 import type { ConnectSourcesScreenProps } from '../../types/navigation';
 import colors from '../../constants/colors';
 import { CanelaText, Archivo } from '../../constants/fonts';
@@ -88,6 +90,8 @@ export default function ConnectSourcesScreen({}: ConnectSourcesScreenProps) {
   // never blocks it, so "Skip for now" is what actually drops the person into
   // the app, same as it would after connecting one or more sources.
   const finishOnboarding = () => {
+    const debugPlan = __DEV__ ? takePendingDebugPlan() : null;
+    if (debugPlan) dispatch(debugForceActiveSubscription(debugPlan));
     dispatch(confirmAuth());
     dispatch(markSetupComplete());
     dispatch(redeemReferralCode());

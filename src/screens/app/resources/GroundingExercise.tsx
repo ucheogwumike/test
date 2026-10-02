@@ -1,38 +1,15 @@
-import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Animated, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { CaretLeft } from 'phosphor-react-native';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import { logFunctionUsage } from '../../../store/slices/intelligenceSlice';
+import { GROUNDING_PROMPTS } from '../../../constants/regulation';
 import colors from '../../../constants/colors';
 import { CanelaText, Archivo } from '../../../constants/fonts';
 
-const STEPS = [
-  {
-    title: 'Come back to yourself',
-    description:
-      'Grounding brings your attention back to the present moment. Follow each step at your own pace — there is no rush.',
-    action: "Let's begin",
-  },
-  {
-    title: 'Feel what is around you',
-    description:
-      'Look around you and quietly name 5 things you can see. Notice their colours, shapes, and textures.',
-    action: 'Next',
-  },
-  {
-    title: 'Let your ears speak',
-    description:
-      'Close your eyes and listen. Name 4 sounds you can hear right now — near or far, loud or faint.',
-    action: 'Next',
-  },
-  {
-    title: 'Take a slow breath',
-    description:
-      'Feel the weight of your body and notice 3 things you can physically touch or feel — the ground, air, or fabric against your skin.',
-    action: 'Finish',
-  },
-];
+const FADE_MS = 900;
+const PAUSE_MS = 3600;
 
 interface Props {
   onBack: () => void;
@@ -41,24 +18,31 @@ interface Props {
 export default function GroundingExercise({ onBack }: Props) {
   const dispatch = useAppDispatch();
   const user = useAppSelector(s => s.auth.user);
-  const [step, setStep] = useState(0);
-  const current = STEPS[step];
-  const isFirst = step === 0;
-  const isLast  = step === STEPS.length - 1;
+  const fade = useRef(new Animated.Value(0)).current;
+  const [index, setIndex] = useState(0);
+  const complete = index >= GROUNDING_PROMPTS.length;
 
-  const handleAction = () => {
-    if (isLast) {
+  useEffect(() => {
+    if (complete) {
       dispatch(logFunctionUsage({
         functions: 'groundingExercise',
         domain: 'grounding',
         payload: {},
         user_id: user?.user_id ?? 'anonymous',
       }));
-      onBack();
-    } else {
-      setStep(s => s + 1);
+      return;
     }
-  };
+    fade.setValue(0);
+    const animation = Animated.sequence([
+      Animated.timing(fade, { toValue: 1, duration: FADE_MS, useNativeDriver: true }),
+      Animated.delay(PAUSE_MS),
+      Animated.timing(fade, { toValue: 0, duration: FADE_MS, useNativeDriver: true }),
+    ]);
+    animation.start(({ finished }) => {
+      if (finished) setIndex(i => i + 1);
+    });
+    return () => animation.stop();
+  }, [complete, fade, index, dispatch, user]);
 
   return (
     <View style={styles.container}>
@@ -70,28 +54,25 @@ export default function GroundingExercise({ onBack }: Props) {
         <View style={styles.headerSpacer} />
       </View>
 
-      {/* Progress dots */}
-      <View style={styles.progressRow}>
-        {STEPS.map((_, i) => (
-          <View
-            key={i}
-            style={[styles.progressDot, i <= step && styles.progressDotActive]}
-          />
-        ))}
-      </View>
+      <View style={styles.stage}>
+        {complete ? (
+          <View style={styles.promptBlock}>
+            <Text style={styles.completeHeading}>You are here.</Text>
+            <Text style={styles.completeSub}>Nothing more is required right now.</Text>
+            <TouchableOpacity style={styles.doneBtn} onPress={onBack} activeOpacity={0.85}>
+              <Text style={styles.doneBtnText}>Done</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <Animated.View style={[styles.promptBlock, { opacity: fade }]}>
+            <Text style={styles.eyebrow}>GROUNDING</Text>
+            <Text style={styles.prompt}>{GROUNDING_PROMPTS[index]}</Text>
+          </Animated.View>
+        )}
 
-      <View style={styles.body}>
-        <Text style={styles.title}>{current.title}</Text>
-        <Text style={styles.description}>{current.description}</Text>
-      </View>
-
-      <View style={styles.actions}>
-        <TouchableOpacity style={styles.actionBtn} onPress={handleAction} activeOpacity={0.85}>
-          <Text style={styles.actionBtnText}>{current.action}</Text>
-        </TouchableOpacity>
-        {!isFirst && (
-          <TouchableOpacity onPress={onBack} activeOpacity={0.7}>
-            <Text style={styles.doneText}>I'm done for now</Text>
+        {!complete && (
+          <TouchableOpacity style={styles.leaveBtn} onPress={onBack} activeOpacity={0.7}>
+            <Text style={styles.leaveBtnText}>Leave exercise</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -100,9 +81,7 @@ export default function GroundingExercise({ onBack }: Props) {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
+  container: { flex: 1 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -127,68 +106,77 @@ const styles = StyleSheet.create({
     color: colors.paper,
     letterSpacing: 0.2,
   },
-  headerSpacer: {
-    width: 38,
-  },
-  progressRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 8,
-    marginBottom: 8,
-  },
-  progressDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: colors.glassBorder,
-  },
-  progressDotActive: {
-    backgroundColor: colors.paper,
-  },
-  body: {
+  headerSpacer: { width: 38 },
+  stage: {
     flex: 1,
-    alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 36,
-    gap: 22,
+    alignItems: 'center',
+    paddingHorizontal: 22,
   },
-  title: {
+  promptBlock: {
+    alignItems: 'center',
+    gap: 14,
+  },
+  eyebrow: {
+    fontFamily: Archivo.SemiBold,
+    fontSize: 11,
+    lineHeight: 16,
+    letterSpacing: 1.3,
+    color: colors.sand,
+    textAlign: 'center',
+  },
+  prompt: {
     fontFamily: CanelaText.Medium,
-    fontSize: 24,
+    fontSize: 26,
+    lineHeight: 34,
     color: colors.paper,
     textAlign: 'center',
-    lineHeight: 30,
   },
-  description: {
+  completeHeading: {
+    fontFamily: CanelaText.Medium,
+    fontSize: 30,
+    lineHeight: 38,
+    color: colors.paper,
+    textAlign: 'center',
+  },
+  completeSub: {
     fontFamily: Archivo.Regular,
     fontSize: 15,
+    lineHeight: 23,
     color: colors.cloud,
     textAlign: 'center',
-    lineHeight: 22,
+    maxWidth: 310,
+    marginTop: 4,
   },
-  actions: {
+  doneBtn: {
+    height: 50,
+    minWidth: 160,
     paddingHorizontal: 24,
-    paddingBottom: 36,
-    gap: 18,
-    alignItems: 'center',
-  },
-  actionBtn: {
-    alignSelf: 'stretch',
-    height: 49,
     borderRadius: 25,
-    borderWidth: 1,
-    borderColor: colors.paper,
+    backgroundColor: colors.paper,
     alignItems: 'center',
     justifyContent: 'center',
+    marginTop: 30,
   },
-  actionBtnText: {
-    fontFamily: Archivo.SemiBold,
+  doneBtnText: {
+    fontFamily: Archivo.Bold,
     fontSize: 14,
-    color: colors.paper,
+    lineHeight: 20,
+    color: colors.seaDeep,
   },
-  doneText: {
+  leaveBtn: {
+    position: 'absolute',
+    bottom: 48,
+    alignSelf: 'center',
+    minHeight: 42,
+    justifyContent: 'center',
+    paddingHorizontal: 18,
+  },
+  leaveBtnText: {
     fontFamily: Archivo.Medium,
     fontSize: 14,
-    color: colors.frostText,
+    lineHeight: 20,
+    color: colors.paper,
+    textDecorationLine: 'underline',
   },
 });

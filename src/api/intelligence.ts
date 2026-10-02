@@ -1,5 +1,8 @@
 import apiClient from './client';
-import type { ApiEnvelope, IntelligenceResponse, OnboardingReflectionEnvelope, WeeklyReflection } from '../types/api';
+import type {
+  ApiEnvelope, IntelligenceResponse, OnboardingReflectionEnvelope, WeeklyReflection,
+  PatternsRequest, PatternsSuccessResponse, ReachoutLink, ReachoutVoiceNote,
+} from '../types/api';
 
 export const intelligenceApi = {
   sendMessage: (message: string, user_id: string, chat_session_id?: string | null) =>
@@ -34,6 +37,14 @@ export const intelligenceApi = {
   submitOnboardingAnswers: (answers: Record<string, string | string[]>) =>
     apiClient.post<OnboardingReflectionEnvelope>('/api/intelligence/v2/reviel/onboarding', { answers }),
 
+  // Persists the nine onboarding answers independently of the reflection call
+  // above. Can be called before, after, or instead of submitOnboardingAnswers.
+  saveOnboardingAnswers: (user_id: string, answers: Record<string, string | string[]>) =>
+    apiClient.post<{ success: boolean; message: string }>(
+      '/api/intelligence/v2/reviel/onboarding/answers',
+      { user_id, answers },
+    ),
+
   runPreferenceAnalysis: () =>
     apiClient.post<ApiEnvelope>('/api/companion/v1/reviel/preference/analysis'),
 
@@ -50,4 +61,38 @@ export const intelligenceApi = {
       '/api/companion/v1/reviel/weekly_reflection',
       { params: { user_id } },
     ),
+
+  // One-shot patterns call: send today's signals, receive a short overview of
+  // the day so far, up to four next steps for the rest of the day, and the
+  // numbers behind them. Called when the Patterns tab opens; cached 30 min
+  // on the device so each re-open doesn't cost a fresh AI request.
+  getPatterns: (body: PatternsRequest) =>
+    apiClient.post<PatternsSuccessResponse>('/api/intelligence/v1/reviel/patterns', body),
+};
+
+// ─── Reach Out voice notes ──────────────────────────────────────────────────
+//
+// "Invite someone you trust" — the user generates a single-use link and sends
+// it to an outsider (no Reviel account), who opens it on the reachout web app
+// to leave a short voicenote. The web app's own upload steps (minting the
+// Azure SAS URL, submitting the recording) are public/token-gated and happen
+// over there, not in this app — only the authed owner-facing endpoints below
+// are called from here.
+export const reachoutApi = {
+  // Creates a pending reach-out and returns its shareable link.
+  generate: (payload?: { prompt?: string; expires_in_days?: number }) =>
+    apiClient.post<ApiEnvelope<ReachoutLink>>('/api/intelligence/v2/reachout/generate', payload ?? {}),
+
+  // All reach-outs the current user has created (pending + completed).
+  listVoiceNotes: () =>
+    apiClient.get<ApiEnvelope<{ reachouts: ReachoutVoiceNote[]; count: number }>>(
+      '/api/intelligence/v2/reachout/voice-notes',
+    ),
+
+  getVoiceNote: (utilitiesId: string) =>
+    apiClient.get<ApiEnvelope<ReachoutVoiceNote>>(`/api/intelligence/v2/reachout/voice-note/${utilitiesId}`),
+
+  // Revokes a pending link, or removes a completed one from the list (soft-delete).
+  deleteVoiceNote: (utilitiesId: string) =>
+    apiClient.delete<ApiEnvelope>(`/api/intelligence/v2/reachout/voice-note/${utilitiesId}`),
 };

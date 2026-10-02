@@ -656,3 +656,100 @@ export interface WeeklyReflection {
 }
 
 export type NotificationPreferences = Record<NotificationCategory, boolean>;
+
+// ─── Reach Out voice notes (invite-someone-to-leave-a-voicenote links) ────────
+
+export interface ReachoutLink {
+  reachout_url: string;
+  utilities_id: string;
+  expires_at: string;
+}
+
+export interface ReachoutVoiceNote {
+  utilities_id: string;
+  status: 'pending' | 'completed';
+  title: string | null;
+  voicenote_url: string | null;
+  transcription: string | null;
+  prompt: string | null;
+  created_at: string;
+  expires_at: string;
+  completed_at: string | null;
+}
+
+// ─── Patterns API ─────────────────────────────────────────────────────────────
+
+export interface PatternsRequestMeeting {
+  id: string;
+  summary: string;
+  is_all_day: boolean;
+  start: string;
+  end: string;
+}
+
+export interface PatternsRequest {
+  tz: string;
+  sources?: { health?: string; screen_time?: string };
+  metrics: {
+    hrv_ms?: number | null;
+    resting_hr_bpm?: number | null;
+    sleep?: { total_minutes: number | null; stage_minutes: SleepStageMinutes | null } | null;
+    steps?: { total: number; by_hour: number[] } | null;
+    screen_time?: {
+      total_minutes: number;
+      late_night_minutes: number;
+      by_hour_minutes: number[];
+      doomscroll: {
+        episodes: number;
+        minutes: number;
+        sessions: { start: string; end: string; minutes: number }[];
+      };
+    } | null;
+  };
+  meetings?: PatternsRequestMeeting[];
+}
+
+export type PatternsSignalLevel = 'typical' | 'high' | 'low' | 'very_high' | 'very_low' | null;
+export type PatternsSignalBasis = 'personal' | 'typical' | 'none';
+
+export interface PatternsSignal {
+  id: string;
+  label: string;
+  unit: string;
+  value: number;
+  usual: number | null;
+  delta?: number | null;
+  delta_pct?: number | null;
+  level: PatternsSignalLevel;
+  basis: PatternsSignalBasis;
+  n: number;
+  note?: 'building_baseline' | 'too_early';
+}
+
+export interface PatternsStep {
+  id: string;
+  title: string;
+  body: string;
+  anchor?: { id: string; time: string };
+  signal_ids: string[];
+}
+
+export interface PatternsData {
+  overview: { headline: string; body: string; quiet: boolean };
+  next_steps: { headline: string; intro: string; steps: PatternsStep[] };
+  signals: PatternsSignal[];
+  generated_at: string;
+}
+
+export interface PatternsSuccessResponse {
+  success: true;
+  data: PatternsData;
+}
+
+export interface PatternsErrorResponse {
+  success: false;
+  stage?: string;
+  error?: string;
+  message?: string;
+  data?: { signals: PatternsSignal[] };
+}

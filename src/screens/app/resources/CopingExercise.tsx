@@ -1,44 +1,68 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  View, Text, Image, TouchableOpacity, StyleSheet, ScrollView,
+  Animated, Image, TouchableOpacity, StyleSheet, Text, View,
 } from 'react-native';
-import { CaretLeft, Heart } from 'phosphor-react-native';
+import { CaretLeft } from 'phosphor-react-native';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import { logFunctionUsage } from '../../../store/slices/intelligenceSlice';
 import colors from '../../../constants/colors';
 import { CanelaText, Archivo } from '../../../constants/fonts';
 
-interface Step {
-  title: string;
-  description: string;
-  image?: ReturnType<typeof require>;
-}
+const CUE_INTERVAL_MS = 5000;
 
-const STEPS: Step[] = [
+const STEPS = [
   {
-    title: 'Body Reset',
-    description:
-      'A short series of gentle movements to release tension and help you feel more settled in your body. Move through each step slowly.',
+    name: 'Neck Rolls',
+    posture: 'Stand or Sit Still',
+    cues: [
+      'Start tall and let both shoulders soften.',
+      'Bend your neck gently towards the right.',
+      'Return to centre, then let it soften to the left.',
+    ],
+    image: require('../../../../assets/coping-neck-rolls.png'),
   },
   {
-    title: 'Drop your right ear towards your right shoulder',
-    description:
-      'Hold gently for 5 seconds, feeling the stretch along the left side of your neck. Slowly return to centre, then repeat on the other side.',
-    image: require('../../../../assets/step1.jpeg'),
+    name: 'Wrist Circles',
+    posture: 'Stand or Sit Still',
+    cues: [
+      'Extend both wrists in front of you.',
+      'Make slow circles away from your body.',
+      'Reverse the circles and keep your jaw soft.',
+    ],
+    image: require('../../../../assets/coping-wrist-circles.png'),
   },
   {
-    title: 'Extend both arms in front of you',
-    description:
-      'Reach both arms forward at shoulder height. Hold and feel the stretch across your upper back. Breathe deeply.',
-    image: require('../../../../assets/step2.jpeg'),
+    name: 'Side Stretches',
+    posture: 'Stand Upright',
+    cues: [
+      'Stand upright with both feet grounded.',
+      'Raise your right arm overhead.',
+      'Lean gently to the left, then return to centre.',
+    ],
+    image: require('../../../../assets/coping-side-stretches.png'),
   },
   {
-    title: 'Raise your right arm overhead',
-    description:
-      'Gently lean to the left, stretching the right side of your body. Hold for 5 seconds. Switch and repeat on the other side.',
+    name: 'Shoulder Rolls',
+    posture: 'Stand or Sit Tall',
+    cues: [
+      'Let your arms hang comfortably by your sides.',
+      'Roll both shoulders up, back, and down.',
+      'Repeat slowly, leaving space between each roll.',
+    ],
+    image: require('../../../../assets/coping-shoulder-rolls.png'),
   },
-];
+  {
+    name: 'Calf Raises',
+    posture: 'Stand Tall',
+    cues: [
+      'Stand tall and keep a soft bend in your knees.',
+      'Lift both heels slowly from the floor.',
+      'Lower with control and feel both feet return.',
+    ],
+    image: require('../../../../assets/coping-calf-raises.png'),
+  },
+] as const;
 
 interface Props {
   onBack: () => void;
@@ -48,9 +72,35 @@ export default function CopingExercise({ onBack }: Props) {
   const dispatch = useAppDispatch();
   const user = useAppSelector(s => s.auth.user);
   const [step, setStep] = useState(0);
+  const [cueIndex, setCueIndex] = useState(0);
+  const cueOpacity = useRef(new Animated.Value(1)).current;
+  const cueTimerVersion = useRef(0);
   const current = STEPS[step];
-  const isFirst = step === 0;
-  const isLast  = step === STEPS.length - 1;
+  const isLast = step === STEPS.length - 1;
+
+  useEffect(() => {
+    const version = cueTimerVersion.current + 1;
+    cueTimerVersion.current = version;
+    cueOpacity.setValue(0);
+    const fadeIn = Animated.timing(cueOpacity, { toValue: 1, duration: 500, useNativeDriver: true });
+    fadeIn.start();
+
+    if (cueIndex === current.cues.length - 1) {
+      return () => fadeIn.stop();
+    }
+
+    const timeout = setTimeout(() => {
+      if (cueTimerVersion.current === version) {
+        setCueIndex(i => i + 1);
+      }
+    }, CUE_INTERVAL_MS);
+
+    return () => {
+      fadeIn.stop();
+      clearTimeout(timeout);
+      if (cueTimerVersion.current === version) cueTimerVersion.current += 1;
+    };
+  }, [cueIndex, cueOpacity, current.cues.length, step]);
 
   const handleNext = () => {
     if (isLast) {
@@ -62,11 +112,11 @@ export default function CopingExercise({ onBack }: Props) {
       }));
       onBack();
     } else {
+      cueTimerVersion.current += 1;
+      setCueIndex(0);
       setStep(s => s + 1);
     }
   };
-
-  const nextLabel = isLast ? 'Finish' : isFirst ? 'Begin' : "I'm ready for the next step";
 
   return (
     <View style={styles.container}>
@@ -78,39 +128,33 @@ export default function CopingExercise({ onBack }: Props) {
         <View style={styles.headerSpacer} />
       </View>
 
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-      >
-        {/* Hero image or icon */}
-        {current.image ? (
-          <View style={styles.imageWrap}>
-            <Image source={current.image} style={styles.image} resizeMode="cover" />
-          </View>
-        ) : (
-          <View style={[styles.iconWrap, isFirst && styles.iconWrapLarge]}>
-            {isFirst ? (
-              <Heart size={40} color={colors.frostText} weight="regular" />
-            ) : (
-              <Text style={styles.stepNum}>{step}</Text>
-            )}
-          </View>
-        )}
+      <View style={styles.stage}>
+        <Image
+          source={current.image}
+          resizeMode="contain"
+          style={styles.illustration}
+        />
+        <Text style={styles.moveName}>{current.name}</Text>
+        <Text style={styles.posture}>{current.posture}</Text>
 
-        <Text style={styles.title}>{current.title}</Text>
-        <Text style={styles.description}>{current.description}</Text>
+        <Text style={styles.cueCounter}>
+          GUIDED STEP {cueIndex + 1} OF {current.cues.length}
+        </Text>
+        <Animated.Text style={[styles.instruction, { opacity: cueOpacity }]}>
+          {current.cues[cueIndex]}
+        </Animated.Text>
 
         <View style={styles.actions}>
           <TouchableOpacity style={styles.nextBtn} onPress={handleNext} activeOpacity={0.85}>
-            <Text style={styles.nextBtnText}>{nextLabel}</Text>
+            <Text style={styles.nextBtnText}>{isLast ? 'Complete' : "I'm ready for the next"}</Text>
           </TouchableOpacity>
-          {!isFirst && (
-            <TouchableOpacity style={styles.doneBtn} onPress={onBack} activeOpacity={0.75}>
-              <Text style={styles.doneBtnText}>I'm done for now</Text>
+          {!isLast && (
+            <TouchableOpacity style={styles.endBtn} onPress={onBack} activeOpacity={0.75}>
+              <Text style={styles.endBtnText}>End Exercise</Text>
             </TouchableOpacity>
           )}
         </View>
-      </ScrollView>
+      </View>
     </View>
   );
 }
@@ -128,9 +172,9 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
   },
   backBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     backgroundColor: colors.glass,
     borderWidth: 1,
     borderColor: colors.glassBorder,
@@ -139,99 +183,88 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     fontFamily: CanelaText.Medium,
-    fontSize: 17,
+    fontSize: 15,
     color: colors.paper,
     letterSpacing: 0.2,
   },
   headerSpacer: {
-    width: 38,
+    width: 32,
   },
-  scrollContent: {
-    paddingHorizontal: 24,
-    paddingBottom: 48,
+  stage: {
+    flex: 1,
     alignItems: 'center',
-    gap: 20,
-    width: '100%',
-    maxWidth: 480,
-    alignSelf: 'center',
+    paddingTop: 20,
+    paddingHorizontal: 12,
   },
-  imageWrap: {
-    width: '100%',
-    aspectRatio: 1.5,
-    borderRadius: 12,
-    overflow: 'hidden',
-    marginTop: 4,
+  illustration: {
+    width: 158,
+    height: 128,
   },
-  image: {
-    width: '100%',
-    height: '100%',
-  },
-  iconWrap: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: colors.frostOption,
-    borderWidth: 1,
-    borderColor: colors.frostBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 12,
-  },
-  iconWrapLarge: {
-    width: 90,
-    height: 90,
-    borderRadius: 45,
-    marginTop: 20,
-  },
-  stepNum: {
+  moveName: {
     fontFamily: CanelaText.Medium,
-    fontSize: 22,
+    fontSize: 16,
     color: colors.paper,
-  },
-  title: {
-    fontFamily: CanelaText.Medium,
-    fontSize: 22,
-    color: colors.paper,
-    textAlign: 'center',
-    lineHeight: 29,
-  },
-  description: {
-    fontFamily: Archivo.Regular,
-    fontSize: 15,
-    color: colors.cloud,
-    textAlign: 'center',
     lineHeight: 22,
+    marginTop: 2,
+  },
+  posture: {
+    fontFamily: Archivo.Regular,
+    fontSize: 14,
+    color: colors.paper,
+    lineHeight: 20,
+    marginTop: 1,
+  },
+  cueCounter: {
+    fontFamily: Archivo.SemiBold,
+    fontSize: 10,
+    color: colors.sand,
+    letterSpacing: 1.1,
+    lineHeight: 14,
+    marginTop: 78,
+    textAlign: 'center',
+  },
+  instruction: {
+    fontFamily: CanelaText.Medium,
+    fontSize: 24,
+    color: colors.paper,
+    lineHeight: 31,
+    textAlign: 'center',
+    marginTop: 9,
+    maxWidth: 320,
   },
   actions: {
     alignSelf: 'stretch',
+    marginTop: 'auto',
     gap: 12,
-    marginTop: 8,
+    paddingBottom: 48,
   },
   nextBtn: {
-    height: 49,
-    borderRadius: 25,
-    borderWidth: 1,
-    borderColor: colors.paper,
+    minHeight: 48,
+    borderRadius: 24,
+    backgroundColor: colors.paper,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: 16,
   },
   nextBtnText: {
-    fontFamily: Archivo.SemiBold,
+    fontFamily: Archivo.Bold,
     fontSize: 14,
-    color: colors.paper,
+    color: colors.ink,
+    lineHeight: 20,
   },
-  doneBtn: {
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.glass,
+  endBtn: {
+    minHeight: 48,
+    borderRadius: 24,
     borderWidth: 1,
     borderColor: colors.glassBorder,
+    backgroundColor: colors.glass,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  doneBtnText: {
+  endBtnText: {
     fontFamily: Archivo.Medium,
     fontSize: 14,
-    color: colors.cloud,
+    color: colors.paper,
+    lineHeight: 20,
   },
 });

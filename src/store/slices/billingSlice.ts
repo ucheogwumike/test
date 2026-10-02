@@ -23,6 +23,8 @@ interface BillingState {
   checkoutLoading: boolean; // subscribe / portal launch in flight
   couponLoading: boolean;   // coupon validation in flight
   error: string | null;
+  /** True once fetchUnifiedStatus has resolved at least once (success or failure). Never cleared by pending. */
+  unifiedChecked: boolean;
 }
 
 const initialState: BillingState = {
@@ -35,6 +37,7 @@ const initialState: BillingState = {
   checkoutLoading: false,
   couponLoading: false,
   error: null,
+  unifiedChecked: false,
 };
 
 /**
@@ -324,10 +327,9 @@ const billingSlice = createSlice({
        s.unified = a.payload;
        s.status = statusFromUnified(a.payload, s.status);
        s.isDebugStatus = false;
+       s.unifiedChecked = true;
      })
-     // Must set `error` — RootNavigator's gate re-dispatches while both status
-     // and error are null, so a silent failure would spin and hold a blank screen.
-     .addCase(fetchUnifiedStatus.rejected,  (s, a) => { s.isLoading = false; s.error = a.payload as string; })
+     .addCase(fetchUnifiedStatus.rejected,  (s, a) => { s.isLoading = false; s.error = a.payload as string; s.unifiedChecked = true; })
 
      .addCase(verifyGooglePlayPurchase.pending,   (s) => { s.checkoutLoading = true;  s.error = null; })
      .addCase(verifyGooglePlayPurchase.fulfilled, (s, a) => {

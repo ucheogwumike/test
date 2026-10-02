@@ -14,7 +14,7 @@ import {
 } from "react-native";
 import {
   X, ArrowClockwise, ArrowUp, Microphone,
-  Waves, RadioButton, Heart, Users, CaretRight,
+  Waves, RadioButton, Heart, Users, Cube, CaretRight,
   type IconProps as PhosphorIconProps,
 } from "phosphor-react-native";
 // expo-speech-recognition requires a native build (npx expo run:android).
@@ -259,6 +259,7 @@ interface PresenceTabProps {
   onGoToGrounding: () => void;
   onGoToCoping: () => void;
   onGoToReachOut: () => void;
+  onGoToPerspective: () => void;
 }
 
 function parseBreathingDuration(raw: string | number | undefined): number {
@@ -274,13 +275,14 @@ function parseBreathingDuration(raw: string | number | undefined): number {
 // "This isn't landing" pattern, wired to this app's own exercise screens
 // rather than a separate inline session.
 
-type RegulationKey = "breathe" | "ground" | "coping" | "reachout";
+type RegulationKey = "breathe" | "ground" | "coping" | "perspective" | "reachout";
 
 const REGULATION_OPTIONS: { key: RegulationKey; Icon: IconComp; title: string; summary: string; demand: string }[] = [
-  { key: "breathe",  Icon: Waves,       title: "Breathe",   summary: "Follow a steady rhythm, one breath at a time.", demand: "1 min" },
-  { key: "ground",   Icon: RadioButton, title: "Ground",    summary: "Let the room bring you back to the present.", demand: "2 min" },
-  { key: "coping",   Icon: Heart,       title: "Coping",    summary: "Ease through a few simple movements when your body needs an outlet.", demand: "3 min" },
-  { key: "reachout", Icon: Users,       title: "Reach out", summary: "Find a few words for someone you trust.", demand: "Person" },
+  { key: "breathe",     Icon: Waves,       title: "Breathe",     summary: "Follow a steady rhythm, one breath at a time.", demand: "1 min" },
+  { key: "ground",      Icon: RadioButton, title: "Ground",      summary: "Let the room bring you back to the present.", demand: "2 min" },
+  { key: "coping",      Icon: Heart,       title: "Coping",      summary: "Ease through a few simple movements when your body needs an outlet.", demand: "3 min" },
+  { key: "perspective", Icon: Cube,        title: "Perspective", summary: "Make room for another view without dismissing what is hard.", demand: "3 min" },
+  { key: "reachout",    Icon: Users,       title: "Reach out",   summary: "Find a few words for someone you trust.", demand: "Person" },
 ];
 
 function RegulationPickerSheet({
@@ -373,7 +375,7 @@ const sheetStyles = StyleSheet.create({
 
 // ─── PresenceTab ──────────────────────────────────────────────────────────────
 
-export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCoping, onGoToReachOut }: PresenceTabProps) {
+export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCoping, onGoToReachOut, onGoToPerspective }: PresenceTabProps) {
   const { isTablet } = useResponsive();
   const orbGifSize = isTablet ? 200 : 120;
   const dispatch  = useAppDispatch();
@@ -700,9 +702,11 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
           ? { Icon: RadioButton, label: "Start grounding exercise", onPress: onGoToGrounding }
           : lastResponse.function === "reachOutContact"
             ? { Icon: Users, label: "Reach out to someone", onPress: onGoToReachOut }
-            : COPING_FUNCTIONS.has(lastResponse.function)
-              ? { Icon: Heart, label: "Start coping exercise", onPress: onGoToCoping }
-              : null
+            : lastResponse.function === "perspectiveExercise"
+              ? { Icon: Cube, label: "Start perspective exercise", onPress: onGoToPerspective }
+              : COPING_FUNCTIONS.has(lastResponse.function)
+                ? { Icon: Heart, label: "Start coping exercise", onPress: onGoToCoping }
+                : null
       : null;
 
   // ── Orb recommendation ────────────────────────────────────────────────────
@@ -715,9 +719,11 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
       ? "ground"
       : lastResponse.function === "reachOutContact"
         ? "reachout"
-        : COPING_FUNCTIONS.has(lastResponse.function)
-          ? "coping"
-          : "breathe";
+        : lastResponse.function === "perspectiveExercise"
+          ? "perspective"
+          : COPING_FUNCTIONS.has(lastResponse.function)
+            ? "coping"
+            : "breathe";
   const recommendedOption = REGULATION_OPTIONS.find(o => o.key === recommendedKey)!;
   const orbLabel = recommendedOption.key === "reachout" ? "Find someone steady" : `${recommendedOption.title} with me`;
 
@@ -726,6 +732,7 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
     if (key === "breathe") onGoToBreathing(parseBreathingDuration(lastResponse?.payload?.duration));
     else if (key === "ground") onGoToGrounding();
     else if (key === "coping") onGoToCoping();
+    else if (key === "perspective") onGoToPerspective();
     else onGoToReachOut();
   };
 

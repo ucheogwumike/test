@@ -128,6 +128,12 @@ const CALENDAR_SOURCE_OPTIONS: SourceOption[] = Platform.OS === 'ios'
         title: 'Google Calendar',
         desc: 'Connect via your Google account.',
       },
+      {
+        source: 'outlook_calendar',
+        Icon: Cloud,
+        title: 'Outlook / Microsoft 365',
+        desc: 'Connect via your Microsoft account (Outlook, Office 365, Teams).',
+      },
     ]
   : [
       {
@@ -135,6 +141,12 @@ const CALENDAR_SOURCE_OPTIONS: SourceOption[] = Platform.OS === 'ios'
         Icon: Cloud,
         title: 'Google Calendar',
         desc: 'Connect via your Google account.',
+      },
+      {
+        source: 'outlook_calendar',
+        Icon: Cloud,
+        title: 'Outlook / Microsoft 365',
+        desc: 'Connect via your Microsoft account (Outlook, Office 365, Teams).',
       },
     ];
 
@@ -353,6 +365,7 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
     wasConnecting.current = true;
     const result = await dispatch(connectCalendar({ source }));
     if ((result as any).meta?.requestStatus === 'rejected') {
+      console.error('[Calendar] connect rejected:', (result as any).payload ?? (result as any).error?.message);
       setConnecting(false);
       wasConnecting.current = false;
       connectingSourceRef.current = null;

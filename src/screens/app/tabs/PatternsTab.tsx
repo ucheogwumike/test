@@ -38,6 +38,7 @@ import { addLocalDays, localDateKey, localWeekBounds } from '../../../utils/date
 import { useScreenTime } from '../../../hooks/useScreenTime';
 import { useWeather } from '../../../hooks/useWeather';
 import { intelligenceApi } from '../../../api/intelligence';
+import type { PatternsData, PatternsSignal, PatternsRequest, Meeting } from '../../../types/api';
 import GlassHeader from '../../../components/GlassHeader';
 import type { SettingsScreenName } from '../settings/types';
 import colors from '../../../constants/colors';
@@ -70,6 +71,111 @@ function useReducedMotion(): boolean {
   return reduced;
 }
 
+// ── Patterns request builder ──────────────────────────────────────────────────
+
+/** Spreads `total` across hours 6..currentHour (inclusive), rest 0. */
+function spreadHourly(total: number, currentHour: number): number[] {
+  const arr = new Array(24).fill(0);
+  const start = 6;
+  const end = Math.max(start, currentHour);
+  const span = end - start + 1;
+  const perHour = span > 0 ? Math.floor(total / span) : 0;
+  let remaining = total;
+  for (let h = start; h <= end; h++) {
+    const v = h === end ? remaining : perHour;
+    arr[h] = v;
+    remaining -= perHour;
+  }
+  return arr;
+}
+
+interface BuildPatternsInput {
+  now: Date;
+  health: {
+    source: string | null;
+    hrv: { value: number } | null;
+    restingHRHistory: { bpm: number; date: string }[];
+    sleep: { total_sleep_minutes: number; stage_minutes: { light: number; deep: number; rem: number; awake: number; sleep: number; out_of_bed: number } | null } | null;
+    todaySteps: { total_steps: number } | null;
+  };
+  screenTime: {
+    enabled: boolean;
+    totalMinutes: number | null;
+    lateNightMinutes: number | null;
+    doomscrollingEpisodes: number | null;
+    doomscrollingMinutes: number | null;
+    doomscrollSessions: { start: number; end: number; minutes: number }[];
+  };
+  calendar: {
+    todayMeetings: Meeting[];
+  };
+}
+
+function buildPatternsRequest(input: BuildPatternsInput): PatternsRequest {
+  const { now, health, screenTime, calendar } = input;
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const currentHour = now.getHours();
+  const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+  const sources: PatternsRequest['sources'] = {};
+  if (health.source === 'healthkit') sources.health = 'healthkit';
+  else if (health.source === 'health_connect') sources.health = 'health_connect';
+  if (screenTime.enabled) sources.screen_time = 'android_usage_stats';
+
+  const latestResting = health.restingHRHistory.filter(d => d.bpm > 0).slice(-1)[0];
+
+  const metrics: PatternsRequest['metrics'] = {};
+
+  if (health.hrv?.value) metrics.hrv_ms = Math.round(health.hrv.value);
+  if (latestResting && latestResting.date === todayKey) metrics.resting_hr_bpm = Math.round(latestResting.bpm);
+  if (health.sleep && health.sleep.total_sleep_minutes > 0) {
+    metrics.sleep = {
+      total_minutes: Math.round(health.sleep.total_sleep_minutes),
+      stage_minutes: health.sleep.stage_minutes,
+    };
+  }
+  if (health.todaySteps && health.todaySteps.total_steps >= 0) {
+    metrics.steps = {
+      total: health.todaySteps.total_steps,
+      by_hour: spreadHourly(health.todaySteps.total_steps, currentHour),
+    };
+  }
+  if (screenTime.enabled && screenTime.totalMinutes !== null) {
+    const sessions = screenTime.doomscrollSessions.map(s => ({
+      start: new Date(s.start).toISOString(),
+      end: new Date(s.end).toISOString(),
+      minutes: s.minutes,
+    }));
+    metrics.screen_time = {
+      total_minutes: screenTime.totalMinutes,
+      late_night_minutes: screenTime.lateNightMinutes ?? 0,
+      by_hour_minutes: spreadHourly(screenTime.totalMinutes, currentHour),
+      doomscroll: {
+        episodes: screenTime.doomscrollingEpisodes ?? 0,
+        minutes: screenTime.doomscrollingMinutes ?? 0,
+        sessions,
+      },
+    };
+  }
+
+  const todayMeetings = calendar.todayMeetings
+    .filter(m => m.id && m.summary)
+    .map(m => ({
+      id: m.id,
+      summary: m.summary,
+      is_all_day: m.is_all_day,
+      start: m.start,
+      end: m.end,
+    }));
+
+  return {
+    tz,
+    sources: Object.keys(sources).length ? sources : undefined,
+    metrics,
+    meetings: todayMeetings.length ? todayMeetings : undefined,
+  };
+}
+
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface Props {
@@ -82,6 +188,17 @@ interface AIPatterns {
   narrative: string;
   insights: Array<{ category: string; text: string }>;
 }
+
+export type PatternsCallStatus = 'idle' | 'loading' | 'ok' | 'error_502' | 'error_other';
+
+interface PatternsState {
+  status: PatternsCallStatus;
+  data: PatternsData | null;
+  /** Signals returned even on 502 when the writer stage failed. */
+  errorSignals: PatternsSignal[] | null;
+}
+
+const PATTERNS_CACHE_TTL_MS = 30 * 60 * 1000;
 
 const REACH_OUT_KEYWORDS = [
   'text someone i trust',
@@ -102,6 +219,10 @@ export default function PatternsTab({ onOpenSettings, onGoToReachOut, onGoToPres
   const [aiPatterns, setAiPatterns] = useState<AIPatterns | null>(null);
   const [aiRefreshKey, setAiRefreshKey] = useState(0);
   const aiCallActive = useRef(false);
+
+  const [patternsState, setPatternsState] = useState<PatternsState>({ status: 'idle', data: null, errorSignals: null });
+  const patternsFetchedAt = useRef<number>(0);
+  const patternsCallActive = useRef(false);
 
   const entryProgress = useRef(new Animated.Value(0)).current;
 
@@ -183,6 +304,58 @@ export default function PatternsTab({ onOpenSettings, onGoToReachOut, onGoToPres
     dispatch(fetchTodayAfterHours());
   }, [dispatch]);
 
+  const callPatternsApi = useCallback(async (force = false) => {
+    if (patternsCallActive.current) return;
+    const age = Date.now() - patternsFetchedAt.current;
+    if (!force && age < PATTERNS_CACHE_TTL_MS && patternsState.status !== 'idle') return;
+
+    patternsCallActive.current = true;
+    setPatternsState(s => ({ ...s, status: 'loading' }));
+    try {
+      const body = buildPatternsRequest({
+        now: new Date(),
+        health: {
+          source: health.source,
+          hrv: health.hrv,
+          restingHRHistory: health.restingHRHistory,
+          sleep: health.sleep,
+          todaySteps: health.todaySteps,
+        },
+        screenTime: {
+          enabled: screenTimeConnected,
+          totalMinutes: screenTime.totalMinutes,
+          lateNightMinutes: screenTime.lateNightMinutes,
+          doomscrollingEpisodes: screenTime.doomscrollingEpisodes,
+          doomscrollingMinutes: screenTime.doomscrollingMinutes,
+          doomscrollSessions: screenTime.doomscrollSessions,
+        },
+        calendar: { todayMeetings: calendar.todayMeetings },
+      });
+      const { data: res } = await intelligenceApi.getPatterns(body);
+      console.log('[patterns] /v1/reviel/patterns response:', res);
+      patternsFetchedAt.current = Date.now();
+      setPatternsState({ status: 'ok', data: res.data, errorSignals: null });
+    } catch (err: any) {
+      patternsFetchedAt.current = Date.now();
+      const status = err?.response?.status;
+      if (status === 401 || status === 403) {
+        // 401/403 handled by global auth interceptor; just reset state
+        setPatternsState({ status: 'idle', data: null, errorSignals: null });
+      } else if (status === 502) {
+        const errorSignals = err?.response?.data?.data?.signals ?? null;
+        setPatternsState({ status: 'error_502', data: null, errorSignals });
+      } else {
+        setPatternsState({ status: 'error_other', data: null, errorSignals: null });
+      }
+    } finally {
+      patternsCallActive.current = false;
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [health.source, health.hrv, health.restingHRHistory, health.sleep, health.todaySteps,
+      screenTimeConnected, screenTime.totalMinutes, screenTime.lateNightMinutes,
+      screenTime.doomscrollingEpisodes, screenTime.doomscrollingMinutes, screenTime.doomscrollSessions,
+      calendar.todayMeetings]);
+
   // Statuses always refresh on focus (cheap); data refetches once stale, and as
   // soon as a source flips to connected.
   useFocusEffect(
@@ -194,13 +367,16 @@ export default function PatternsTab({ onOpenSettings, onGoToReachOut, onGoToPres
       if (calendarConnected) fetchCalendarData();
       if (spotifyConnected)  fetchSpotifyData();
       screenTime.refresh();
-    }, [healthConnected, calendarConnected, spotifyConnected, fetchHealthData, fetchCalendarData, fetchSpotifyData, screenTime.refresh, dispatch]),
+      callPatternsApi();
+    }, [healthConnected, calendarConnected, spotifyConnected, fetchHealthData, fetchCalendarData, fetchSpotifyData, screenTime.refresh, callPatternsApi, dispatch]),
   );
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     setAiPatterns(null);
     setAiRefreshKey(k => k + 1);
+    setPatternsState({ status: 'idle', data: null, errorSignals: null });
+    patternsFetchedAt.current = 0;
     fetchStatuses();
     if (healthConnected)   fetchHealthData(true);
     if (calendarConnected) fetchCalendarData(true);
@@ -209,8 +385,9 @@ export default function PatternsTab({ onOpenSettings, onGoToReachOut, onGoToPres
       screenTime.refresh(),
       weather.refresh(),
     ]);
+    await callPatternsApi(true);
     setRefreshing(false);
-  }, [healthConnected, calendarConnected, spotifyConnected, fetchStatuses, fetchHealthData, fetchCalendarData, fetchSpotifyData, screenTime.refresh, weather.refresh]);
+  }, [healthConnected, calendarConnected, spotifyConnected, fetchStatuses, fetchHealthData, fetchCalendarData, fetchSpotifyData, screenTime.refresh, weather.refresh, callPatternsApi]);
 
   // Fade/rise-in on focus and whenever the tab changes.
   useFocusEffect(
@@ -432,7 +609,21 @@ Rules: max 4 insights, only include insights for signals provided, no generic we
           <>
             {activeTab === 'insight' && <InsightTab signals={signals} reducedMotion={reducedMotion} />}
             {activeTab === 'signals' && <SignalsTab signals={signals} sources={sources} music={music} onManage={goConnect} />}
-            {activeTab === 'reflections' && <ReflectionsTab reflections={reflections} progress={entryProgress} weekday={weekday} />}
+            {activeTab === 'reflections' && (
+              <ReflectionsTab
+                reflections={reflections}
+                progress={entryProgress}
+                weekday={weekday}
+                patternsStatus={patternsState.status}
+                patternsData={patternsState.data}
+                patternsErrorSignals={patternsState.errorSignals}
+                onRetryPatterns={() => {
+                  setPatternsState({ status: 'idle', data: null, errorSignals: null });
+                  patternsFetchedAt.current = 0;
+                  callPatternsApi(true);
+                }}
+              />
+            )}
           </>
         )}
 

@@ -6,6 +6,7 @@ import {
   spotifyApi,
   calendarApi,
   appleCalendarApi,
+  outlookCalendarApi,
   itunesApi,
   weatherApi,
   notificationsApi,
@@ -34,7 +35,7 @@ const HEALTH_SOURCE_KEY = 'reviel_health_source';
 export type HealthSource = 'api' | 'health_connect' | 'healthkit';
 
 const CALENDAR_SOURCE_KEY = 'reviel_calendar_source';
-export type CalendarSource = 'api' | 'apple_calendar';
+export type CalendarSource = 'api' | 'apple_calendar' | 'outlook_calendar';
 
 // ─── State ────────────────────────────────────────────────────────────────────
 
@@ -465,7 +466,9 @@ async function syncAppleCalendarEvents(): Promise<void> {
 }
 
 function calendarApiFor(source: CalendarSource | null) {
-  return source === 'apple_calendar' ? appleCalendarApi : calendarApi;
+  if (source === 'apple_calendar') return appleCalendarApi;
+  if (source === 'outlook_calendar') return outlookCalendarApi;
+  return calendarApi;
 }
 
 export const fetchCalendarStatus = createAsyncThunk<{ connected: boolean; source: CalendarSource | null }>(
@@ -482,6 +485,11 @@ export const fetchCalendarStatus = createAsyncThunk<{ connected: boolean; source
 
       if (source === 'apple_calendar') {
         const { data } = await appleCalendarApi.getStatus();
+        return { connected: (data.data as any)?.is_connected ?? false, source };
+      }
+
+      if (source === 'outlook_calendar') {
+        const { data } = await outlookCalendarApi.getStatus();
         return { connected: (data.data as any)?.is_connected ?? false, source };
       }
 
@@ -756,6 +764,14 @@ export const connectCalendar = createAsyncThunk<void, { source: CalendarSource }
         return;
       }
 
+      if (source === 'outlook_calendar') {
+        const { data } = await outlookCalendarApi.getAuthUrl('reviel://integrations/callback?service=calendar');
+        const authUrl = data.data?.auth_url;
+        if (!authUrl) throw new Error(`Outlook calendar initiate returned no auth_url (data: ${JSON.stringify(data)})`);
+        await Linking.openURL(authUrl);
+        return;
+      }
+
       // source === 'api': Connected confirmation fires later, from the OAuth
       // deep-link callback (see navigation/index.tsx parseIntegrationUrl).
       const { data } = await calendarApi.getAuthUrl('reviel://integrations/callback?service=calendar');
@@ -764,7 +780,9 @@ export const connectCalendar = createAsyncThunk<void, { source: CalendarSource }
       return rejectWithValue(
         source === 'apple_calendar'
           ? 'Failed to sync Apple Calendar'
-          : (e.response?.data?.message ?? 'Failed to open Calendar auth'),
+          : source === 'outlook_calendar'
+            ? (e.response?.data?.message ?? 'Failed to open Outlook Calendar auth')
+            : (e.response?.data?.message ?? 'Failed to open Calendar auth'),
       );
     }
   },
