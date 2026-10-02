@@ -318,6 +318,14 @@ module.exports = {
         // share-invite helpers — and rejects the upload without this string
         // regardless of whether the app actually calls those APIs.
         NSPhotoLibraryUsageDescription: 'Reviel does not access your photo library.',
+        // Without these, StoreKit has no ad network to send the SKAdNetwork
+        // attribution postback to on install, so Meta clicks never reach
+        // AppsFlyer and the install reports as organic even though Meta
+        // logged the click. IDs per Meta's SKAdNetwork docs.
+        SKAdNetworkItems: [
+          { SKAdNetworkIdentifier: 'v9wttpbfk9.skadnetwork' },
+          { SKAdNetworkIdentifier: 'n38lu8286q.skadnetwork' },
+        ],
       },
       associatedDomains: [
         'applinks:server.reviel.app',
