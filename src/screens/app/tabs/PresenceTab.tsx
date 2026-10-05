@@ -14,7 +14,7 @@ import {
 } from "react-native";
 import {
   X, ArrowClockwise, ArrowUp, Microphone,
-  Waves, RadioButton, Heart, Users, Cube, CaretRight,
+  Waves, RadioButton, Heart, Users, Cube, CaretRight, Play,
   type IconProps as PhosphorIconProps,
 } from "phosphor-react-native";
 // expo-speech-recognition requires a native build (npx expo run:android).
@@ -260,6 +260,7 @@ interface PresenceTabProps {
   onGoToCoping: () => void;
   onGoToReachOut: () => void;
   onGoToPerspective: () => void;
+  onGoToVoiceNotes: (voiceNoteId?: string) => void;
 }
 
 function parseBreathingDuration(raw: string | number | undefined): number {
@@ -375,7 +376,7 @@ const sheetStyles = StyleSheet.create({
 
 // ─── PresenceTab ──────────────────────────────────────────────────────────────
 
-export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCoping, onGoToReachOut, onGoToPerspective }: PresenceTabProps) {
+export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCoping, onGoToReachOut, onGoToPerspective, onGoToVoiceNotes }: PresenceTabProps) {
   const { isTablet } = useResponsive();
   const orbGifSize = isTablet ? 200 : 120;
   const dispatch  = useAppDispatch();
@@ -702,11 +703,13 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
           ? { Icon: RadioButton, label: "Start grounding exercise", onPress: onGoToGrounding }
           : lastResponse.function === "reachOutContact"
             ? { Icon: Users, label: "Reach out to someone", onPress: onGoToReachOut }
-            : lastResponse.function === "perspectiveExercise"
-              ? { Icon: Cube, label: "Start perspective exercise", onPress: onGoToPerspective }
-              : COPING_FUNCTIONS.has(lastResponse.function)
-                ? { Icon: Heart, label: "Start coping exercise", onPress: onGoToCoping }
-                : null
+            : lastResponse.function === "reachOutVoiceNote"
+              ? { Icon: Play, label: "Listen to a voice note", onPress: () => onGoToVoiceNotes(lastResponse.payload?.voiceNoteId) }
+              : lastResponse.function === "perspectiveExercise"
+                ? { Icon: Cube, label: "Start perspective exercise", onPress: onGoToPerspective }
+                : COPING_FUNCTIONS.has(lastResponse.function)
+                  ? { Icon: Heart, label: "Start coping exercise", onPress: onGoToCoping }
+                  : null
       : null;
 
   // ── Orb recommendation ────────────────────────────────────────────────────

@@ -140,38 +140,38 @@ export const spotifyApi = {
 export const calendarApi = {
   getAuthUrl: (redirectUri: string) =>
     apiClient.get<ApiEnvelope<{ auth_url: string }>>(
-      '/api/account/v1/connect/google/calendar/initiate',
+      '/api/account/v2/connect/google/calendar/initiate',
       { params: { redirect_uri: redirectUri } },
     ),
 
   getStatus: () =>
-    apiClient.get<ApiEnvelope<{ is_connected: boolean }>>('/api/account/v1/connect/google/calendar/status'),
+    apiClient.get<ApiEnvelope<{ is_connected: boolean }>>('/api/account/v2/connect/google/calendar/status'),
 
   disconnect: () =>
-    apiClient.delete<ApiEnvelope>('/api/account/v1/connect/google/calendar/disconnect'),
+    apiClient.delete<ApiEnvelope>('/api/account/v2/connect/google/calendar/disconnect'),
 
   // The optional `config` on the calendar reads below is for the background
   // presence check-in — see the note on spotifyApi.getListeningData.
   getMeetings: (start_date: string, end_date: string, config?: AxiosRequestConfig) =>
-    apiClient.get<ApiEnvelope>('/api/account/v1/connect/google/calendar/meetings', {
+    apiClient.get<ApiEnvelope>('/api/account/v2/connect/google/calendar/meetings', {
       ...config,
       params: { start_date, end_date },
     }),
 
   getMeetingDensity: (date: string, config?: AxiosRequestConfig) =>
-    apiClient.get<ApiEnvelope>('/api/account/v1/connect/google/calendar/meeting-density', {
+    apiClient.get<ApiEnvelope>('/api/account/v2/connect/google/calendar/meeting-density', {
       ...config,
       params: { date },
     }),
 
   saveWorkDetails: (payload: WorkDetails) =>
-    apiClient.post<ApiEnvelope>('/api/account/v1/connect/google/calendar/work-details', payload),
+    apiClient.post<ApiEnvelope>('/api/account/v2/connect/google/calendar/work-details', payload),
 
   getWorkDetails: (config?: AxiosRequestConfig) =>
-    apiClient.get<ApiEnvelope<{ work_details: WorkDetails }>>('/api/account/v1/connect/google/calendar/work-details', config),
+    apiClient.get<ApiEnvelope<{ work_details: WorkDetails }>>('/api/account/v2/connect/google/calendar/work-details', config),
 
   getAfterHours: (start_date: string, end_date: string, config?: AxiosRequestConfig) =>
-    apiClient.get<ApiEnvelope>('/api/account/v1/connect/google/calendar/after-hours', {
+    apiClient.get<ApiEnvelope>('/api/account/v2/connect/google/calendar/after-hours', {
       ...config,
       params: { start_date, end_date },
     }),

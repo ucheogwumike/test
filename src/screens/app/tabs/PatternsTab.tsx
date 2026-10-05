@@ -331,13 +331,15 @@ export default function PatternsTab({ onOpenSettings, onGoToReachOut, onGoToPres
         },
         calendar: { todayMeetings: calendar.todayMeetings },
       });
+      console.log('[patterns] calling /v2/reviel/patterns with body:', body);
       const { data: res } = await intelligenceApi.getPatterns(body);
-      console.log('[patterns] /v1/reviel/patterns response:', res);
+      console.log('[patterns] /v2/reviel/patterns response:', res);
       patternsFetchedAt.current = Date.now();
       setPatternsState({ status: 'ok', data: res.data, errorSignals: null });
     } catch (err: any) {
       patternsFetchedAt.current = Date.now();
       const status = err?.response?.status;
+      console.log('[patterns] /v2/reviel/patterns error:', status, err?.response?.data ?? err?.message ?? err);
       if (status === 401 || status === 403) {
         // 401/403 handled by global auth interceptor; just reset state
         setPatternsState({ status: 'idle', data: null, errorSignals: null });
@@ -356,6 +358,16 @@ export default function PatternsTab({ onOpenSettings, onGoToReachOut, onGoToPres
       screenTime.doomscrollingEpisodes, screenTime.doomscrollingMinutes, screenTime.doomscrollSessions,
       calendar.todayMeetings]);
 
+  // callPatternsApi (and screenTime.refresh) change identity whenever the data
+  // they read (health.hrv, health.sleep, ...) is updated — which happens
+  // *inside* this very effect. useFocusEffect re-runs its callback immediately
+  // when the callback's identity changes while the screen is still focused, so
+  // listing them as deps below turned every fetch completion into another
+  // round of fetches. Routing through a ref keeps the effect's identity tied
+  // only to the connection flags, so it no longer retriggers itself.
+  const latestFetchers = useRef({ fetchHealthData, fetchCalendarData, fetchSpotifyData, callPatternsApi, refreshScreenTime: screenTime.refresh });
+  latestFetchers.current = { fetchHealthData, fetchCalendarData, fetchSpotifyData, callPatternsApi, refreshScreenTime: screenTime.refresh };
+
   // Statuses always refresh on focus (cheap); data refetches once stale, and as
   // soon as a source flips to connected.
   useFocusEffect(
@@ -363,12 +375,12 @@ export default function PatternsTab({ onOpenSettings, onGoToReachOut, onGoToPres
       dispatch(fetchGoogleHealthStatus());
       dispatch(fetchCalendarStatus());
       dispatch(fetchSpotifyStatus());
-      if (healthConnected)   fetchHealthData();
-      if (calendarConnected) fetchCalendarData();
-      if (spotifyConnected)  fetchSpotifyData();
-      screenTime.refresh();
-      callPatternsApi();
-    }, [healthConnected, calendarConnected, spotifyConnected, fetchHealthData, fetchCalendarData, fetchSpotifyData, screenTime.refresh, callPatternsApi, dispatch]),
+      if (healthConnected)   latestFetchers.current.fetchHealthData();
+      if (calendarConnected) latestFetchers.current.fetchCalendarData();
+      if (spotifyConnected)  latestFetchers.current.fetchSpotifyData();
+      latestFetchers.current.refreshScreenTime();
+      latestFetchers.current.callPatternsApi();
+    }, [healthConnected, calendarConnected, spotifyConnected, dispatch]),
   );
 
   const onRefresh = useCallback(async () => {

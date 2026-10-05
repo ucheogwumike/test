@@ -160,15 +160,14 @@ const QUESTIONS: QuestionStep[] = [
   {
     key: 'help',
     headline: "When you're carrying it, what would actually help?",
-    subheading: 'Select all that apply.',
-    selectType: 'multi',
+    selectType: 'single',
     rowStyle: 'indicator',
     options: [
       { key: 'listen', label: 'Someone listening without trying to fix it' },
       { key: 'think',  label: 'Help thinking it through' },
       { key: 'space',  label: 'Space, without being left alone' },
       { key: 'notice', label: "Someone just noticing, so I don't have to say it" },
-      { key: 'unsure', label: "I don't know", exclusive: true },
+      { key: 'unsure', label: "I don't know" },
     ],
   },
 ];

@@ -3,11 +3,12 @@ import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
   ActivityIndicator, Linking, Platform, Alert,
 } from 'react-native';
-import { CaretLeft, CaretRight, ChatText, ShieldCheck, Trash } from 'phosphor-react-native';
+import { CaretLeft, CaretRight, ChatText, ShieldCheck, Trash, Play } from 'phosphor-react-native';
 import { reachoutApi } from '../../../api/intelligence';
 import type { ReachoutVoiceNote } from '../../../types/api';
 import colors from '../../../constants/colors';
 import { CanelaText, Archivo } from '../../../constants/fonts';
+import VoiceNotePlayer from './VoiceNotePlayer';
 
 const MOMENTS = [
   'When I need to keep going',
@@ -16,11 +17,46 @@ const MOMENTS = [
   'When I miss you',
 ];
 
+// Sample data so the lyrics-style player has something to show before any
+// real reach-outs come back completed. Keyed by utilities_id so the player
+// can look up the full line-by-line transcript for a demo note.
+const DEMO_TRANSCRIPT_LINES: Record<string, string[]> = {
+  'demo-voicenote-1': [
+    "Hey, it's me.",
+    'I know today might feel heavy,',
+    'but I want you to remember something.',
+    "You've gotten through hard days before,",
+    'and you will get through this one too.',
+    "I'm really proud of you,",
+    "even when you don't feel proud of yourself.",
+    'Take a breath.',
+    "You're not alone in this.",
+    "I'm only ever a call away.",
+    'I love you, and I believe in you.',
+  ],
+};
+
+const DEMO_NOTES: ReachoutVoiceNote[] = [
+  {
+    utilities_id: 'demo-voicenote-1',
+    status: 'completed',
+    title: 'From Jordan',
+    voicenote_url: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3',
+    transcription: DEMO_TRANSCRIPT_LINES['demo-voicenote-1'].join(' '),
+    prompt: 'When I feel down',
+    created_at: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
+    expires_at: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString(),
+    completed_at: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
+  },
+];
+
 type Tab = 'create' | 'library';
 type InviteStep = 'idle' | 'generating' | 'ready';
 
 interface Props {
   onBack: () => void;
+  /** Opens straight to the library, pre-highlighting this note. */
+  highlightNoteId?: string;
 }
 
 function shareText(url: string) {
@@ -44,8 +80,8 @@ async function sendViaWhatsApp(url: string) {
   }
 }
 
-export default function VoiceNotesScreen({ onBack }: Props) {
-  const [tab, setTab] = useState<Tab>('create');
+export default function VoiceNotesScreen({ onBack, highlightNoteId }: Props) {
+  const [tab, setTab] = useState<Tab>(highlightNoteId ? 'library' : 'create');
   const [selectedMoment, setSelectedMoment] = useState(MOMENTS[0]);
 
   const [inviteStep, setInviteStep] = useState<InviteStep>('idle');
@@ -55,6 +91,7 @@ export default function VoiceNotesScreen({ onBack }: Props) {
   const [notes, setNotes] = useState<ReachoutVoiceNote[]>([]);
   const [notesLoading, setNotesLoading] = useState(false);
   const [notesError, setNotesError] = useState<string | null>(null);
+  const [playingNote, setPlayingNote] = useState<ReachoutVoiceNote | null>(null);
 
   const loadNotes = useCallback(async () => {
     setNotesLoading(true);
@@ -68,6 +105,8 @@ export default function VoiceNotesScreen({ onBack }: Props) {
       setNotesLoading(false);
     }
   }, []);
+
+  const visibleNotes = [...DEMO_NOTES, ...notes];
 
   useEffect(() => {
     if (tab === 'library') void loadNotes();
@@ -241,46 +280,70 @@ export default function VoiceNotesScreen({ onBack }: Props) {
             </View>
           ) : notesError ? (
             <Text style={styles.errorText}>{notesError}</Text>
-          ) : notes.length === 0 ? (
+          ) : visibleNotes.length === 0 ? (
             <View style={styles.emptyState}>
               <Text style={styles.emptyText}>No notes yet.</Text>
             </View>
           ) : (
-            notes.map(note => (
-              <View key={note.utilities_id} style={styles.noteCard}>
-                <View style={styles.actionText}>
-                  <Text style={styles.actionTitle}>
-                    {note.status === 'completed' ? (note.title || 'Untitled note') : 'Awaiting a reply'}
-                  </Text>
-                  {!!note.transcription && (
-                    <Text style={styles.actionSub} numberOfLines={2}>{note.transcription}</Text>
-                  )}
-                  {!note.transcription && (
-                    <Text style={styles.actionSub}>
-                      {note.status === 'pending' ? 'Not opened yet' : 'No transcription'}
+            visibleNotes.map(note => {
+              const isDemo = !!DEMO_TRANSCRIPT_LINES[note.utilities_id];
+              const canPlay = note.status === 'completed' && !!note.voicenote_url;
+              const isHighlighted = note.utilities_id === highlightNoteId;
+              return (
+                <View key={note.utilities_id} style={[styles.noteCard, isHighlighted && styles.noteCardHighlighted]}>
+                  <View style={styles.actionText}>
+                    <Text style={styles.actionTitle}>
+                      {note.status === 'completed' ? (note.title || 'Untitled note') : 'Awaiting a reply'}
                     </Text>
+                    {!!note.transcription && (
+                      <Text style={styles.actionSub} numberOfLines={2}>{note.transcription}</Text>
+                    )}
+                    {!note.transcription && (
+                      <Text style={styles.actionSub}>
+                        {note.status === 'pending' ? 'Not opened yet' : 'No transcription'}
+                      </Text>
+                    )}
+                  </View>
+                  {canPlay && (
+                    <TouchableOpacity
+                      onPress={() => {
+                        if (isDemo) setPlayingNote(note);
+                        else void Linking.openURL(note.voicenote_url!);
+                      }}
+                      style={styles.noteIconBtn}
+                      activeOpacity={0.75}
+                    >
+                      {isDemo ? (
+                        <Play size={15} color={colors.frostText} weight="fill" />
+                      ) : (
+                        <CaretRight size={16} color={colors.frostText} weight="bold" />
+                      )}
+                    </TouchableOpacity>
+                  )}
+                  {!isDemo && (
+                    <TouchableOpacity
+                      onPress={() => removeNote(note.utilities_id)}
+                      style={styles.noteIconBtn}
+                      activeOpacity={0.75}
+                    >
+                      <Trash size={16} color={colors.frostText} weight="regular" />
+                    </TouchableOpacity>
                   )}
                 </View>
-                {note.status === 'completed' && note.voicenote_url && (
-                  <TouchableOpacity
-                    onPress={() => void Linking.openURL(note.voicenote_url!)}
-                    style={styles.noteIconBtn}
-                    activeOpacity={0.75}
-                  >
-                    <CaretRight size={16} color={colors.frostText} weight="bold" />
-                  </TouchableOpacity>
-                )}
-                <TouchableOpacity
-                  onPress={() => removeNote(note.utilities_id)}
-                  style={styles.noteIconBtn}
-                  activeOpacity={0.75}
-                >
-                  <Trash size={16} color={colors.frostText} weight="regular" />
-                </TouchableOpacity>
-              </View>
-            ))
+              );
+            })
           )}
         </ScrollView>
+      )}
+
+      {playingNote && (
+        <VoiceNotePlayer
+          visible={!!playingNote}
+          title={playingNote.title || 'Voice note'}
+          audioUrl={playingNote.voicenote_url!}
+          lines={DEMO_TRANSCRIPT_LINES[playingNote.utilities_id] ?? []}
+          onClose={() => setPlayingNote(null)}
+        />
       )}
     </View>
   );
@@ -520,6 +583,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
     marginBottom: 10,
+  },
+  noteCardHighlighted: {
+    borderColor: colors.paper,
   },
   noteIconBtn: {
     width: 32,

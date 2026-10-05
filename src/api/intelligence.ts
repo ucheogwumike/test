@@ -67,7 +67,7 @@ export const intelligenceApi = {
   // numbers behind them. Called when the Patterns tab opens; cached 30 min
   // on the device so each re-open doesn't cost a fresh AI request.
   getPatterns: (body: PatternsRequest) =>
-    apiClient.post<PatternsSuccessResponse>('/api/intelligence/v1/reviel/patterns', body),
+    apiClient.post<PatternsSuccessResponse>('/api/intelligence/v2/reviel/patterns', body),
 };
 
 // ─── Reach Out voice notes ──────────────────────────────────────────────────

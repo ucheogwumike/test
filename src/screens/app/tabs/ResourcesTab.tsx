@@ -217,12 +217,13 @@ function MusicView({ onBack }: { onBack: () => void }) {
 interface Props {
   initialView?: Exclude<ResourceView, 'list'>;
   initialBreathingDuration?: number;
+  initialVoiceNoteId?: string;
   onDeepLinkBack?: () => void;
   onPerspectiveComplete?: (answers: PerspectiveAnswers) => void;
 }
 
 
-export default function ResourcesTab({ initialView, initialBreathingDuration, onDeepLinkBack, onPerspectiveComplete }: Props) {
+export default function ResourcesTab({ initialView, initialBreathingDuration, initialVoiceNoteId, onDeepLinkBack, onPerspectiveComplete }: Props) {
   const [view, setView] = useState<ResourceView>(initialView ?? 'list');
 
   const goBack = onDeepLinkBack ?? (() => setView('list'));
@@ -235,7 +236,7 @@ export default function ResourcesTab({ initialView, initialBreathingDuration, on
     case 'reachout':    return <ReachOutExercise     onBack={goBack} onVoiceNotes={() => setView('voicenotes')} />;
     case 'perspective': return <PerspectiveExercise  onBack={goBack} onComplete={onPerspectiveComplete} />;
     case 'music':       return <MusicView            onBack={goBack} />;
-    case 'voicenotes':  return <VoiceNotesScreen     onBack={goBack} />;
+    case 'voicenotes':  return <VoiceNotesScreen     onBack={goBack} highlightNoteId={initialVoiceNoteId} />;
   }
 
   return (

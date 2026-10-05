@@ -543,6 +543,7 @@ export interface IntelligenceResponse {
   payload?: {
     type?: string;
     duration?: string;
+    voiceNoteId?: string;
   };
   options?: string[];
 }

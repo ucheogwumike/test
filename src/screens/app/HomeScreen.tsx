@@ -39,6 +39,7 @@ type ResourceDeepLink =
   | { resource: 'grounding'; source?: Tab }
   | { resource: 'coping'; source?: Tab }
   | { resource: 'perspective'; source?: Tab }
+  | { resource: 'voicenotes'; voiceNoteId?: string; source?: Tab }
   | null;
 
 const TABS: { name: Tab; Icon: typeof RadioButton }[] = [
@@ -57,6 +58,7 @@ const RESOURCE_FOLLOWUP: Record<string, string> = {
   grounding:  'I just did the grounding exercise.',
   coping:     'I just did a coping exercise.',
   reachout:   'I just used the reach out feature.',
+  voicenotes: 'I just listened to a voice note.',
 };
 
 export default function HomeScreen() {
@@ -167,6 +169,11 @@ export default function HomeScreen() {
     setActiveTab('Resources');
   }, []);
 
+  const goToVoiceNotes = useCallback((voiceNoteId?: string) => {
+    setResourceDeepLink({ resource: 'voicenotes', voiceNoteId, source: 'Presence' });
+    setActiveTab('Resources');
+  }, []);
+
   // Consume a notification tap (or cold-start launch) routed here via redux by RootNavigator.
   // Crisis bypasses the app entirely and goes straight to the Connect/reach-out UI; a
   // weekly-reflection INAPP notification goes straight to the recap screen; everything else
@@ -252,7 +259,7 @@ export default function HomeScreen() {
 
   const renderTab = () => {
     switch (activeTab) {
-      case 'Presence':  return <PresenceTab onGoToBreathing={goToBreathing} onGoToGrounding={goToGrounding} onGoToCoping={goToCoping} onGoToReachOut={goToReachOut} onGoToPerspective={goToPerspective} />;
+      case 'Presence':  return <PresenceTab onGoToBreathing={goToBreathing} onGoToGrounding={goToGrounding} onGoToCoping={goToCoping} onGoToReachOut={goToReachOut} onGoToPerspective={goToPerspective} onGoToVoiceNotes={goToVoiceNotes} />;
       case 'Patterns':  return (
         <PatternsTab
           onOpenSettings={(screen) => { setSettingsInitialScreen(screen); setSettingsOpen(true); }}
@@ -272,6 +279,9 @@ export default function HomeScreen() {
           initialView={resourceDeepLink?.resource}
           initialBreathingDuration={
             resourceDeepLink?.resource === 'breathing' ? resourceDeepLink.duration : undefined
+          }
+          initialVoiceNoteId={
+            resourceDeepLink?.resource === 'voicenotes' ? resourceDeepLink.voiceNoteId : undefined
           }
           onDeepLinkBack={
             resourceDeepLink?.source === 'Presence'

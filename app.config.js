@@ -400,6 +400,7 @@ module.exports = {
       'expo-secure-store',
       'expo-web-browser',
       'expo-speech-recognition',
+      'expo-audio',
       [
         'react-native-health-connect',
         {
