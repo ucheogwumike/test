@@ -190,6 +190,19 @@ const withAndroidPermissions = (config) => {
       manifest.queries.push({ package: [{ $: { 'android:name': 'com.google.android.apps.healthdata' } }] });
     }
 
+    // com.android.installreferrer:installreferrer (bundled by react-native-appsflyer)
+    // binds to the Play Store's InstallReferrerService to read the install
+    // referrer string AppsFlyer needs for attribution. Its own AAR manifest
+    // doesn't declare visibility into com.android.vending, so on API 30+
+    // package-visibility filtering silently blocks that bind without this —
+    // meaning every Android install reports organic, not just Meta-driven ones.
+    const alreadyQueriedPlayStore = manifest.queries.some(
+      (q) => q.package?.[0]?.$?.['android:name'] === 'com.android.vending',
+    );
+    if (!alreadyQueriedPlayStore) {
+      manifest.queries.push({ package: [{ $: { 'android:name': 'com.android.vending' } }] });
+    }
+
     return mod;
   });
 };
@@ -304,7 +317,7 @@ module.exports = {
     ios: {
       supportsTablet: true,
       bundleIdentifier: 'com.reviel.ios',
-      buildNumber: '11',
+      buildNumber: '12',
       googleServicesFile: './GoogleService-Info.plist',
       usesAppleSignIn: true,
       config: {
@@ -326,6 +339,10 @@ module.exports = {
           { SKAdNetworkIdentifier: 'v9wttpbfk9.skadnetwork' },
           { SKAdNetworkIdentifier: 'n38lu8286q.skadnetwork' },
         ],
+        // Routes a copy of every SKAdNetwork postback to AppsFlyer so it can
+        // independently validate/report on them, separate from whatever each
+        // ad network reports through its own channel.
+        NSAdvertisingAttributionReportEndpoint: 'https://appsflyer-skadnetwork.com/',
       },
       associatedDomains: [
         'applinks:server.reviel.app',
@@ -335,7 +352,7 @@ module.exports = {
       ],
     },
     android: {
-      versionCode: 19,
+      versionCode: 20,
       minSdkVersion: 26,
       // minSdk 26 means every device uses the adaptive icon, so this block —
       // not `icon` — is what actually shows in the launcher.
