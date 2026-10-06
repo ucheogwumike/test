@@ -12,6 +12,7 @@ import {
   fetchSpotifyStatus,
   fetchItunesStatus,
 } from '../../../store/slices/integrationsSlice';
+import { syncIntegrationMeta } from '../../../store/slices/authSlice';
 import { loadScreenTimePrefs } from '../../../lib/screenTimePrefs';
 import GlassHeader from '../../../components/GlassHeader';
 import type { SettingsNavProps } from './types';
@@ -70,7 +71,14 @@ export default function ConnectedServicesScreen({ navigate, goBack }: SettingsNa
 
   const refresh = useCallback(() => {
     dispatch(fetchGoogleHealthStatus());
-    dispatch(fetchCalendarStatus());
+    // Re-syncs meta_data.connected_integrations.calendar.sources with whatever
+    // fetchCalendarStatus just confirmed live — heals server-side meta written
+    // before multi-calendar support shipped (see presence.ts's fallback for
+    // the gap until a device happens to open this screen).
+    dispatch(fetchCalendarStatus()).then((result) => {
+      const sources = (result as any).payload?.sources ?? [];
+      dispatch(syncIntegrationMeta({ calendar: { connected: sources.length > 0, sources } }));
+    });
     dispatch(fetchSpotifyStatus());
     dispatch(fetchItunesStatus());
     loadScreenTimePrefs().then(p => setScreenTimeOn(p.enabled));
@@ -103,7 +111,9 @@ export default function ConnectedServicesScreen({ navigate, goBack }: SettingsNa
       key: 'calendar',
       Icon: CalendarBlank,
       title: 'Calendar',
-      subtitle: 'Meeting load tracking',
+      subtitle: calendar.sources.length > 1
+        ? `${calendar.sources.length} calendars connected`
+        : 'Meeting load tracking',
       connected: calendar.connected,
       loading: calendar.isLoading,
       available: true,

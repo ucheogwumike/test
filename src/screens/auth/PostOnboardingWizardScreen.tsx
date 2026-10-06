@@ -19,15 +19,17 @@ import { debugForceActiveSubscription } from '../../store/slices/billingSlice';
 import type { PostOnboardingWizardScreenProps } from '../../types/navigation';
 import { getThemeById } from '../../constants/themes';
 import EnvironmentDrawer from '../../../components/EnvironmentDrawer';
+import BreathingOrb from '../../components/BreathingOrb';
 import colors from '../../constants/colors';
 import { CanelaText, Archivo } from '../../constants/fonts';
 
-// A short, orienting wizard shown after a successful paywall purchase, right
-// before the person is dropped into the real app. Ported from the
-// Reviel-Mobile-App-Latest reference (components/PostOnboardingScreen.tsx),
-// adapted to this app's navigation, redux and design tokens. Its recap data
-// comes from onboardingWizardData.ts (stashed back in OnboardingLoadingScreen),
-// not route params, since it's reached from Paywall either way.
+// A short, orienting wizard shown after PostOnboardingChatScreen (name +
+// profession, then /v2/reviel/wow) — right before the person is dropped into
+// the real app. Ported from the Reviel-Mobile-App-Latest reference
+// (components/PostOnboardingScreen.tsx), adapted to this app's navigation,
+// redux and design tokens. Its recap data comes from onboardingWizardData.ts
+// (stashed by PostOnboardingChatScreen), not route params, since it's reached
+// from Paywall either way.
 
 const TOTAL_STEPS = 7;
 
@@ -38,53 +40,8 @@ const CHECK_IN_OPTIONS = [
   { value: "Don't ask", detail: "I'll be here when you come to me" },
 ];
 
-function energyWord(energy: number): string {
-  if (energy >= 70) return 'steady';
-  if (energy >= 40) return 'holding';
-  return 'running low';
-}
-
-function BreathingOrb({ touched, onPress }: { touched: boolean; onPress: () => void }) {
-  const breathe = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    const animation = Animated.loop(
-      Animated.sequence([
-        Animated.timing(breathe, { toValue: 1, duration: 2600, useNativeDriver: true }),
-        Animated.timing(breathe, { toValue: 0, duration: 2600, useNativeDriver: true }),
-      ]),
-    );
-    animation.start();
-    return () => animation.stop();
-  }, [breathe]);
-
-  const outerScale   = breathe.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1.12] });
-  const innerScale   = breathe.interpolate({ inputRange: [0, 1], outputRange: [1, 1.18] });
-  const outerOpacity = breathe.interpolate({ inputRange: [0, 1], outputRange: [0.16, 0.5] });
-
-  return (
-    <View style={styles.orbSection}>
-      <TouchableOpacity
-        accessibilityRole="button"
-        accessibilityLabel="Begin a quiet breath"
-        onPress={onPress}
-        activeOpacity={0.85}
-        style={styles.orbPressable}
-      >
-        <Animated.View
-          pointerEvents="none"
-          style={[styles.orbRingOuter, { opacity: outerOpacity, transform: [{ scale: outerScale }] }]}
-        />
-        <Animated.View
-          pointerEvents="none"
-          style={[styles.orbRingInner, { transform: [{ scale: innerScale }] }]}
-        />
-        <View style={[styles.orbCore, touched && { backgroundColor: colors.sand }]} />
-      </TouchableOpacity>
-      <Text style={styles.orbLabel}>{touched ? 'Stay here a moment' : 'Breathe with me'}</Text>
-    </View>
-  );
-}
+const FALLBACK_REFLECTION =
+  "You told me that life's been taking up the most room. I'll keep that in mind without turning it into a score.";
 
 function PatternHub() {
   const pulse = useRef(new Animated.Value(0)).current;
@@ -141,7 +98,7 @@ function PatternHub() {
 }
 
 export default function PostOnboardingWizardScreen({ navigation }: PostOnboardingWizardScreenProps) {
-  const { profession, currentState, energyLevel } = getOnboardingWizardData();
+  const { wowMessage } = getOnboardingWizardData();
   const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
 
@@ -154,12 +111,9 @@ export default function PostOnboardingWizardScreen({ navigation }: PostOnboardin
   const [orbTouched, setOrbTouched] = useState(false);
   const [themePickerVisible, setThemePickerVisible] = useState(false);
 
-  const reflection = profession.trim()
-    ? `You told me that ${profession.trim()} has been taking up the most room.`
-    : 'You told me that your days have been taking up the most room.';
-  const detail = `Your energy is ${energyWord(energyLevel)}${
-    currentState ? `, and you're arriving ${currentState.toLowerCase()}` : ''
-  }. I'll keep that in mind without turning it into a score.`;
+  // From /v2/reviel/wow (PostOnboardingChatScreen) — falls back to generic
+  // copy if that call failed or returned an unexpected shape.
+  const reflection = wowMessage.trim() || FALLBACK_REFLECTION;
 
   const advance = useCallback(() => setStep(current => Math.min(current + 1, TOTAL_STEPS - 1)), []);
 
@@ -255,7 +209,7 @@ export default function PostOnboardingWizardScreen({ navigation }: PostOnboardin
           {step === 0 && (
             <>
               <View style={styles.reflectCard}>
-                <Text style={styles.reflectText}>{reflection} {detail}</Text>
+                <Text style={styles.reflectText}>{reflection}</Text>
               </View>
               <Text style={styles.body}>
                 From here, we talk when you want to. I'll start noticing what repeats, but I won't
@@ -298,7 +252,13 @@ export default function PostOnboardingWizardScreen({ navigation }: PostOnboardin
 
           {step === 2 && (
             <>
-              <BreathingOrb touched={orbTouched} onPress={() => setOrbTouched(current => !current)} />
+              <BreathingOrb
+                style={styles.orbSection}
+                active={orbTouched}
+                onPress={() => setOrbTouched(current => !current)}
+                label="Breathe with me"
+                activeLabel="Stay here a moment"
+              />
               <Text style={styles.body}>
                 Tap the orb whenever you need a place to begin. We start with breathing, and if it
                 does not help, I'll offer one next step instead of a menu.
@@ -451,15 +411,7 @@ const styles = StyleSheet.create({
   optionTitle: { color: colors.paper, fontFamily: CanelaText.Medium, fontSize: 14, lineHeight: 19 },
   optionDetail: { color: colors.cloud, fontFamily: Archivo.Regular, fontSize: 11, lineHeight: 16, marginTop: 1 },
 
-  orbSection: { alignItems: 'center', marginTop: 30, marginBottom: 3 },
-  orbPressable: { width: 150, height: 150, alignItems: 'center', justifyContent: 'center' },
-  orbRingOuter: { position: 'absolute', width: 136, height: 136, borderRadius: 68, borderWidth: 1, borderColor: colors.cloud },
-  orbRingInner: {
-    position: 'absolute', width: 96, height: 96, borderRadius: 48,
-    borderWidth: 1, borderColor: colors.cloud, opacity: 0.68,
-  },
-  orbCore: { width: 26, height: 26, borderRadius: 13, backgroundColor: colors.paper },
-  orbLabel: { color: colors.paper, fontFamily: Archivo.SemiBold, fontSize: 11, lineHeight: 16, letterSpacing: 1, marginTop: -1 },
+  orbSection: { marginTop: 30, marginBottom: 3 },
 
   readingCard: {
     marginTop: 20, padding: 15, borderRadius: 14, flexDirection: 'row', gap: 10, alignItems: 'flex-start',

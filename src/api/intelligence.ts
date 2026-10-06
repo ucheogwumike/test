@@ -1,7 +1,7 @@
 import apiClient from './client';
 import type {
   ApiEnvelope, IntelligenceResponse, OnboardingReflectionEnvelope, WeeklyReflection,
-  PatternsRequest, PatternsSuccessResponse, ReachoutLink, ReachoutVoiceNote,
+  PatternsRequest, PatternsSuccessResponse, ReachoutLink, ReachoutVoiceNote, WowReflectionResponse,
 } from '../types/api';
 
 export const intelligenceApi = {
@@ -44,6 +44,15 @@ export const intelligenceApi = {
       '/api/intelligence/v2/reviel/onboarding/answers',
       { user_id, answers },
     ),
+
+  // First call after the post-paywall name/profession step (PostOnboardingChatScreen).
+  // `message` is the ONLY field this endpoint reads from the body — user_id comes
+  // from the JWT — so it carries name + profession + the nine reflective
+  // pre-onboarding answers as one free-text string (see buildWowMessage there).
+  // Returns the personalized reflection shown on PostOnboardingWizardScreen's
+  // first step (response's `message` field is HTML — see stripHtml there).
+  submitWow: (message: string) =>
+    apiClient.post<WowReflectionResponse>('/api/intelligence/v2/reviel/wow', { message }),
 
   runPreferenceAnalysis: () =>
     apiClient.post<ApiEnvelope>('/api/companion/v1/reviel/preference/analysis'),

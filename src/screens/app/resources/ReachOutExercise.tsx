@@ -5,9 +5,14 @@ import {
 } from 'react-native';
 import {
   ArrowClockwise, CaretLeft, ChatText, Microphone, Phone,
+  UserCircle, UserPlus, CheckCircle as CheckCircleIcon, CaretRight,
+  WhatsappLogo,
 } from 'phosphor-react-native';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
-import { completeResource } from '../../../store/slices/authSlice';
+import { useAppSelector } from '../../../hooks/useAppSelector';
+import { completeResource, saveReachOutContact } from '../../../store/slices/authSlice';
+import ContactPicker from '../../../components/ContactPicker';
+import type { ReachOutContact } from '../../../types/api';
 import colors from '../../../constants/colors';
 import { CanelaText, Archivo } from '../../../constants/fonts';
 
@@ -21,7 +26,8 @@ function makeTemplates(recipient: string) {
   ];
 }
 
-type Step = 'who' | 'message' | 'ready';
+type Step = 'who' | 'picker' | 'message' | 'ready';
+type ContactMethod = 'call' | 'text' | 'whatsapp';
 
 interface Props {
   onBack: () => void;
@@ -30,15 +36,39 @@ interface Props {
 
 export default function ReachOutExercise({ onBack, onVoiceNotes }: Props) {
   const dispatch = useAppDispatch();
+  // The person chosen during onboarding, if any — offered as the default here.
+  const savedContact = useAppSelector(
+    s => s.auth.user?.meta_data?.reach_out_contact,
+  ) as ReachOutContact | undefined;
 
   const [step, setStep] = useState<Step>('who');
   const [relationship, setRelationship] = useState('A Friend');
-  const [name, setName] = useState('');
+  const [contactName, setContactName] = useState(savedContact?.name ?? '');
+  const [contactPhone, setContactPhone] = useState(savedContact?.phone ?? '');
   const [messageIndex, setMessageIndex] = useState(0);
   const [message, setMessage] = useState('');
-  const [contactMethod, setContactMethod] = useState<'call' | 'text' | null>(null);
+  const [contactMethod, setContactMethod] = useState<ContactMethod | null>(null);
 
-  const recipient = name.trim() || relationship.toLowerCase();
+  // True while the saved contact is still the active choice (untouched).
+  const usingSaved = !!savedContact
+    && contactName === savedContact.name
+    && contactPhone === savedContact.phone;
+
+  const recipient = contactName.trim() || relationship.toLowerCase();
+
+  const handleSelectContact = (contact: ReachOutContact) => {
+    setContactName(contact.name);
+    setContactPhone(contact.phone);
+    setStep('who');
+    // No saved contact yet? Remember this one so it's the default next time.
+    if (!savedContact) dispatch(saveReachOutContact(contact));
+  };
+
+  const handleUseSomeoneElse = () => {
+    setContactName('');
+    setContactPhone('');
+    setStep('picker');
+  };
 
   const openMessage = () => {
     const templates = makeTemplates(recipient);
@@ -54,17 +84,43 @@ export default function ReachOutExercise({ onBack, onVoiceNotes }: Props) {
     setMessage(templates[next]);
   };
 
-  const launchReachOut = (method: 'call' | 'text') => {
+  const launchReachOut = (method: ContactMethod) => {
     setContactMethod(method);
     dispatch(completeResource('reachout'));
     if (method === 'call') {
-      Linking.openURL('tel:');
+      Linking.openURL(contactPhone ? `tel:${contactPhone}` : 'tel:');
+    } else if (method === 'whatsapp') {
+      const encoded = encodeURIComponent(message);
+      const digitsOnly = contactPhone.replace(/\D/g, '');
+      Linking.openURL(`whatsapp://send?phone=${digitsOnly}&text=${encoded}`);
     } else {
       const encoded = encodeURIComponent(message);
       const sep = Platform.OS === 'ios' ? '&' : '?';
-      Linking.openURL(`sms:${sep}body=${encoded}`);
+      const url = contactPhone
+        ? `sms:${contactPhone}${sep}body=${encoded}`
+        : `sms:${sep}body=${encoded}`;
+      Linking.openURL(url);
     }
   };
+
+  // ── Contact picker ────────────────────────────────────────────────────────
+
+  if (step === 'picker') {
+    return (
+      <ContactPicker
+        title="Your person"
+        onSelect={handleSelectContact}
+        onCancel={() => {
+          // Restore the saved contact if the user backed out without choosing.
+          if (savedContact && !contactName) {
+            setContactName(savedContact.name);
+            setContactPhone(savedContact.phone);
+          }
+          setStep('who');
+        }}
+      />
+    );
+  }
 
   // ── Step 1: Who ───────────────────────────────────────────────────────────
 
@@ -102,14 +158,46 @@ export default function ReachOutExercise({ onBack, onVoiceNotes }: Props) {
             ))}
           </View>
 
-          <Text style={styles.fieldLabel}>THEIR NAME (OPTIONAL)</Text>
-          <TextInput
-            style={styles.nameInput}
-            placeholder="e.g Sarah"
-            placeholderTextColor={colors.cloud}
-            value={name}
-            onChangeText={setName}
-          />
+          <Text style={styles.fieldLabel}>
+            {usingSaved ? 'YOUR PERSON' : 'THEIR NAME (OPTIONAL)'}
+          </Text>
+
+          <TouchableOpacity
+            style={[styles.contactBtn, usingSaved && styles.contactBtnSaved]}
+            onPress={() => setStep('picker')}
+            activeOpacity={0.75}
+          >
+            {contactName ? (
+              <UserCircle size={20} color={colors.cloud} weight="regular" />
+            ) : (
+              <UserPlus size={20} color={colors.cloud} weight="regular" />
+            )}
+            <View style={styles.contactBtnBody}>
+              <Text style={[styles.contactBtnText, contactName && styles.contactBtnTextFilled]}>
+                {contactName || 'Pick from contacts'}
+              </Text>
+              {usingSaved && !!contactPhone && (
+                <Text style={styles.contactBtnPhone}>{contactPhone}</Text>
+              )}
+            </View>
+            {contactName
+              ? <CheckCircleIcon size={20} color={colors.success} weight="fill" />
+              : <CaretRight size={16} color={colors.frostText} weight="bold" />}
+          </TouchableOpacity>
+
+          {usingSaved ? (
+            <TouchableOpacity onPress={handleUseSomeoneElse} activeOpacity={0.7}>
+              <Text style={styles.someoneElse}>Reach out to someone else instead</Text>
+            </TouchableOpacity>
+          ) : !contactName && (
+            <TextInput
+              style={styles.nameInput}
+              placeholder="or type a name…"
+              placeholderTextColor={colors.cloud}
+              value={contactName}
+              onChangeText={text => { setContactName(text); setContactPhone(''); }}
+            />
+          )}
 
           <TouchableOpacity style={styles.whiteBtn} onPress={openMessage} activeOpacity={0.85}>
             <Text style={styles.whiteBtnText}>Find the words</Text>
@@ -176,7 +264,7 @@ export default function ReachOutExercise({ onBack, onVoiceNotes }: Props) {
             onPress={() => setStep('ready')}
             activeOpacity={0.85}
           >
-            <Text style={styles.whiteBtnText}>Message {name.trim() || relationship}</Text>
+            <Text style={styles.whiteBtnText}>Message {contactName.trim() || relationship}</Text>
           </TouchableOpacity>
         </ScrollView>
       </View>
@@ -209,15 +297,25 @@ export default function ReachOutExercise({ onBack, onVoiceNotes }: Props) {
           <Text style={styles.readyMessageText}>"{message}"</Text>
         </View>
 
+        <TouchableOpacity
+          style={[styles.methodCardFull, contactMethod === 'call' && styles.methodCardSelected]}
+          onPress={() => launchReachOut('call')}
+          activeOpacity={0.8}
+        >
+          <Phone size={24} color={colors.paper} weight="regular" />
+          <Text style={styles.methodTitle}>Place a Call</Text>
+          <Text style={styles.methodSub}>opens your dialer</Text>
+        </TouchableOpacity>
+
         <View style={styles.methodRow}>
           <TouchableOpacity
-            style={[styles.methodCard, contactMethod === 'call' && styles.methodCardSelected]}
-            onPress={() => launchReachOut('call')}
+            style={[styles.methodCard, contactMethod === 'whatsapp' && styles.methodCardSelected]}
+            onPress={() => launchReachOut('whatsapp')}
             activeOpacity={0.8}
           >
-            <Phone size={24} color={colors.paper} weight="regular" />
-            <Text style={styles.methodTitle}>Place a Call</Text>
-            <Text style={styles.methodSub}>opens your dialer</Text>
+            <WhatsappLogo size={24} color={colors.paper} weight="regular" />
+            <Text style={styles.methodTitle}>WhatsApp</Text>
+            <Text style={styles.methodSub}>message is pre-filled</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.methodCard, contactMethod === 'text' && styles.methodCardSelected]}
@@ -236,7 +334,7 @@ export default function ReachOutExercise({ onBack, onVoiceNotes }: Props) {
           activeOpacity={0.85}
         >
           <Text style={styles.whiteBtnText}>
-            {contactMethod ? 'Back to Resources' : 'Choose call or text'}
+            {contactMethod ? 'Back to Resources' : 'Choose how to reach out'}
           </Text>
         </TouchableOpacity>
       </ScrollView>
@@ -326,6 +424,32 @@ const styles = StyleSheet.create({
     color: colors.paper,
     letterSpacing: 1,
     marginTop: 8,
+    marginBottom: 10,
+  },
+  contactBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: colors.frostOption,
+    borderWidth: 1,
+    borderColor: colors.frostBorder,
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    marginBottom: 10,
+  },
+  contactBtnSaved: {
+    borderColor: colors.success,
+  },
+  contactBtnBody: { flex: 1, gap: 2 },
+  contactBtnText: { fontFamily: Archivo.Regular, fontSize: 15, color: colors.frostText },
+  contactBtnTextFilled: { color: colors.paper, fontFamily: Archivo.SemiBold },
+  contactBtnPhone: { fontFamily: Archivo.Regular, fontSize: 13, color: colors.frostText },
+  someoneElse: {
+    fontFamily: Archivo.Regular,
+    fontSize: 13,
+    color: colors.frostText,
+    textDecorationLine: 'underline',
     marginBottom: 10,
   },
   nameInput: {
@@ -457,6 +581,19 @@ const styles = StyleSheet.create({
   methodRow: {
     flexDirection: 'row',
     gap: 12,
+    marginTop: 12,
+  },
+  methodCardFull: {
+    minHeight: 100,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(232, 233, 233, 0.3)',
+    backgroundColor: 'rgba(0, 0, 0, 0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 16,
+    gap: 8,
     marginTop: 26,
   },
   methodCard: {

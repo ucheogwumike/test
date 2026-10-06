@@ -215,6 +215,7 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
   const [connecting,         setConnecting]         = useState(false);
   const [disconnecting,      setDisconnecting]      = useState(false);
   const [confirmVisible,     setConfirmVisible]     = useState(false);
+  const [pendingDisconnectSource, setPendingDisconnectSource] = useState<CalendarSource | null>(null);
   const [sourcePickerVisible, setSourcePickerVisible] = useState(false);
   const [sourceExplainerVisible, setSourceExplainerVisible] = useState(false);
   const [originsLoading,     setOriginsLoading]     = useState(false);
@@ -249,8 +250,18 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
   const confirmDisconnect = async () => {
     setConfirmVisible(false);
     setDisconnecting(true);
-    await dispatch(service === 'health' ? disconnectGoogleHealth() : disconnectCalendar());
+    if (service === 'health') {
+      await dispatch(disconnectGoogleHealth());
+    } else if (pendingDisconnectSource) {
+      await dispatch(disconnectCalendar({ source: pendingDisconnectSource }));
+    }
+    setPendingDisconnectSource(null);
     setDisconnecting(false);
+  };
+
+  const handleCalendarRowDisconnect = (source: CalendarSource) => {
+    setPendingDisconnectSource(source);
+    setConfirmVisible(true);
   };
 
   const fetchStatus = () => service === 'health'
@@ -282,7 +293,13 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
         wasConnecting.current = false;
         setConnecting(false);
         const result = await fetchStatus();
-        const nowConnected = (result.payload as any)?.connected === true;
+        // For calendar, confirm this specific source landed in `sources` —
+        // `connected` alone stays true whenever any other calendar is already
+        // connected, even if this OAuth attempt was cancelled.
+        const nowConnected = service === 'calendar'
+          ? !!(result.payload as any)?.sources?.includes(connectingSourceRef.current)
+          : (result.payload as any)?.connected === true;
+        connectingSourceRef.current = null;
         if (nowConnected) {
           navigate('integration-success', {
             title: config.successTitle,
@@ -380,7 +397,10 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
       connectingSourceRef.current = null;
       setConnecting(false);
       const statusResult = await fetchStatus();
-      if ((statusResult.payload as any)?.connected === true) {
+      // Check this specific source landed in `sources`, not just the overall
+      // `connected` flag — with multiple calendars that flag stays true even
+      // if this particular connect attempt silently failed to register.
+      if ((statusResult.payload as any)?.sources?.includes(source)) {
         navigate('integration-success', {
           title: config.successTitle,
           desc:  config.successDesc,
@@ -443,85 +463,144 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
           <Text style={styles.privacyText}>{config.privacyNote}</Text>
         </View>
 
-        {isConnected ? (
-          <>
-            <View style={styles.connectedBanner}>
-              <CheckCircle size={20} color={colors.success} weight="fill" />
-              <Text style={styles.connectedText}>Connected</Text>
-            </View>
+        {service === 'health' ? (
+          isConnected ? (
+            <>
+              <View style={styles.connectedBanner}>
+                <CheckCircle size={20} color={colors.success} weight="fill" />
+                <Text style={styles.connectedText}>Connected</Text>
+              </View>
 
-            {showSourceOfTruth && (
-              <>
-                <Text style={styles.sectionLabel}>SOURCE OF TRUTH</Text>
-                <Text style={styles.sourceHint}>
-                  Pick which device Reviel should trust. Choose one to match its app exactly,
-                  or let Health Connect combine every source.
-                </Text>
-                <View style={styles.card}>
-                  <SourceRadio
-                    selected={!googleHealth.primaryOrigin}
-                    Icon={ArrowsMerge}
-                    title="All sources"
-                    desc="Health Connect reconciles every connected app."
-                    onPress={() => selectPrimary(null)}
-                  />
-                  {googleHealth.dataOrigins.map(pkg => {
-                    const meta = originMeta(pkg);
-                    return (
-                      <React.Fragment key={pkg}>
+              {showSourceOfTruth && (
+                <>
+                  <Text style={styles.sectionLabel}>SOURCE OF TRUTH</Text>
+                  <Text style={styles.sourceHint}>
+                    Pick which device Reviel should trust. Choose one to match its app exactly,
+                    or let Health Connect combine every source.
+                  </Text>
+                  <View style={styles.card}>
+                    <SourceRadio
+                      selected={!googleHealth.primaryOrigin}
+                      Icon={ArrowsMerge}
+                      title="All sources"
+                      desc="Health Connect reconciles every connected app."
+                      onPress={() => selectPrimary(null)}
+                    />
+                    {googleHealth.dataOrigins.map(pkg => {
+                      const meta = originMeta(pkg);
+                      return (
+                        <React.Fragment key={pkg}>
+                          <View style={styles.divider} />
+                          <SourceRadio
+                            selected={googleHealth.primaryOrigin === pkg}
+                            Icon={meta.Icon}
+                            title={meta.label}
+                            desc={pkg === suggestedOrigin ? 'Most active on this device' : pkg}
+                            badge={pkg === suggestedOrigin ? 'Suggested' : undefined}
+                            onPress={() => selectPrimary(pkg)}
+                          />
+                        </React.Fragment>
+                      );
+                    })}
+                    {originsLoading && (
+                      <View style={styles.originsStatus}>
+                        <ActivityIndicator size="small" color={colors.cloud} />
+                      </View>
+                    )}
+                    {!originsLoading && googleHealth.dataOrigins.length === 0 && (
+                      <>
                         <View style={styles.divider} />
-                        <SourceRadio
-                          selected={googleHealth.primaryOrigin === pkg}
-                          Icon={meta.Icon}
-                          title={meta.label}
-                          desc={pkg === suggestedOrigin ? 'Most active on this device' : pkg}
-                          badge={pkg === suggestedOrigin ? 'Suggested' : undefined}
-                          onPress={() => selectPrimary(pkg)}
-                        />
-                      </React.Fragment>
-                    );
-                  })}
-                  {originsLoading && (
-                    <View style={styles.originsStatus}>
-                      <ActivityIndicator size="small" color={colors.cloud} />
-                    </View>
-                  )}
-                  {!originsLoading && googleHealth.dataOrigins.length === 0 && (
-                    <>
-                      <View style={styles.divider} />
-                      <Text style={styles.originsEmpty}>
-                        No wearable data found on this device yet.
-                      </Text>
-                    </>
-                  )}
-                </View>
-              </>
-            )}
+                        <Text style={styles.originsEmpty}>
+                          No wearable data found on this device yet.
+                        </Text>
+                      </>
+                    )}
+                  </View>
+                </>
+              )}
 
+              <TouchableOpacity
+                style={[styles.disconnectBtn, disconnecting && { opacity: 0.5 }]}
+                onPress={() => setConfirmVisible(true)}
+                disabled={disconnecting}
+                activeOpacity={0.7}
+              >
+                {disconnecting
+                  ? <ActivityIndicator size="small" color={colors.sand} />
+                  : <Text style={styles.disconnectText}>Disconnect</Text>
+                }
+              </TouchableOpacity>
+            </>
+          ) : (
             <TouchableOpacity
-              style={[styles.disconnectBtn, disconnecting && { opacity: 0.5 }]}
-              onPress={() => setConfirmVisible(true)}
-              disabled={disconnecting}
-              activeOpacity={0.7}
+              style={[styles.connectBtn, (connecting || isLoading) && styles.connectBtnDisabled]}
+              onPress={handleConnectPress}
+              activeOpacity={0.8}
+              disabled={connecting || isLoading}
             >
-              {disconnecting
-                ? <ActivityIndicator size="small" color={colors.sand} />
-                : <Text style={styles.disconnectText}>Disconnect</Text>
+              {connecting || isLoading
+                ? <ActivityIndicator size="small" color={colors.seaDeep} />
+                : <Text style={styles.connectBtnText}>{config.connectLabel}</Text>
               }
             </TouchableOpacity>
-          </>
+          )
         ) : (
-          <TouchableOpacity
-            style={[styles.connectBtn, (connecting || isLoading) && styles.connectBtnDisabled]}
-            onPress={handleConnectPress}
-            activeOpacity={0.8}
-            disabled={connecting || isLoading}
-          >
-            {connecting || isLoading
-              ? <ActivityIndicator size="small" color={colors.seaDeep} />
-              : <Text style={styles.connectBtnText}>{config.connectLabel}</Text>
-            }
-          </TouchableOpacity>
+          <>
+            {calendar.connected && (
+              <View style={styles.connectedBanner}>
+                <CheckCircle size={20} color={colors.success} weight="fill" />
+                <Text style={styles.connectedText}>
+                  {calendar.sources.length} calendar{calendar.sources.length > 1 ? 's' : ''} connected
+                </Text>
+              </View>
+            )}
+
+            <Text style={styles.sectionLabel}>CALENDARS</Text>
+            <View style={styles.card}>
+              {CALENDAR_SOURCE_OPTIONS.map((opt, i) => {
+                const source = opt.source as CalendarSource;
+                const rowConnected = calendar.sources.includes(source);
+                const rowBusy = connecting || disconnecting || calendar.isLoading;
+                const rowActive = connectingSourceRef.current === source || pendingDisconnectSource === source;
+                return (
+                  <React.Fragment key={source}>
+                    {i > 0 && <View style={styles.divider} />}
+                    <View style={styles.readRow}>
+                      <View style={styles.readIcon}>
+                        <opt.Icon size={18} color={colors.cloud} weight="regular" />
+                      </View>
+                      <View style={styles.readBody}>
+                        <Text style={styles.readTitle}>{opt.title}</Text>
+                        <Text style={styles.readDesc}>{opt.desc}</Text>
+                      </View>
+                      {rowActive && rowBusy ? (
+                        <ActivityIndicator size="small" color={colors.cloud} />
+                      ) : rowConnected ? (
+                        <TouchableOpacity
+                          onPress={() => handleCalendarRowDisconnect(source)}
+                          disabled={rowBusy}
+                          activeOpacity={0.7}
+                        >
+                          <Text style={[styles.providerDisconnectText, rowBusy && { opacity: 0.5 }]}>
+                            Disconnect
+                          </Text>
+                        </TouchableOpacity>
+                      ) : (
+                        <TouchableOpacity
+                          style={[styles.providerConnectBtn, rowBusy && { opacity: 0.5 }]}
+                          onPress={() => connectWithSource(source)}
+                          disabled={rowBusy}
+                          activeOpacity={0.75}
+                        >
+                          <Text style={styles.providerConnectText}>Connect</Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  </React.Fragment>
+                );
+              })}
+            </View>
+          </>
         )}
 
         <TouchableOpacity style={styles.skipBtn} onPress={goBack} activeOpacity={0.6}>
@@ -532,9 +611,13 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
       {/* ── Disconnect confirmation ───────────────────────────────────────── */}
       <AppModal
         visible={confirmVisible}
-        title={`Disconnect ${config.subtitle}?`}
+        title={
+          service === 'calendar' && pendingDisconnectSource
+            ? `Disconnect ${CALENDAR_SOURCE_OPTIONS.find(o => o.source === pendingDisconnectSource)?.title ?? 'calendar'}?`
+            : `Disconnect ${config.subtitle}?`
+        }
         message="Reviel will stop reading data from this source. You can reconnect at any time."
-        onDismiss={() => setConfirmVisible(false)}
+        onDismiss={() => { setConfirmVisible(false); setPendingDisconnectSource(null); }}
         buttons={[
           { label: 'Cancel', cancel: true },
           { label: 'Disconnect', destructive: true, onPress: confirmDisconnect },
@@ -777,6 +860,26 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.sand,
     backgroundColor: 'rgba(214,179,99,0.08)',
+  },
+
+  // ── Per-provider connect/disconnect (calendar multi-select) ──
+  providerConnectBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 16,
+    backgroundColor: colors.frost,
+    flexShrink: 0,
+  },
+  providerConnectText: {
+    fontFamily: Archivo.SemiBold,
+    fontSize: 13,
+    color: colors.paper,
+  },
+  providerDisconnectText: {
+    fontFamily: Archivo.Medium,
+    fontSize: 13,
+    color: colors.sand,
+    flexShrink: 0,
   },
   disconnectText: {
     fontFamily: Archivo.SemiBold,

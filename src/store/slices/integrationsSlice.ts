@@ -16,6 +16,13 @@ import * as healthKit from '../../services/healthKit';
 import * as appleCalendar from '../../services/appleCalendar';
 import { syncIntegrationMeta } from './authSlice';
 import { addLocalDays, localDateKey } from '../../utils/dates';
+import {
+  calendarApiFor,
+  availableCalendarSources,
+  mergeMeetingArrays,
+  mergeMeetingDensities,
+} from '../../lib/calendarSources';
+import type { CalendarSource } from '../../lib/calendarSources';
 import type {
   HRVData,
   HeartRateData,
@@ -34,8 +41,7 @@ import type {
 const HEALTH_SOURCE_KEY = 'reviel_health_source';
 export type HealthSource = 'api' | 'health_connect' | 'healthkit';
 
-const CALENDAR_SOURCE_KEY = 'reviel_calendar_source';
-export type CalendarSource = 'api' | 'apple_calendar' | 'outlook_calendar';
+export type { CalendarSource };
 
 // ─── State ────────────────────────────────────────────────────────────────────
 
@@ -76,7 +82,7 @@ interface IntegrationsState {
     meetingDensity: MeetingDensity | null;
     afterHours: Meeting[];
     todayAfterHours: Meeting[];
-    source: CalendarSource | null;
+    sources: CalendarSource[];
   };
   itunes: ServiceState & {
     developerToken: string | null;
@@ -98,7 +104,7 @@ const serviceBase = (): ServiceState => ({
 const initialState: IntegrationsState = {
   googleHealth: { ...serviceBase(), hrv: null, heartRate: null, steps: null, todaySteps: null, sleep: null, sleepBaseline: null, hrvHistory: [], restingHRHistory: [], sleepDaily: [], stepCurve: [], source: null, dataOrigins: [], primaryOrigin: null },
   spotify:      { ...serviceBase(), listening: null },
-  calendar:     { ...serviceBase(), meetings: [], todayMeetings: [], workDetails: null, meetingDensity: null, afterHours: [], todayAfterHours: [], source: null },
+  calendar:     { ...serviceBase(), meetings: [], todayMeetings: [], workDetails: null, meetingDensity: null, afterHours: [], todayAfterHours: [], sources: [] },
   itunes:       { ...serviceBase(), developerToken: null },
   weather:      { current: null, cached: null, isLoading: false, error: null },
 };
@@ -465,59 +471,42 @@ async function syncAppleCalendarEvents(): Promise<void> {
   await appleCalendarApi.sync(events);
 }
 
-function calendarApiFor(source: CalendarSource | null) {
-  if (source === 'apple_calendar') return appleCalendarApi;
-  if (source === 'outlook_calendar') return outlookCalendarApi;
-  return calendarApi;
+function getCalendarSources(getState: () => unknown): CalendarSource[] {
+  return (getState() as any).integrations.calendar.sources as CalendarSource[];
 }
 
-export const fetchCalendarStatus = createAsyncThunk<{ connected: boolean; source: CalendarSource | null }>(
+export const fetchCalendarStatus = createAsyncThunk<{ connected: boolean; sources: CalendarSource[] }>(
   'integrations/calendar/status',
-  async (_, { getState, rejectWithValue }) => {
+  async (_, { rejectWithValue }) => {
     try {
-      let source = (getState() as any).integrations.calendar.source as CalendarSource | null;
-      if (!source) {
-        const stored = await AsyncStorage.getItem(CALENDAR_SOURCE_KEY);
-        source = (stored as CalendarSource) ?? null;
-      }
-      // Apple Calendar doesn't exist on Android — stale local state only.
-      if (Platform.OS !== 'ios' && source === 'apple_calendar') source = null;
+      const candidates = availableCalendarSources(Platform.OS);
+      const results = await Promise.allSettled(
+        candidates.map(async (source) => {
+          const { data } = await calendarApiFor(source).getStatus();
+          return { source, connected: (data.data as any)?.is_connected ?? false };
+        }),
+      );
+      const sources = results
+        .filter((r): r is PromiseFulfilledResult<{ source: CalendarSource; connected: boolean }> =>
+          r.status === 'fulfilled' && r.value.connected)
+        .map(r => r.value.source);
 
-      if (source === 'apple_calendar') {
-        const { data } = await appleCalendarApi.getStatus();
-        return { connected: (data.data as any)?.is_connected ?? false, source };
-      }
-
-      if (source === 'outlook_calendar') {
-        const { data } = await outlookCalendarApi.getStatus();
-        return { connected: (data.data as any)?.is_connected ?? false, source };
-      }
-
-      // No stored source (pre-source-picker connections) or explicit 'api':
-      // check Google Calendar, and adopt 'api' once we see it's connected so
-      // future reads know which backend to hit.
-      const { data } = await calendarApi.getStatus();
-      const connected = (data.data as any)?.is_connected ?? false;
-      if (connected && !source) {
-        await AsyncStorage.setItem(CALENDAR_SOURCE_KEY, 'api');
-        source = 'api';
-      }
-      return { connected, source };
+      return { connected: sources.length > 0, sources };
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
   },
 );
 
-export const disconnectCalendar = createAsyncThunk(
+export const disconnectCalendar = createAsyncThunk<CalendarSource, { source: CalendarSource }>(
   'integrations/calendar/disconnect',
-  async (_, { getState, rejectWithValue, dispatch }) => {
+  async ({ source }, { getState, rejectWithValue, dispatch }) => {
     try {
-      const source = (getState() as any).integrations.calendar.source as CalendarSource | null;
       await calendarApiFor(source).disconnect();
-      await AsyncStorage.removeItem(CALENDAR_SOURCE_KEY);
+      const remaining = getCalendarSources(getState).filter(s => s !== source);
       notificationsApi.trigger('integration_disconnected', 'calendar').catch(() => {});
-      dispatch(syncIntegrationMeta({ calendar: { connected: false } }));
+      dispatch(syncIntegrationMeta({ calendar: { connected: remaining.length > 0, sources: remaining } }));
+      return source;
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -528,10 +517,13 @@ export const fetchMeetings = createAsyncThunk<Meeting[], { start_date: string; e
   'integrations/calendar/meetings',
   async ({ start_date, end_date }, { getState, rejectWithValue }) => {
     try {
-      const source = (getState() as any).integrations.calendar.source as CalendarSource | null;
-      if (source === 'apple_calendar') await syncAppleCalendarEvents();
-      const { data } = await calendarApiFor(source).getMeetings(start_date, end_date);
-      return (data.data as any)?.events ?? [];
+      const sources = getCalendarSources(getState);
+      if (sources.includes('apple_calendar')) await syncAppleCalendarEvents();
+      const results = await Promise.allSettled(
+        sources.map(source => calendarApiFor(source).getMeetings(start_date, end_date)),
+      );
+      const lists = results.map(r => (r.status === 'fulfilled' ? ((r.value.data.data as any)?.events ?? []) : []));
+      return mergeMeetingArrays(lists);
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -542,11 +534,14 @@ export const fetchTodayMeetings = createAsyncThunk<Meeting[]>(
   'integrations/calendar/todayMeetings',
   async (_, { getState, rejectWithValue }) => {
     try {
-      const source = (getState() as any).integrations.calendar.source as CalendarSource | null;
-      if (source === 'apple_calendar') await syncAppleCalendarEvents();
+      const sources = getCalendarSources(getState);
+      if (sources.includes('apple_calendar')) await syncAppleCalendarEvents();
       const today = new Date().toISOString().split('T')[0];
-      const { data } = await calendarApiFor(source).getMeetings(today, today);
-      return (data.data as any)?.events ?? [];
+      const results = await Promise.allSettled(
+        sources.map(source => calendarApiFor(source).getMeetings(today, today)),
+      );
+      const lists = results.map(r => (r.status === 'fulfilled' ? ((r.value.data.data as any)?.events ?? []) : []));
+      return mergeMeetingArrays(lists);
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -557,10 +552,18 @@ export const fetchMeetingDensity = createAsyncThunk<MeetingDensity, { date: stri
   'integrations/calendar/meetingDensity',
   async ({ date }, { getState, rejectWithValue }) => {
     try {
-      const source = (getState() as any).integrations.calendar.source as CalendarSource | null;
-      if (source === 'apple_calendar') await syncAppleCalendarEvents();
-      const { data } = await calendarApiFor(source).getMeetingDensity(date);
-      return data.data as unknown as MeetingDensity;
+      const sources = getCalendarSources(getState);
+      if (sources.includes('apple_calendar')) await syncAppleCalendarEvents();
+      const results = await Promise.allSettled(
+        sources.map(source => calendarApiFor(source).getMeetingDensity(date)),
+      );
+      const densities = results
+        .filter((r): r is PromiseFulfilledResult<any> => r.status === 'fulfilled')
+        .map(r => r.value.data.data as unknown as MeetingDensity);
+      return mergeMeetingDensities(densities.length ? densities : [{
+        date, total_meeting_count: 0, total_duration_minutes: 0,
+        after_hours_meeting_count: 0, after_hours_duration_minutes: 0, hourly_meeting_counts: {},
+      }]);
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -572,8 +575,8 @@ export const saveWorkDetails = createAsyncThunk<void, WorkDetails>(
   'integrations/calendar/saveWorkDetails',
   async (payload, { getState, rejectWithValue }) => {
     try {
-      const source = (getState() as any).integrations.calendar.source as CalendarSource | null;
-      await calendarApiFor(source).saveWorkDetails(payload);
+      const sources = getCalendarSources(getState);
+      await Promise.all(sources.map(source => calendarApiFor(source).saveWorkDetails(payload)));
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -584,9 +587,12 @@ export const fetchWorkDetails = createAsyncThunk<WorkDetails>(
   'integrations/calendar/workDetails',
   async (_, { getState, rejectWithValue }) => {
     try {
-      const source = (getState() as any).integrations.calendar.source as CalendarSource | null;
-      const { data } = await calendarApiFor(source).getWorkDetails();
-      return data.data!.work_details;
+      const sources = getCalendarSources(getState);
+      const results = await Promise.allSettled(sources.map(source => calendarApiFor(source).getWorkDetails()));
+      const first = results.find((r): r is PromiseFulfilledResult<any> =>
+        r.status === 'fulfilled' && !!r.value.data.data?.work_details);
+      if (!first) return rejectWithValue('Failed');
+      return first.value.data.data!.work_details;
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -597,10 +603,14 @@ export const fetchAfterHours = createAsyncThunk<Meeting[], { start_date: string;
   'integrations/calendar/afterHours',
   async ({ start_date, end_date }, { getState, rejectWithValue }) => {
     try {
-      const source = (getState() as any).integrations.calendar.source as CalendarSource | null;
-      if (source === 'apple_calendar') await syncAppleCalendarEvents();
-      const { data } = await calendarApiFor(source).getAfterHours(start_date, end_date);
-      return (data.data as any)?.after_hours_meetings ?? [];
+      const sources = getCalendarSources(getState);
+      if (sources.includes('apple_calendar')) await syncAppleCalendarEvents();
+      const results = await Promise.allSettled(
+        sources.map(source => calendarApiFor(source).getAfterHours(start_date, end_date)),
+      );
+      const lists = results.map(r =>
+        (r.status === 'fulfilled' ? ((r.value.data.data as any)?.after_hours_meetings ?? []) : []));
+      return mergeMeetingArrays(lists);
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -611,15 +621,19 @@ export const fetchTodayAfterHours = createAsyncThunk<Meeting[]>(
   'integrations/calendar/todayAfterHours',
   async (_, { getState, rejectWithValue }) => {
     try {
-      const source = (getState() as any).integrations.calendar.source as CalendarSource | null;
-      if (source === 'apple_calendar') await syncAppleCalendarEvents();
+      const sources = getCalendarSources(getState);
+      if (sources.includes('apple_calendar')) await syncAppleCalendarEvents();
       // The after-hours endpoint treats a same-day start/end range as an
       // empty window, so widen it to [today, tomorrow] and filter client-side.
       const now = new Date();
       const today = now.toISOString().split('T')[0];
       const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-      const { data } = await calendarApiFor(source).getAfterHours(today, tomorrow);
-      const meetings = ((data.data as any)?.after_hours_meetings ?? []) as Meeting[];
+      const results = await Promise.allSettled(
+        sources.map(source => calendarApiFor(source).getAfterHours(today, tomorrow)),
+      );
+      const lists = results.map(r =>
+        (r.status === 'fulfilled' ? ((r.value.data.data as any)?.after_hours_meetings ?? []) : []));
+      const meetings = mergeMeetingArrays(lists);
       return meetings.filter(m => m.start?.startsWith(today));
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
@@ -748,9 +762,10 @@ export const connectGoogleHealth = createAsyncThunk<void, { source: HealthSource
 
 export const connectCalendar = createAsyncThunk<void, { source: CalendarSource }>(
   'integrations/calendar/connect',
-  async ({ source }, { rejectWithValue, dispatch }) => {
+  async ({ source }, { getState, rejectWithValue, dispatch }) => {
     try {
-      await AsyncStorage.setItem(CALENDAR_SOURCE_KEY, source);
+      const existing = getCalendarSources(getState);
+      const updated = existing.includes(source) ? existing : [...existing, source];
 
       if (source === 'apple_calendar') {
         // Connected confirmation fires immediately: EventKit's permission
@@ -760,7 +775,7 @@ export const connectCalendar = createAsyncThunk<void, { source: CalendarSource }
         const events = await appleCalendar.readEvents();
         await appleCalendarApi.sync(events ?? []);
         notificationsApi.trigger('integration_connected', 'calendar').catch(() => {});
-        dispatch(syncIntegrationMeta({ calendar: { connected: true } }));
+        dispatch(syncIntegrationMeta({ calendar: { connected: true, sources: updated } }));
         return;
       }
 
@@ -894,11 +909,14 @@ const integrationsSlice = createSlice({
       .addCase(fetchCalendarStatus.fulfilled, (s, a) => {
         s.calendar.isLoading = false;
         s.calendar.connected = a.payload.connected;
-        if (a.payload.source) s.calendar.source = a.payload.source;
+        s.calendar.sources = a.payload.sources;
       })
       .addCase(fetchCalendarStatus.rejected,  (s, a) => { s.calendar.isLoading = false; s.calendar.error = a.payload as string; })
 
-      .addCase(disconnectCalendar.fulfilled, (s) => { s.calendar.connected = false; s.calendar.source = null; })
+      .addCase(disconnectCalendar.fulfilled, (s, a) => {
+        s.calendar.sources = s.calendar.sources.filter(source => source !== a.payload);
+        s.calendar.connected = s.calendar.sources.length > 0;
+      })
 
       .addCase(fetchMeetings.pending,   (s) => { s.calendar.isLoading = true;  s.calendar.error = null; })
       .addCase(fetchMeetings.fulfilled, (s, a) => { s.calendar.isLoading = false; s.calendar.meetings = a.payload; })

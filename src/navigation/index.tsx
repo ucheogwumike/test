@@ -62,7 +62,8 @@ function SubscribeNavigator() {
   return (
     <SubscribeStack.Navigator initialRouteName="Paywall" screenOptions={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' }, gestureEnabled: false }}>
       <SubscribeStack.Screen name="Paywall"                  component={PaywallScreen as any} />
-      {/* Dev-only: the paywall's "Skip for now" runs the post-onboarding wizard for already-onboarded accounts too */}
+      {/* Dev-only: the paywall's "Skip for now" runs the post-onboarding flow for already-onboarded accounts too */}
+      <SubscribeStack.Screen name="PostOnboardingChat"        component={PostOnboardingChatScreen as any} />
       <SubscribeStack.Screen name="PostOnboardingWizard"      component={PostOnboardingWizardScreen as any} />
       <SubscribeStack.Screen name="ConnectSources"            component={ConnectSourcesScreen as any} />
     </SubscribeStack.Navigator>
@@ -224,16 +225,24 @@ export default function RootNavigator() {
         if (k) params[decodeURIComponent(k)] = decodeURIComponent(v ?? '');
       });
       const service = params.service as 'health' | 'calendar' | 'spotify' | undefined;
-      if (service === 'health')        dispatch(fetchGoogleHealthStatus());
-      else if (service === 'calendar') dispatch(fetchCalendarStatus());
-      else if (service === 'spotify')  dispatch(fetchSpotifyStatus());
-      if (service === 'health' || service === 'calendar' || service === 'spotify') {
+      if (service === 'health') {
+        dispatch(fetchGoogleHealthStatus());
         notificationsApi.trigger('integration_connected', service).catch(() => {});
-        dispatch(syncIntegrationMeta(
-          service === 'health'
-            ? { health: { connected: true, source: 'api' } }
-            : { [service]: { connected: true } },
-        ));
+        dispatch(syncIntegrationMeta({ health: { connected: true, source: 'api' } }));
+      } else if (service === 'calendar') {
+        // Re-checks every provider's live status rather than assuming this
+        // callback means "connected: true" — the resulting `sources` is what
+        // actually gets synced, so a second (or third) calendar connected
+        // alongside an existing one is reflected correctly.
+        dispatch(fetchCalendarStatus()).then((result) => {
+          const sources = (result as any).payload?.sources ?? [];
+          notificationsApi.trigger('integration_connected', 'calendar').catch(() => {});
+          dispatch(syncIntegrationMeta({ calendar: { connected: sources.length > 0, sources } }));
+        });
+      } else if (service === 'spotify') {
+        dispatch(fetchSpotifyStatus());
+        notificationsApi.trigger('integration_connected', service).catch(() => {});
+        dispatch(syncIntegrationMeta({ spotify: { connected: true } }));
       }
     };
 

@@ -456,7 +456,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   headerBtnLabel: {
-    fontFamily: Archivo.Regular,
+    fontFamily: Archivo.SemiBold,
     fontSize: 10,
     color: colors.frostText,
     letterSpacing: 0.2,

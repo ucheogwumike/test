@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View, ActivityIndicator } from 'react-native';
+import { AppState, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View, ActivityIndicator } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  Watch, Heart, CalendarBlank, DeviceMobile, MusicNotes, CircleDashed, Check,
+  Heart, CalendarBlank, DeviceMobile, MusicNotes, Check,
+  UserCircle, UserPlus, CheckCircle as CheckCircleIcon, CaretRight,
   type IconProps as PhosphorIconProps,
 } from 'phosphor-react-native';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
@@ -11,23 +12,33 @@ import {
   fetchGoogleHealthStatus,
   fetchCalendarStatus,
   fetchSpotifyStatus,
+  fetchItunesStatus,
   connectGoogleHealth,
   connectCalendar,
   connectSpotify,
 } from '../../store/slices/integrationsSlice';
 import { loadScreenTimePrefs, saveScreenTimePrefs, DEFAULT_TRACKED_APPS } from '../../lib/screenTimePrefs';
-import { confirmAuth, markSetupComplete } from '../../store/slices/authSlice';
+import { accountApi } from '../../api/account';
+import { confirmAuth, markSetupComplete, syncIntegrationMeta } from '../../store/slices/authSlice';
 import { redeemReferralCode } from '../../store/slices/referralSlice';
 import { takePendingDebugPlan } from '../../store/onboardingWizardData';
 import { debugForceActiveSubscription } from '../../store/slices/billingSlice';
+import ContactPicker from '../../components/ContactPicker';
+import type { ReachOutContact } from '../../types/api';
 import type { ConnectSourcesScreenProps } from '../../types/navigation';
 import colors from '../../constants/colors';
 import { CanelaText, Archivo } from '../../constants/fonts';
 
 // First-run "connect your world" prompt, shown at the end of the post-onboarding
 // wizard — the last screen before the person actually enters the app. Every
-// card is optional and reuses the same connect thunks as Settings > Connected
-// Services — nothing here is a placeholder button.
+// card is optional and reuses the same connect thunks and status-sync pattern
+// as Settings > Connected Services (ConnectedServicesScreen.tsx) — same card
+// set (no separate Fitbit/Oura cards, matching that screen; Fitbit's API
+// source is still reachable later from Settings), same AppState-driven
+// refresh on return.
+//
+// The reach-out (crisis) contact picker below is onboarding-only — it
+// intentionally has no equivalent card in Settings' Connected Services.
 
 type IconComp = React.FC<PhosphorIconProps>;
 
@@ -73,18 +84,35 @@ function SourceRow({ card }: { card: SourceCard }) {
 export default function ConnectSourcesScreen({}: ConnectSourcesScreenProps) {
   const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
-  const { googleHealth, calendar, spotify } = useAppSelector(s => s.integrations);
+  const { googleHealth, calendar, spotify, itunes } = useAppSelector(s => s.integrations);
   const [screenTimeOn, setScreenTimeOn] = useState(false);
   const [screenTimeBusy, setScreenTimeBusy] = useState(false);
+  const [reachOutContact, setReachOutContact] = useState<ReachOutContact | null>(null);
+  const [showContactPicker, setShowContactPicker] = useState(false);
 
+  // Same refresh shape as Settings > Connected Services: re-synced on mount
+  // and whenever the app comes back to the foreground, so connecting a source
+  // in its own app/browser and returning here shows the right status without
+  // needing a manual pull-to-refresh.
   const refresh = useCallback(() => {
     dispatch(fetchGoogleHealthStatus());
-    dispatch(fetchCalendarStatus());
+    dispatch(fetchCalendarStatus()).then((result) => {
+      const sources = (result as any).payload?.sources ?? [];
+      dispatch(syncIntegrationMeta({ calendar: { connected: sources.length > 0, sources } }));
+    });
     dispatch(fetchSpotifyStatus());
+    dispatch(fetchItunesStatus());
     loadScreenTimePrefs().then(p => setScreenTimeOn(p.enabled));
   }, [dispatch]);
 
   useEffect(() => { refresh(); }, [refresh]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refresh();
+    });
+    return () => sub.remove();
+  }, [refresh]);
 
   // This is the last screen of the signup funnel — connecting is optional and
   // never blocks it, so "Skip for now" is what actually drops the person into
@@ -95,6 +123,16 @@ export default function ConnectSourcesScreen({}: ConnectSourcesScreenProps) {
     dispatch(confirmAuth());
     dispatch(markSetupComplete());
     dispatch(redeemReferralCode());
+  };
+
+  // Called pre-confirmAuth (still mid-onboarding here), so this goes straight
+  // to the API rather than through authSlice's saveReachOutContact thunk —
+  // that thunk merges against state.auth.user, which is still null at this
+  // point in the flow (see PostOnboardingChatScreen for the same pattern).
+  const pickReachOutContact = (contact: ReachOutContact | null) => {
+    setReachOutContact(contact);
+    setShowContactPicker(false);
+    accountApi.setup({ meta_data: { reach_out_contact: contact } }).catch(() => {});
   };
 
   const connectScreenTime = async () => {
@@ -109,21 +147,11 @@ export default function ConnectSourcesScreen({}: ConnectSourcesScreenProps) {
 
   const cards: SourceCard[] = [
     {
-      key: 'fitbit',
-      Icon: Watch,
-      title: 'Fitbit',
-      subtitle: 'HRV, sleep, steps',
-      connected: googleHealth.connected && googleHealth.source === 'api',
-      loading: googleHealth.isLoading,
-      available: true,
-      onConnect: () => dispatch(connectGoogleHealth({ source: 'api' })),
-    },
-    {
       key: 'health',
       Icon: Heart,
       title: Platform.OS === 'ios' ? 'Apple HealthKit' : 'Health Connect',
-      subtitle: 'Biometric signals',
-      connected: googleHealth.connected && googleHealth.source !== 'api',
+      subtitle: 'HRV, sleep, biometric signals',
+      connected: googleHealth.connected,
       loading: googleHealth.isLoading,
       available: true,
       onConnect: () => dispatch(connectGoogleHealth({ source: Platform.OS === 'ios' ? 'healthkit' : 'health_connect' })),
@@ -132,7 +160,9 @@ export default function ConnectSourcesScreen({}: ConnectSourcesScreenProps) {
       key: 'calendar',
       Icon: CalendarBlank,
       title: 'Calendar',
-      subtitle: 'Meeting load tracking',
+      subtitle: calendar.sources.length > 1
+        ? `${calendar.sources.length} calendars connected`
+        : 'Meeting load tracking',
       connected: calendar.connected,
       loading: calendar.isLoading,
       available: true,
@@ -153,22 +183,29 @@ export default function ConnectSourcesScreen({}: ConnectSourcesScreenProps) {
       Icon: MusicNotes,
       title: 'Music App',
       subtitle: 'Let music support you',
-      connected: spotify.connected,
-      loading: spotify.isLoading,
+      connected: spotify.connected || itunes.connected,
+      loading: spotify.isLoading || itunes.isLoading,
       available: true,
       onConnect: () => dispatch(connectSpotify()),
     },
-    {
-      key: 'oura',
-      Icon: CircleDashed,
-      title: 'Oura Ring',
-      subtitle: 'Coming soon',
-      connected: false,
-      loading: false,
-      available: false,
-      onConnect: () => {},
-    },
   ];
+
+  const allConnected = cards.filter(c => c.available).every(c => c.connected);
+
+  if (showContactPicker) {
+    return (
+      <View style={styles.container}>
+        <View style={styles.overlay} pointerEvents="none" />
+        <View style={{ flex: 1, paddingTop: insets.top + 10 }}>
+          <ContactPicker
+            title="Your person"
+            onCancel={() => setShowContactPicker(false)}
+            onSelect={pickReachOutContact}
+          />
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>
@@ -182,11 +219,43 @@ export default function ConnectSourcesScreen({}: ConnectSourcesScreenProps) {
           <View style={styles.list}>
             {cards.map(card => <SourceRow key={card.key} card={card} />)}
           </View>
+
+          <Text style={styles.sectionLabel}>WHO SHOULD I HELP YOU REACH?</Text>
+          <Text style={styles.sectionHint}>
+            Pick one person for the hard moments — no scrolling, no deciding, when it counts.
+          </Text>
+          <TouchableOpacity
+            style={styles.contactBtn}
+            onPress={() => setShowContactPicker(true)}
+            activeOpacity={0.75}
+          >
+            {reachOutContact ? (
+              <UserCircle size={20} color={colors.cloud} weight="regular" />
+            ) : (
+              <UserPlus size={20} color={colors.cloud} weight="regular" />
+            )}
+            <View style={styles.contactBtnBody}>
+              <Text style={[styles.contactBtnText, reachOutContact && styles.contactBtnTextFilled]}>
+                {reachOutContact ? reachOutContact.name : 'Pick from contacts'}
+              </Text>
+              {!!reachOutContact?.phone && (
+                <Text style={styles.contactBtnPhone}>{reachOutContact.phone}</Text>
+              )}
+            </View>
+            {reachOutContact
+              ? <CheckCircleIcon size={20} color={colors.success} weight="fill" />
+              : <CaretRight size={16} color={colors.frostText} weight="bold" />}
+          </TouchableOpacity>
+          {reachOutContact && (
+            <TouchableOpacity onPress={() => pickReachOutContact(null)} activeOpacity={0.7}>
+              <Text style={styles.contactClear}>Remove</Text>
+            </TouchableOpacity>
+          )}
         </ScrollView>
 
         <Text style={styles.note}>You can come back to this whenever it feels useful.</Text>
         <TouchableOpacity onPress={finishOnboarding} activeOpacity={0.7} style={styles.skipBtn}>
-          <Text style={styles.skipText}>Skip for now</Text>
+          <Text style={styles.skipText}>{allConnected ? 'Continue' : 'Skip for now'}</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -198,7 +267,7 @@ const CARD_B = 'rgba(255,255,255,0.13)';
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: colors.seaDeep, opacity: 0.55 },
+  overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: colors.seaDeep, opacity: 0.72 },
   shell: { flex: 1, paddingHorizontal: 22 },
   scrollContent: { paddingBottom: 12 },
 
@@ -216,6 +285,45 @@ const styles = StyleSheet.create({
     lineHeight: 21,
     color: colors.cloud,
     marginBottom: 22,
+  },
+
+  sectionLabel: {
+    fontFamily: Archivo.Bold,
+    fontSize: 11,
+    letterSpacing: 1.5,
+    color: colors.frostText,
+    marginTop: 26,
+    marginBottom: 6,
+  },
+  sectionHint: {
+    fontFamily: Archivo.Regular,
+    fontSize: 13,
+    lineHeight: 19,
+    color: colors.cloud,
+    marginBottom: 14,
+  },
+  contactBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: CARD,
+    borderWidth: 0.5,
+    borderColor: CARD_B,
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 16,
+    marginBottom: 12,
+  },
+  contactBtnBody: { flex: 1, gap: 2 },
+  contactBtnText: { fontFamily: Archivo.Regular, fontSize: 15, color: colors.frostText },
+  contactBtnTextFilled: { color: colors.paper, fontFamily: Archivo.SemiBold },
+  contactBtnPhone: { fontFamily: Archivo.Regular, fontSize: 13, color: colors.frostText },
+  contactClear: {
+    fontFamily: Archivo.Regular,
+    fontSize: 13,
+    color: colors.frostText,
+    textDecorationLine: 'underline',
+    marginBottom: 12,
   },
 
   list: { gap: 10 },

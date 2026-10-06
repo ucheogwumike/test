@@ -562,7 +562,17 @@ export const deleteAccount = createAsyncThunk<string, { password: string } | { c
 export const finalizeAccountDeletion = createAsyncThunk<ScrubResult, void>(
   'auth/finalizeAccountDeletion',
   async (_, { dispatch }) => {
-    const result = await scrubDevice();
+    // scrubDevice() is documented as never throwing, but the sign-out below must
+    // happen even if that guarantee is ever violated (a native module throwing
+    // unexpectedly, etc.) — a device that fails to scrub must still end up signed
+    // out, rather than leaving RootNavigator stuck on the authenticated stack.
+    let result: ScrubResult;
+    try {
+      result = await scrubDevice();
+    } catch (e: any) {
+      console.log('[Auth] scrubDevice failed unexpectedly:', e?.message ?? e);
+      result = { revoked: [], needsManual: [] };
+    }
     dispatch(accountDeleted());
     return result;
   },

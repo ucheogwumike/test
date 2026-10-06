@@ -3,7 +3,8 @@ import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
   ActivityIndicator, Linking, Platform, Alert,
 } from 'react-native';
-import { CaretLeft, CaretRight, ChatText, ShieldCheck, Trash, Play } from 'phosphor-react-native';
+import { CaretLeft, CaretRight, ChatText, ShieldCheck, Trash, Play, Copy, Check } from 'phosphor-react-native';
+import * as Clipboard from 'expo-clipboard';
 import { reachoutApi } from '../../../api/intelligence';
 import type { ReachoutVoiceNote } from '../../../types/api';
 import colors from '../../../constants/colors';
@@ -87,6 +88,7 @@ export default function VoiceNotesScreen({ onBack, highlightNoteId }: Props) {
   const [inviteStep, setInviteStep] = useState<InviteStep>('idle');
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   const [inviteError, setInviteError] = useState<string | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
 
   const [notes, setNotes] = useState<ReachoutVoiceNote[]>([]);
   const [notesLoading, setNotesLoading] = useState(false);
@@ -131,6 +133,14 @@ export default function VoiceNotesScreen({ onBack, highlightNoteId }: Props) {
     setInviteStep('idle');
     setInviteUrl(null);
     setInviteError(null);
+    setLinkCopied(false);
+  };
+
+  const copyInviteLink = async () => {
+    if (!inviteUrl) return;
+    await Clipboard.setStringAsync(inviteUrl);
+    setLinkCopied(true);
+    setTimeout(() => setLinkCopied(false), 2000);
   };
 
   const removeNote = (utilitiesId: string) => {
@@ -243,9 +253,19 @@ export default function VoiceNotesScreen({ onBack, highlightNoteId }: Props) {
               <Text style={styles.inviteReadySub}>
                 Send it to someone you trust. It can only be used once, and expires in 7 days.
               </Text>
-              <View style={styles.linkPill}>
+              <TouchableOpacity
+                style={styles.linkPill}
+                onPress={copyInviteLink}
+                activeOpacity={0.7}
+              >
                 <Text style={styles.linkPillText} numberOfLines={1}>{inviteUrl}</Text>
-              </View>
+                {linkCopied ? (
+                  <Check size={16} color={colors.paper} weight="bold" />
+                ) : (
+                  <Copy size={16} color={colors.frostText} weight="regular" />
+                )}
+              </TouchableOpacity>
+              {linkCopied && <Text style={styles.copiedText}>Copied to clipboard</Text>}
 
               <View style={styles.shareRow}>
                 <TouchableOpacity
@@ -529,14 +549,24 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.frostBorder,
     backgroundColor: colors.frost,
-    justifyContent: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
     paddingHorizontal: 12,
-    marginBottom: 14,
+    marginBottom: 8,
   },
   linkPillText: {
+    flex: 1,
     fontFamily: Archivo.Regular,
     fontSize: 13,
     color: colors.paper,
+  },
+  copiedText: {
+    fontFamily: Archivo.Medium,
+    fontSize: 12,
+    color: colors.cloud,
+    marginBottom: 14,
   },
   shareRow: {
     flexDirection: 'row',

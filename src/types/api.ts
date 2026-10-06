@@ -35,7 +35,7 @@ export interface ReachOutContact {
 /** Mirrors integrationsSlice's connect/disconnect state server-side, kept in meta_data. */
 export interface ConnectedIntegrationsMeta {
   health?: { connected: boolean; source?: 'api' | 'health_connect' | 'healthkit' | null };
-  calendar?: { connected: boolean };
+  calendar?: { connected: boolean; sources?: ('api' | 'apple_calendar' | 'outlook_calendar')[] };
   spotify?: { connected: boolean };
   itunes?: { connected: boolean };
   screen_time?: { connected: boolean };
@@ -567,6 +567,24 @@ export interface OnboardingReflectionEnvelope {
   success: boolean;
   light_path: boolean;
   data: OnboardingReflection;
+}
+
+/**
+ * Response from POST /api/intelligence/v2/reviel/wow — the "now that I've
+ * heard you" reflection shown on PostOnboardingWizardScreen's first step,
+ * generated from name + profession + the reflective pre-onboarding answers.
+ * Flat shape (confirmed against a live response), not the {success, data}
+ * envelope the sibling /v2/reviel/onboarding endpoint uses — `message` is
+ * HTML (wrapped in <p> tags) and is the only field currently rendered.
+ */
+export interface WowReflectionResponse {
+  incomplete_conversation: boolean;
+  message: string;
+  options: string[];
+  request: string;
+  scores: { crisis: number; dependency_risk: number; dysregulation: number };
+  state: string;
+  wow_reached: boolean;
 }
 
 // ─── Notifications ────────────────────────────────────────────────────────────

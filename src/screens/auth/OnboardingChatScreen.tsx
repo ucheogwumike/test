@@ -10,13 +10,14 @@ import {
   Platform,
   Animated,
   Easing,
-  ActivityIndicator,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CaretLeft, CaretRight, Check } from 'phosphor-react-native';
 import { useAppSelector } from '../../hooks/useAppSelector';
 import { accountApi } from '../../api/account';
 import { intelligenceApi } from '../../api/intelligence';
+import { setOnboardingWizardData } from '../../store/onboardingWizardData';
+import AnalyzingScreen, { runWithMinDelay } from '../../components/AnalyzingScreen';
 import type { OnboardingChatScreenProps } from '../../types/navigation';
 import type { OnboardingReflection } from '../../types/api';
 import colors from '../../constants/colors';
@@ -193,6 +194,39 @@ function buildAnswersPayload(answers: Record<string, string[]>): Record<string, 
   return payload;
 }
 
+// Snake_case field names for the readable summary below — chosen to match the
+// backend's own example of what a /v2/reviel/wow message body looks like.
+const REFLECTIVE_FIELD_NAMES: Record<string, string> = {
+  lastOkay: 'last_felt_okay',
+  takingMost: 'current_stressors',
+  body: 'physical_symptoms',
+  becomes: 'stress_persona',
+  noticing: 'self_awareness',
+  burden: 'avoids_burdening_others',
+  checksOn: 'checks_on_others',
+  checkedOn: 'checked_on_by_others',
+  help: 'coping_preference',
+};
+
+/** Human-readable "field: value; field: value…" summary of the nine answers,
+ * in words rather than option letters — /v2/reviel/wow only accepts free text,
+ * so this is what PostOnboardingChatScreen folds into its request message. */
+function buildReflectiveAnswersSummary(answers: Record<string, string[]>, bodyNote: string): string {
+  const parts: string[] = [];
+  QUESTIONS.forEach(q => {
+    const selectedKeys = answers[q.key] ?? [];
+    const labels = selectedKeys.map(key => q.options.find(o => o.key === key)?.label ?? key);
+    let value = labels.join(', ');
+    if (q.key === 'body' && bodyNote.trim()) {
+      value = value ? `${value} — ${bodyNote.trim()}` : bodyNote.trim();
+    }
+    if (!value) return;
+    const field = REFLECTIVE_FIELD_NAMES[q.key] ?? q.key;
+    parts.push(`${field}: ${q.selectType === 'multi' ? `[${value}]` : value}`);
+  });
+  return parts.join('; ');
+}
+
 function accentForIndex(index: number): string {
   return WORK_COLOR[index % WORK_COLOR.length];
 }
@@ -278,11 +312,13 @@ function CheckboxRow({ label, active, color, onPress }: { label: string; active:
 
 // ─── OnboardingChatScreen ─────────────────────────────────────────────────────
 // A short reflective pass shown right after signup, before the detailed
-// profile interview (now PostOnboardingChatScreen). Three phases: an intro
-// card, a sequence of reflective questions, and a placeholder "reflection"
-// summary that hands off into the detailed interview.
+// profile interview (now PostOnboardingChatScreen). The "before we begin"
+// framing lives on YoureInScreen, right before this one, so this screen goes
+// straight into the questions. Three phases: a sequence of reflective
+// questions, a loading beat while the reflection is generated, and a
+// placeholder "reflection" summary that hands off into OnboardingLoading.
 
-type Phase = 'intro' | 'question' | 'reflection';
+type Phase = 'question' | 'loading' | 'reflection';
 
 export default function OnboardingChatScreen({ navigation }: OnboardingChatScreenProps) {
   const insets = useSafeAreaInsets();
@@ -292,17 +328,16 @@ export default function OnboardingChatScreen({ navigation }: OnboardingChatScree
   const userId = rawUser?.user_id ?? '';
   const preferredName = rawUser?.first_name ?? '';
 
-  const [phase, setPhase] = useState<Phase>('intro');
+  const [phase, setPhase] = useState<Phase>('question');
   const [stepIndex, setStepIndex] = useState(0);
   const step = QUESTIONS[stepIndex];
 
   const [answers, setAnswers] = useState<Record<string, string[]>>({});
   const [bodyNote, setBodyNote] = useState('');
   const [reflectionData, setReflectionData] = useState<OnboardingReflection | null>(null);
-  const [isSubmittingReflection, setIsSubmittingReflection] = useState(false);
 
   // Same fade+drift transition treatment as the rest of onboarding, generalized
-  // to cover phase changes (intro → question → reflection) as well as
+  // to cover the question → reflection phase change as well as
   // question-to-question steps.
   const [isTransitioning, setIsTransitioning] = useState(false);
   const contentOpacity    = useRef(new Animated.Value(1)).current;
@@ -359,13 +394,18 @@ export default function OnboardingChatScreen({ navigation }: OnboardingChatScree
   const canContinue = (answers[step.key]?.length ?? 0) > 0;
 
   const submitReflection = useCallback(async () => {
-    setIsSubmittingReflection(true);
+    // Stashed regardless of how the API call below goes — PostOnboardingChatScreen
+    // needs the words, not the submission outcome, to build its /v2/reviel/wow call.
+    setOnboardingWizardData({ reflectiveAnswersSummary: buildReflectiveAnswersSummary(answers, bodyNote) });
+
+    const payload = buildAnswersPayload(answers);
     try {
-      const payload = buildAnswersPayload(answers);
       console.log('[onboarding] calling /v2/reviel/onboarding with payload:', payload);
-      const { data } = await intelligenceApi.submitOnboardingAnswers(payload);
-      console.log('[onboarding] /v2/reviel/onboarding response:', data);
-      setReflectionData(data.data);
+      await runWithMinDelay((async () => {
+        const { data } = await intelligenceApi.submitOnboardingAnswers(payload);
+        console.log('[onboarding] /v2/reviel/onboarding response:', data);
+        setReflectionData(data.data);
+      })());
       intelligenceApi.saveOnboardingAnswers(userId, payload).catch(() => {});
     } catch (err) {
       console.log('[onboarding] /v2/reviel/onboarding error:', err);
@@ -373,13 +413,13 @@ export default function OnboardingChatScreen({ navigation }: OnboardingChatScree
       // complete-looking screen even if the request fails.
       setReflectionData(null);
     } finally {
-      setIsSubmittingReflection(false);
-      transition(() => setPhase('reflection'));
+      setPhase('reflection');
     }
-  }, [answers, userId, transition]);
+  }, [answers, bodyNote, userId]);
 
   const goNextQuestion = useCallback(() => {
     if (stepIndex >= QUESTIONS.length - 1) {
+      transition(() => setPhase('loading'));
       submitReflection();
       return;
     }
@@ -388,17 +428,11 @@ export default function OnboardingChatScreen({ navigation }: OnboardingChatScree
 
   const handleBack = () => {
     if (phase !== 'question') return;
-    transition(() => {
-      if (stepIndex === 0) {
-        setPhase('intro');
-      } else {
-        setStepIndex(i => Math.max(0, i - 1));
-      }
-    });
-  };
-
-  const beginQuestions = () => {
-    transition(() => setPhase('question'));
+    if (stepIndex === 0) {
+      navigation.goBack();
+      return;
+    }
+    transition(() => setStepIndex(i => Math.max(0, i - 1)));
   };
 
   const handleLetsBegin = () => {
@@ -417,33 +451,15 @@ export default function OnboardingChatScreen({ navigation }: OnboardingChatScree
         },
       }).catch(() => {});
     }
-    navigation.navigate('PostOnboardingChat');
+    navigation.navigate('OnboardingLoading', { headline: reflection.headline, reflection: reflection.reflection });
   };
 
   const reflection = reflectionData ?? buildPlaceholderReflection();
 
   // ── Render ───────────────────────────────────────────────────────────────────
 
-  if (phase === 'intro') {
-    return (
-      <View style={styles.container}>
-        <View style={styles.overlay} pointerEvents="none" />
-        <View style={[styles.introWrap, { paddingTop: insets.top + 40, paddingBottom: insets.bottom + 20 }]}>
-          <View style={styles.introBody}>
-            <Text style={styles.introEyebrow}>BEFORE WE BEGIN</Text>
-            <Text style={styles.introHeadline}>You don't have to perform here.</Text>
-            <View style={styles.introLines}>
-              <Text style={styles.introLine}>I'm built to listen, not to fix.</Text>
-              <Text style={styles.introLine}>The more you share, the better I notice.</Text>
-              <Text style={styles.introLine}>That's all I ask.</Text>
-            </View>
-          </View>
-          <TouchableOpacity style={styles.primaryBtn} onPress={beginQuestions} activeOpacity={0.85}>
-            <Text style={styles.primaryBtnText}>I'm Ready</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-    );
+  if (phase === 'loading') {
+    return <AnalyzingScreen />;
   }
 
   if (phase === 'reflection') {
@@ -533,14 +549,12 @@ export default function OnboardingChatScreen({ navigation }: OnboardingChatScree
 
         <View style={[styles.footer, { paddingBottom: insets.bottom + 20 }]}>
           <TouchableOpacity
-            style={[styles.primaryBtn, (!canContinue || isTransitioning || isSubmittingReflection) && styles.primaryBtnDisabled]}
+            style={[styles.primaryBtn, (!canContinue || isTransitioning) && styles.primaryBtnDisabled]}
             onPress={goNextQuestion}
-            disabled={!canContinue || isTransitioning || isSubmittingReflection}
+            disabled={!canContinue || isTransitioning}
             activeOpacity={0.85}
           >
-            {isSubmittingReflection
-              ? <ActivityIndicator color={colors.ink} />
-              : <Text style={styles.primaryBtnText}>Continue</Text>}
+            <Text style={styles.primaryBtnText}>Continue</Text>
           </TouchableOpacity>
         </View>
       </KeyboardAvoidingView>
@@ -557,38 +571,6 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: colors.seaDeep, opacity: 0.55 },
   kav: { flex: 1 },
-
-  // Intro
-  introWrap: {
-    flex: 1,
-    paddingHorizontal: 28,
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  introBody: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 28 },
-  introEyebrow: {
-    fontFamily: Archivo.Bold,
-    fontSize: 11,
-    letterSpacing: 2,
-    color: colors.frostText,
-    textAlign: 'center',
-  },
-  introHeadline: {
-    fontFamily: CanelaText.Bold,
-    fontSize: 32,
-    lineHeight: 40,
-    color: colors.paper,
-    textAlign: 'center',
-    letterSpacing: -0.3,
-  },
-  introLines: { gap: 14, alignItems: 'center' },
-  introLine: {
-    fontFamily: Archivo.Regular,
-    fontSize: 15,
-    lineHeight: 22,
-    color: colors.cloud,
-    textAlign: 'center',
-  },
 
   // Question header
   qHeader: {

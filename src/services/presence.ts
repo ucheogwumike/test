@@ -1,11 +1,14 @@
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { presenceApi, calendarApi, spotifyApi, weatherApi } from '../api/account';
+import { presenceApi, appleCalendarApi, spotifyApi, weatherApi } from '../api/account';
 import { secureStore } from '../utils/secureStore';
 import { loadScreenTimePrefs } from '../lib/screenTimePrefs';
+import { calendarApiFor, mergeMeetingArrays, mergeMeetingDensities } from '../lib/calendarSources';
+import type { CalendarSource } from '../lib/calendarSources';
 import type {
   ConnectedIntegrationsMeta,
   Meeting,
+  MeetingDensity,
   PresenceCheckInPayload,
   PresenceMeeting,
   PresenceSignal,
@@ -175,11 +178,24 @@ interface CalendarReadings {
   workDetails: WorkDetails | null;
 }
 
-async function collectCalendar(connected: boolean): Promise<CalendarReadings> {
+async function collectCalendar(sources: CalendarSource[]): Promise<CalendarReadings> {
   const empty: CalendarReadings = {
     todayMeetings: [], meetingDensity: null, afterHoursCount: null, workDetails: null,
   };
-  if (!connected) return empty;
+  if (sources.length === 0) return empty;
+
+  // Apple Calendar has no OAuth/backend-side sync — re-read on-device events
+  // and push them before reading, same as integrationsSlice's
+  // syncAppleCalendarEvents. Dynamically imported: this file runs headless,
+  // and a native module must not load at module scope there (same reasoning
+  // as the healthKit/healthConnect imports in collectHealth).
+  if (sources.includes('apple_calendar')) {
+    const appleCalendar = await attempt('apple calendar module', () => import('./appleCalendar'));
+    if (appleCalendar) {
+      const events = await attempt('apple calendar events', () => appleCalendar.readEvents());
+      if (events) await attempt('apple calendar sync', () => appleCalendarApi.sync(events));
+    }
+  }
 
   const now = new Date();
   const today = now.toISOString().split('T')[0];
@@ -189,23 +205,36 @@ async function collectCalendar(connected: boolean): Promise<CalendarReadings> {
   const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString().split('T')[0];
   const opts = { timeout: GATHER_TIMEOUT_MS };
 
-  const [meetingsRes, densityRes, afterHoursRes, workRes] = await Promise.all([
-    attempt('meetings', () => calendarApi.getMeetings(today, today, opts)),
-    attempt('meeting density', () => calendarApi.getMeetingDensity(today, opts)),
-    attempt('after hours', () => calendarApi.getAfterHours(today, tomorrow, opts)),
-    attempt('work details', () => calendarApi.getWorkDetails(opts)),
-  ]);
+  const perSource = await Promise.all(sources.map(async (source) => {
+    const api = calendarApiFor(source);
+    const [meetingsRes, densityRes, afterHoursRes, workRes] = await Promise.all([
+      attempt('meetings', () => api.getMeetings(today, today, opts)),
+      attempt('meeting density', () => api.getMeetingDensity(today, opts)),
+      attempt('after hours', () => api.getAfterHours(today, tomorrow, opts)),
+      attempt('work details', () => api.getWorkDetails(opts)),
+    ]);
+    const meetings = ((meetingsRes?.data?.data as any)?.events ?? []) as Meeting[];
+    const afterHoursToday = afterHoursRes
+      ? (((afterHoursRes.data?.data as any)?.after_hours_meetings ?? []) as Meeting[])
+          .filter((m) => m.start?.startsWith(today))
+      : null;
+    return {
+      meetings,
+      afterHoursToday,
+      density: densityRes?.data?.data as unknown as MeetingDensity | undefined,
+      workDetails: workRes?.data?.data?.work_details ?? null,
+    };
+  }));
 
-  const meetings = ((meetingsRes?.data?.data as any)?.events ?? []) as Meeting[];
-  const afterHoursToday = (((afterHoursRes?.data?.data as any)?.after_hours_meetings ?? []) as Meeting[])
-    .filter((m) => m.start?.startsWith(today));
-  const afterHoursIds = new Set(afterHoursToday.map((m) => m.id));
+  const afterHoursLists = perSource.map((r) => r.afterHoursToday).filter((l): l is Meeting[] => l !== null);
+  const afterHoursIds = new Set(afterHoursLists.flat().map((m) => m.id));
+  const densities = perSource.map((r) => r.density).filter((d): d is MeetingDensity => !!d);
 
   return {
-    todayMeetings: meetings.map((m) => toPresenceMeeting(m, afterHoursIds)),
-    meetingDensity: (densityRes?.data?.data as any)?.total_meeting_count ?? null,
-    afterHoursCount: afterHoursRes ? afterHoursToday.length : null,
-    workDetails: workRes?.data?.data?.work_details ?? null,
+    todayMeetings: mergeMeetingArrays(perSource.map((r) => r.meetings)).map((m) => toPresenceMeeting(m, afterHoursIds)),
+    meetingDensity: densities.length ? mergeMeetingDensities(densities).total_meeting_count : null,
+    afterHoursCount: afterHoursLists.length ? afterHoursLists.reduce((sum, l) => sum + l.length, 0) : null,
+    workDetails: perSource.find((r) => r.workDetails)?.workDetails ?? null,
   };
 }
 
@@ -262,13 +291,24 @@ export async function buildPresenceSnapshot(
     getHealthSource(),
   ]);
 
-  const healthConnected   = connected.health?.connected ?? false;
-  const calendarConnected = connected.calendar?.connected ?? false;
-  const spotifyConnected  = connected.spotify?.connected ?? false;
+  const healthConnected = connected.health?.connected ?? false;
+  const spotifyConnected = connected.spotify?.connected ?? false;
+  // `sources` may be absent on meta written before multi-calendar support
+  // shipped — back then `connected: true` always meant Google (the only
+  // source onboarding ever connected), so fall back to that rather than
+  // silently dropping calendar signal until the next status refresh heals it
+  // (see ConnectedServicesScreen's refresh, which re-syncs meta with the
+  // real source list).
+  const calendarSources: CalendarSource[] = (
+    connected.calendar?.sources ?? (connected.calendar?.connected ? ['api'] : [])
+  )
+    // Apple Calendar doesn't exist on Android — stale meta only.
+    .filter((s) => Platform.OS === 'ios' || s !== 'apple_calendar');
+  const calendarConnected = calendarSources.length > 0;
 
   const gather = Promise.all([
     collectHealth(healthConnected ? healthSource : null),
-    collectCalendar(calendarConnected),
+    collectCalendar(calendarSources),
     collectScreenTime(),
     // Cached weather deliberately, not a fresh reading: a live fix needs
     // location, and foreground-only permission (all this app ever requests)

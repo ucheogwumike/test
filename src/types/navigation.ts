@@ -9,23 +9,17 @@ export type AuthStackParamList = {
   VerifyEmail: { email: string };
   YoureIn: undefined;
   OnboardingChat: undefined;
-  PostOnboardingChat: undefined;
-  OnboardingLoading: {
-    preferredName: string;
-    profession: string;
-    currentState: string;
-    energyLevel: number;
-    sleepState: string;
-    heaviestOn: string[];
-    hardestHours: string;
-    supportCircle: string[];
-  };
+  // Runs right after OnboardingChatScreen's nine reflective questions, showing
+  // that reflection (headline + body) while the AI priming message is sent.
+  OnboardingLoading: { headline: string; reflection: string };
   ReferralCode: undefined;
   Paywall: undefined;
-  // Runs after a successful paywall purchase (first-time signup only — see
-  // PaywallScreen's setupComplete guard), before the user is dropped into the
-  // real app. Reads its recap data from src/store/onboardingWizardData.ts
-  // rather than route params, since it's reached from Paywall either way.
+  // Runs after a successful paywall purchase or the dev skip button (first-time
+  // signup only — see PaywallScreen's setupComplete guard): a short name +
+  // profession step, then /v2/reviel/wow generates the reflection shown on
+  // PostOnboardingWizardScreen. Reads/writes its data via
+  // src/store/onboardingWizardData.ts since it's reached from Paywall either way.
+  PostOnboardingChat: undefined;
   PostOnboardingWizard: undefined;
   ConnectSources: undefined;
   ForgotPassword: undefined;

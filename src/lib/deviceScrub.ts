@@ -124,12 +124,25 @@ async function tearDownHealth(result: ScrubResult): Promise<void> {
  * *access* grant is a special-access setting we can't withdraw, but we can put
  * the phone back the way we found it and switch the feature off.
  */
+function safeCall<T>(label: string, fn: () => T, fallback: T): T {
+  try {
+    return fn();
+  } catch (e: any) {
+    console.log(`${TAG} ${label} failed:`, e?.message ?? e);
+    return fallback;
+  }
+}
+
 async function tearDownFocusMode(result: ScrubResult): Promise<void> {
-  if (!FocusMode.isSupported()) return;
+  if (!safeCall('check Focus Mode support', () => FocusMode.isSupported(), false)) return;
+
   await attempt('release Do Not Disturb', () => {
     if (FocusMode.hasDndAccess() && FocusMode.isFocusOn()) FocusMode.setFocus(false);
   });
-  if (FocusMode.hasDndAccess()) result.needsManual.push('Do Not Disturb access');
+
+  if (safeCall('check DND access', () => FocusMode.hasDndAccess(), false)) {
+    result.needsManual.push('Do Not Disturb access');
+  }
 }
 
 /**

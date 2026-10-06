@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet,
 } from 'react-native';
@@ -6,6 +6,7 @@ import { CaretLeft, Waves } from 'phosphor-react-native';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import { logFunctionUsage } from '../../../store/slices/intelligenceSlice';
+import BreathingOrb from '../../../components/BreathingOrb';
 import colors from '../../../constants/colors';
 import { CanelaText, Archivo } from '../../../constants/fonts';
 
@@ -15,6 +16,9 @@ const PHASES = [
   { label: 'Hold', seconds: 4, tip: 'Keep only what feels comfortable.' },
   { label: 'Breathe out gently', seconds: 6, tip: 'Let your shoulders soften as you breathe out.' },
 ];
+// Each displayed count stays on screen longer than a real second — a slower,
+// calmer cadence than a literal 1s tick.
+const TICK_MS = 1400;
 
 interface Props {
   onBack: () => void;
@@ -50,7 +54,7 @@ export default function BreathingExercise({ onBack }: Props) {
         setPhaseIndex(next);
         setSeconds(PHASES[next].seconds);
       }
-    }, 1000);
+    }, TICK_MS);
     return () => clearTimeout(timeout);
   }, [screen, complete, phaseIndex, seconds, round]);
 
@@ -121,12 +125,7 @@ export default function BreathingExercise({ onBack }: Props) {
           <View style={styles.headerSpacer} />
         </View>
         <View style={styles.activeBody}>
-          <View style={styles.orbWrap}>
-            <View style={[styles.orbRing, { borderColor: colors.paper, opacity: 0.5 }]} />
-            <View style={[styles.orbMiddle, { borderColor: colors.paper }]}>
-              <View style={[styles.orbCore, { backgroundColor: colors.paper }]} />
-            </View>
-          </View>
+          <BreathingOrb style={styles.orbWrap} size={168} duration={4200} />
           <Text style={styles.completeHeading}>You made room for a breath.</Text>
           <Text style={styles.phaseTip}>Stay here for as long as you need.</Text>
           <TouchableOpacity style={[styles.outlineBtn, styles.outlineBtnWide]} onPress={onBack} activeOpacity={0.85}>
@@ -150,12 +149,7 @@ export default function BreathingExercise({ onBack }: Props) {
       </View>
 
       <View style={styles.activeBody}>
-        <View style={styles.orbWrap}>
-          <View style={[styles.orbRing, { borderColor: colors.paper, opacity: 0.5 }]} />
-          <View style={[styles.orbMiddle, { borderColor: colors.paper }]}>
-            <View style={[styles.orbCore, { backgroundColor: colors.sand }]} />
-          </View>
-        </View>
+        <BreathingOrb style={styles.orbWrap} size={168} duration={4200} active accentColor={colors.sand} />
 
         <Text style={styles.roundEyebrow}>ROUND {round} OF {ROUNDS}</Text>
         <Text style={styles.phaseLabel}>{phase.label}</Text>
@@ -298,31 +292,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
   },
   orbWrap: {
-    width: 168,
-    height: 168,
-    alignItems: 'center',
-    justifyContent: 'center',
     marginBottom: 28,
-  },
-  orbRing: {
-    position: 'absolute',
-    width: 154,
-    height: 154,
-    borderRadius: 77,
-    borderWidth: 1,
-  },
-  orbMiddle: {
-    width: 106,
-    height: 106,
-    borderRadius: 53,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  orbCore: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
   },
   roundEyebrow: {
     fontFamily: Archivo.SemiBold,
