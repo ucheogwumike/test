@@ -1,0 +1,31 @@
+diff --git a/node_modules/expo-web-browser/ios/WebAuthSession.swift b/node_modules/expo-web-browser/ios/WebAuthSession.swift
+index 5d32d0c..a55ba79 100644
+--- a/node_modules/expo-web-browser/ios/WebAuthSession.swift
++++ b/node_modules/expo-web-browser/ios/WebAuthSession.swift
+@@ -6,7 +6,25 @@ import AuthenticationServices
+ private class PresentationContextProvider: NSObject, ASWebAuthenticationPresentationContextProviding {
+   func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+     #if os(iOS)
+-    return UIApplication.shared.keyWindow ?? ASPresentationAnchor()
++    // UIApplication.shared.keyWindow is unreliable once the app adopts UIKit
++    // scene lifecycle (e.g. via react-native-uiscene-bridge on iOS 27 SDK
++    // builds) — it can return nil even though a real key window exists on the
++    // active UIWindowScene, which leaves ASWebAuthenticationSession anchored
++    // to a bare, scene-less window that never actually presents on screen.
++    if let keyWindow = UIApplication.shared.keyWindow {
++      return keyWindow
++    }
++    for scene in UIApplication.shared.connectedScenes {
++      guard let windowScene = scene as? UIWindowScene else { continue }
++      if let window = windowScene.windows.first(where: { $0.isKeyWindow }) {
++        return window
++      }
++    }
++    for scene in UIApplication.shared.connectedScenes {
++      guard let windowScene = scene as? UIWindowScene, let window = windowScene.windows.first else { continue }
++      return window
++    }
++    return ASPresentationAnchor()
+     #else
+     return NSApp.mainWindow ?? ASPresentationAnchor()
+     #endif

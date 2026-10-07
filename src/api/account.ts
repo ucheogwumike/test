@@ -59,7 +59,7 @@ export interface ChatSession {
 
 export const accountApi = {
   getProfile: () =>
-    apiClient.get<ApiEnvelope<{ user: User }>>('/api/account/v1/profile/information'),
+    apiClient.get<ApiEnvelope<{ user: User }>>('/api/account/v2/profile/information'),
 
   getChatHistory: () =>
     apiClient.get<{ success: boolean; count: number; data: { chats: ChatSession[] } }>(
