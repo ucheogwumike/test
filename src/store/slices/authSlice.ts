@@ -60,6 +60,24 @@ export const setAuthHeader = (token: string) => {
   apiClient.defaults.headers.common['Authorization'] = `Bearer ${token}`;
 };
 
+// Logs enough detail to hand to the backend team when an authenticated
+// request fails right after setAuthHeader — in particular this surfaces
+// whether the request was silently redirected (e.g. a v1 -> v2 307, which
+// iOS's URLSession follows by dropping the Authorization header), which
+// shows up here as a 401 with requestUrl containing "/v2/" even though the
+// client only ever requested a "/v1/" path.
+const logAuthRequestFailure = (label: string, error: any) => {
+  console.error(`[Auth] ${label} failed:`, {
+    requestedUrl: error?.config?.url,
+    finalUrl: error?.request?.responseURL,
+    status: error?.response?.status,
+    responseData: error?.response?.data,
+    sentAuthHeader: error?.config?.headers?.Authorization
+      ? `${String(error.config.headers.Authorization).slice(0, 20)}…`
+      : undefined,
+  });
+};
+
 const clearAuthHeader = () => {
   delete apiClient.defaults.headers.common['Authorization'];
 };
@@ -414,6 +432,7 @@ export const loginWithGoogle = createAsyncThunk<
       ]);
       return { token, session_id: sessionId ?? '', expires_in: 0, user, setupComplete };
     } catch (error: any) {
+      logAuthRequestFailure('Google sign-in (getProfile)', error);
       // Restore the previous token header if one existed so we don't silently break
       // an already-authenticated session (e.g. duplicate Linking event on Android)
       if (existingToken) setAuthHeader(existingToken);
@@ -497,6 +516,7 @@ export const loginWithApple = createAsyncThunk<
       ]);
       return { token, session_id: sessionId ?? '', expires_in: 0, user, setupComplete };
     } catch (error: any) {
+      logAuthRequestFailure('Apple sign-in (getProfile)', error);
       if (existingToken) setAuthHeader(existingToken);
       else clearAuthHeader();
       return rejectWithValue(error.response?.data?.message ?? 'Apple sign-in failed');

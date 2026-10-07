@@ -34,7 +34,7 @@ export interface ResetPasswordPayload {
 export const oauthApi = {
   getGoogleAuthUrl: () =>
     apiClient.get<ApiEnvelope<{ auth_url: string; state: string }>>(
-      '/api/auth/v1/connect/google',
+      '/api/auth/v2/connect/google',
       // { params: { redirect_uri: redirectUri } },
     ),
 
@@ -44,7 +44,7 @@ export const oauthApi = {
   // on .../auth/bridge (same as Google), never on /apple/authentication.
   getAppleAuthUrl: () =>
     apiClient.get<ApiEnvelope<{ auth_url: string; state: string }>>(
-      '/api/auth/v1/connect/apple',
+      '/api/auth/v2/connect/apple',
     ),
 
   // connectApple: (payload: ConnectApplePayload) =>
