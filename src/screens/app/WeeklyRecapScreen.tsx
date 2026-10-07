@@ -25,7 +25,7 @@ import { useResponsive } from '../../hooks/useResponsive';
 // ── Static recap data (matches this week's mockup) ─────────────────────────────
 // Slide copy (quotes/narratives) is still hard-coded — the backend has no field
 // for it. Energy, regulation, and reached-out slides are fed by the
-// /v1/reviel/weekly_reflection endpoint below; the cover date range prefers the
+// /v2/reviel/weekly_reflection endpoint below; the cover date range prefers the
 // API's week_start/week_end and falls back to a locally-computed range.
 
 const MONTHS = [

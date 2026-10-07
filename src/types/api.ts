@@ -103,7 +103,7 @@ export interface GooglePlayBlock {
 }
 
 /**
- * GET /api/account/v1/subscription/status — the cross-provider truth, and the
+ * GET /api/account/v2/subscription/status — the cross-provider truth, and the
  * gate every purchase entry point must check first.
  *
  * A user may hold at most one active subscription across all providers, so
@@ -143,7 +143,7 @@ export interface AppStoreBlock {
 
 // ─── Subscriptions: Google Play ──────────────────────────────────────────────
 
-/** GET /api/account/v1/google-play/status — the full Play-side entitlement. */
+/** GET /api/account/v2/google-play/status — the full Play-side entitlement. */
 export interface GooglePlayStatus {
   provider: 'google_play';
   plan: string;
@@ -161,7 +161,7 @@ export interface GooglePlayStatus {
 }
 
 /**
- * One entry from GET /api/account/v1/google-play/plans — the backend's mapping
+ * One entry from GET /api/account/v2/google-play/plans — the backend's mapping
  * of Play product IDs to plan keys and tiers.
  *
  * Note this keys a plan on `product_id` alone, which cannot distinguish two
@@ -175,7 +175,7 @@ export interface GooglePlayPlan {
 }
 
 /**
- * Body of POST /api/account/v1/google-play/verify. The token is the entire
+ * Body of POST /api/account/v2/google-play/verify. The token is the entire
  * request — the backend re-reads product, plan, expiry and renewal state from
  * the Play Developer API, so nothing the client could claim is trusted or even
  * accepted. It also acknowledges the purchase server-side, which is what stops
@@ -186,7 +186,7 @@ export interface GooglePlayVerifyPayload {
 }
 
 /**
- * Body of POST /api/account/v1/apple/verify. `jws_representation` is expo-iap's
+ * Body of POST /api/account/v2/apple/verify. `jws_representation` is expo-iap's
  * `purchase.purchaseToken` on iOS (the signed StoreKit 2 transaction) — the
  * backend re-verifies it against Apple directly, so nothing else the client
  * could send would be trusted. `transaction_id` is accepted as a fallback when

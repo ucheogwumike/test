@@ -62,10 +62,11 @@ export const setAuthHeader = (token: string) => {
 
 // Logs enough detail to hand to the backend team when an authenticated
 // request fails right after setAuthHeader — in particular this surfaces
-// whether the request was silently redirected (e.g. a v1 -> v2 307, which
-// iOS's URLSession follows by dropping the Authorization header), which
-// shows up here as a 401 with requestUrl containing "/v2/" even though the
-// client only ever requested a "/v1/" path.
+// whether the request was silently redirected (e.g. a 307, which iOS's
+// URLSession follows by dropping the Authorization header), which shows up
+// here as a 401 with requestUrl differing from the client's requested path.
+// (Previously this was a v1 -> v2 redirect; the client now requests /v2/
+// directly, but the same failure mode could recur behind any future redirect.)
 const logAuthRequestFailure = (label: string, error: any) => {
   console.error(`[Auth] ${label} failed:`, {
     requestedUrl: error?.config?.url,
@@ -539,7 +540,7 @@ export const logout = createAsyncThunk(
 );
 
 // Hard delete: permanently erases the authenticated user's account + all
-// their data via DELETE /api/account/v1/account/delete. Password-backed
+// their data via DELETE /api/account/v2/account/delete. Password-backed
 // accounts must re-confirm with their password; OAuth-only accounts send
 // {confirm: true} instead (see SettingsScreen for which one is chosen).
 // Resolves with the server's confirmation message so the caller can show it —

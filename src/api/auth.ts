@@ -48,45 +48,45 @@ export const oauthApi = {
     ),
 
   // connectApple: (payload: ConnectApplePayload) =>
-  //   apiClient.post<ApiEnvelope<LoginData>>('/api/auth/v1/connect/apple', payload),
+  //   apiClient.post<ApiEnvelope<LoginData>>('/api/auth/v2/connect/apple', payload),
 };
 
 console.log(apiClient.defaults.baseURL, apiClient.defaults.headers);
 
 export const authApi = {
   login: (payload: LoginPayload) =>
-    apiClient.post<ApiEnvelope<LoginData>>('/api/auth/v1/login', payload),
+    apiClient.post<ApiEnvelope<LoginData>>('/api/auth/v2/login', payload),
 
   register: (payload: RegisterPayload) =>
-    apiClient.post<ApiEnvelope<RegisterData>>('/api/auth/v1/register', {
+    apiClient.post<ApiEnvelope<RegisterData>>('/api/auth/v2/register', {
       role: 'user',
       ...payload,
     }),
 
   verifyCode: (code: string, verificationToken: string) =>
     apiClient.post<ApiEnvelope<VerifyData>>(
-      '/api/auth/v1/verify/user/authentication/code',
+      '/api/auth/v2/verify/user/authentication/code',
       { code },
       { headers: { Authorization: `Bearer ${verificationToken}` } },
     ),
 
   logout: (token: string) =>
     apiClient.post<ApiEnvelope>(
-      '/api/auth/v1/logout',
+      '/api/auth/v2/logout',
       {},
       { headers: { Authorization: `Bearer ${token}` } },
     ),
 
   resendVerificationCode: (verificationToken: string) =>
     apiClient.post<ApiEnvelope>(
-      '/api/auth/v1/verify/user/authentication/code/resend',
+      '/api/auth/v2/verify/user/authentication/code/resend',
       {},
       { headers: { Authorization: `Bearer ${verificationToken}` } },
     ),
 
   forgotPassword: (email: string) =>
-    apiClient.post<ApiEnvelope>('/api/auth/v1/forgot-password', { email }),
+    apiClient.post<ApiEnvelope>('/api/auth/v2/forgot-password', { email }),
 
   resetPassword: (payload: ResetPasswordPayload) =>
-    apiClient.post<ApiEnvelope>('/api/auth/v1/reset-password', payload),
+    apiClient.post<ApiEnvelope>('/api/auth/v2/reset-password', payload),
 };

@@ -1,6 +1,6 @@
 // Shape confirmed against the live backend (package/intelligence/handler/background/
 // util/functions/reviel_background_intelligence.py's build_two_layer_output): the
-// notification `reveal` (GET /api/notifications/v1/{ref_id}) is a JSON string ONLY
+// notification `reveal` (GET /api/notifications/v2/{ref_id}) is a JSON string ONLY
 // for reviel_checkin-sourced notifications; every other category's reveal (and the
 // lock_screen_line / push alert body, always) is plain text. The rich fields never
 // arrive in the push payload itself — only type + ref_id do — so this only ever runs

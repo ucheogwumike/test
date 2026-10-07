@@ -6,7 +6,7 @@ import type {
 
 export const intelligenceApi = {
   sendMessage: (message: string, user_id: string, chat_session_id?: string | null) =>
-    apiClient.post<IntelligenceResponse>('/api/intelligence/v1/reviel/intelligence', {
+    apiClient.post<IntelligenceResponse>('/api/intelligence/v2/reviel/intelligence', {
       message,
       user_id,
       ...(chat_session_id ? { chat_session_id } : {}),
@@ -17,7 +17,7 @@ export const intelligenceApi = {
   // the first sendMessage call above.
   newSession: (user_id: string) =>
     apiClient.post<{ success: boolean; chat_session_id: string }>(
-      '/api/intelligence/v1/reviel/session/new',
+      '/api/intelligence/v2/reviel/session/new',
       { user_id },
     ),
 
@@ -28,7 +28,7 @@ export const intelligenceApi = {
     user_id: string,
     data: { functions: string; time_fired: string; domain: string; payload: Record<string, unknown> },
   ) =>
-    apiClient.post('/api/intelligence/v1/reviel/functions/store', { user_id, data }),
+    apiClient.post('/api/intelligence/v2/reviel/functions/store', { user_id, data }),
 
   // Reflective pre-onboarding questionnaire (OnboardingChatScreen) — answers are
   // option letters ("A", "B", …) keyed by question number, arrays for
@@ -55,19 +55,19 @@ export const intelligenceApi = {
     apiClient.post<WowReflectionResponse>('/api/intelligence/v2/reviel/wow', { message }),
 
   runPreferenceAnalysis: () =>
-    apiClient.post<ApiEnvelope>('/api/companion/v1/reviel/preference/analysis'),
+    apiClient.post<ApiEnvelope>('/api/companion/v2/reviel/preference/analysis'),
 
   runTriggerAnalysis: () =>
-    apiClient.post<ApiEnvelope>('/api/companion/v1/reviel/trigger/analysis'),
+    apiClient.post<ApiEnvelope>('/api/companion/v2/reviel/trigger/analysis'),
 
   runCadenceAnalysis: (user_id: string, user_profession: string) =>
-    apiClient.post<ApiEnvelope>('/api/companion/v1/reviel/cadence/analysis', { user_id, user_profession }),
+    apiClient.post<ApiEnvelope>('/api/companion/v2/reviel/cadence/analysis', { user_id, user_profession }),
 
   // Last weekly_reflection persisted onto Profiles.meta_data by the weekly job —
   // does not re-run the analysis, just reads what's already stored.
   getWeeklyReflection: (user_id: string) =>
     apiClient.get<ApiEnvelope<{ data: WeeklyReflection; updated_at: string }>>(
-      '/api/companion/v1/reviel/weekly_reflection',
+      '/api/companion/v2/reviel/weekly_reflection',
       { params: { user_id } },
     ),
 
