@@ -1,0 +1,10 @@
+{
+  "name": "expo-spotify-remote",
+  "version": "1.0.0",
+  "description": "Spotify App Remote SDK bridge for Reviel (playback control)",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "peerDependencies": {
+    "expo-modules-core": "*"
+  }
+}

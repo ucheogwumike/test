@@ -280,6 +280,13 @@ export default function RootNavigator() {
         dispatch(fetchSpotifyStatus());
         notificationsApi.trigger('integration_connected', 'spotify').catch(() => {});
         dispatch(syncIntegrationMeta({ spotify: { connected: true } }));
+      } else if (url.startsWith('reviel://spotify-remote/callback')) {
+        // iOS-only step of the App Remote SDK's connect flow (src/lib/music/playback.ts) —
+        // the Spotify app redirects here with an access token after authorizeAndPlayURI.
+        // Android's built-in auth view never leaves the app, so this branch is a no-op there.
+        import('../../modules/spotify-remote/src').then(({ handleAuthRedirect }) => {
+          handleAuthRedirect(url);
+        }).catch(() => {});
       } else if (url.startsWith('reviel://auth/reset-password')) {
         // Signed-out flow — AuthNavigator isn't guaranteed to be mounted yet
         // (or, if it is, we don't have a nav ref to it here), so this only

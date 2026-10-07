@@ -18,3 +18,11 @@ export const GOOGLE_CLIENT_ID_ANDROID = 'YOUR_GOOGLE_ANDROID_CLIENT_ID.apps.goog
 export const GOOGLE_CLIENT_ID_WEB     = 'YOUR_GOOGLE_WEB_CLIENT_ID.apps.googleusercontent.com';
 
 export const APP_VERSION = '1.0.0';
+
+// App Remote SDK (native playback control — see src/lib/music/playback.ts).
+// Separate from the backend-mediated Spotify OAuth connection; this one
+// authorizes directly against the Spotify app on-device for app-remote-control.
+export const SPOTIFY_CLIENT_ID = process.env.EXPO_PUBLIC_SPOTIFY_CLIENT_ID ?? '';
+// Must be registered as a redirect URI for this client ID in the Spotify
+// Developer Dashboard. Uses the app's existing `reviel://` scheme (app.config.js).
+export const SPOTIFY_REMOTE_REDIRECT_URI = 'reviel://spotify-remote/callback';

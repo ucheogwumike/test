@@ -1,3 +1,4 @@
+import { AppState } from 'react-native';
 import AppsFlyer, { AFInAppEventType } from 'react-native-appsflyer';
 import { requestTrackingPermissionsAsync } from 'expo-tracking-transparency';
 import { APPSFLYER_DEV_KEY, APPSFLYER_IOS_APP_ID } from '../constants';
@@ -28,25 +29,46 @@ let started = false;
  *
  * Call once from the app root on mount — not from index.ts, which also runs
  * on headless background task launches where App never mounts.
+ *
+ * Gated on AppState being 'active': iOS can prewarm/launch the app into
+ * memory in the background before it's actually visible. Calling the ATT
+ * request during that window makes it resolve to .notDetermined with no UI
+ * ever shown, and it never retries — this was flagged in App Review
+ * (Guideline 2.1) as the ATT prompt being undetectable on device. Android has
+ * no ATT prompt and no equivalent prewarming concern, so that platform's
+ * initAppsFlyer() runs unconditionally instead.
  */
 export function initAppsFlyer() {
   if (started) return;
   started = true;
 
-  requestTrackingPermissionsAsync()
-    .catch(e => console.log('[AppsFlyer] ATT request failed', e))
-    .finally(() => {
-      if (!APPSFLYER_DEV_KEY) return;
+  const requestAtt = () => {
+    requestTrackingPermissionsAsync()
+      .catch(e => console.log('[AppsFlyer] ATT request failed', e))
+      .finally(() => {
+        if (!APPSFLYER_DEV_KEY) return;
 
-      AppsFlyer.init({ devKey: APPSFLYER_DEV_KEY, appId: APPSFLYER_IOS_APP_ID }).catch(e =>
-        console.log('[AppsFlyer] init failed', e),
-      );
+        AppsFlyer.init({ devKey: APPSFLYER_DEV_KEY, appId: APPSFLYER_IOS_APP_ID }).catch(e =>
+          console.log('[AppsFlyer] init failed', e),
+        );
 
-      AppsFlyer.enableDebug({ enabled: true }); // remove before shipping to production
-      AppsFlyer.registerSessionReadyListener(() => {
-        AppsFlyer.start().catch(e => console.log('[AppsFlyer] start failed', e));
+        AppsFlyer.enableDebug({ enabled: true }); // remove before shipping to production
+        AppsFlyer.registerSessionReadyListener(() => {
+          AppsFlyer.start().catch(e => console.log('[AppsFlyer] start failed', e));
+        });
       });
-    });
+  };
+
+  if (AppState.currentState === 'active') {
+    requestAtt();
+    return;
+  }
+  const sub = AppState.addEventListener('change', state => {
+    if (state === 'active') {
+      requestAtt();
+      sub.remove();
+    }
+  });
 }
 
 /** Fires an AppsFlyer in-app event. No-ops when the SDK hasn't been initialized (missing dev key). */

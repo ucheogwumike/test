@@ -203,6 +203,15 @@ const withAndroidPermissions = (config) => {
       manifest.queries.push({ package: [{ $: { 'android:name': 'com.android.vending' } }] });
     }
 
+    // Lets SpotifyAppRemote.isSpotifyInstalled() / connect() see the Spotify
+    // app under Android 11+ package-visibility filtering (modules/spotify-remote).
+    const alreadyQueriedSpotify = manifest.queries.some(
+      (q) => q.package?.[0]?.$?.['android:name'] === 'com.spotify.music',
+    );
+    if (!alreadyQueriedSpotify) {
+      manifest.queries.push({ package: [{ $: { 'android:name': 'com.spotify.music' } }] });
+    }
+
     return mod;
   });
 };
@@ -343,6 +352,10 @@ module.exports = {
         // independently validate/report on them, separate from whatever each
         // ad network reports through its own channel.
         NSAdvertisingAttributionReportEndpoint: 'https://appsflyer-skadnetwork.com/',
+        // Lets canOpenURL(spotify:) succeed, so modules/spotify-remote can
+        // detect whether the Spotify app is installed before attempting to
+        // connect to it (SPTAppRemote's App Remote SDK).
+        LSApplicationQueriesSchemes: ['spotify'],
       },
       associatedDomains: [
         'applinks:server.reviel.app',

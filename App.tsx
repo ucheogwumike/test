@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AppState, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 import {
@@ -30,24 +30,10 @@ export default function App() {
 
   // Only on actual mount — not index.ts, which also runs on headless
   // background task launches where this component never renders.
-  //
-  // Gated on AppState being 'active': iOS can prewarm/launch the app into
-  // memory in the background before it's actually visible. Calling the ATT
-  // request during that window makes it resolve to .notDetermined with no
-  // UI ever shown, and it never retries — this was flagged in App Review
-  // (Guideline 2.1) as the ATT prompt being undetectable on device.
+  // Platform-specific lifecycle gating (e.g. iOS ATT/prewarming) lives in
+  // appsflyer.ios.ts / appsflyer.android.ts, not here.
   useEffect(() => {
-    if (AppState.currentState === 'active') {
-      initAppsFlyer();
-      return;
-    }
-    const sub = AppState.addEventListener('change', state => {
-      if (state === 'active') {
-        initAppsFlyer();
-        sub.remove();
-      }
-    });
-    return () => sub.remove();
+    initAppsFlyer();
   }, []);
 
   if (!fontsLoaded) return null;

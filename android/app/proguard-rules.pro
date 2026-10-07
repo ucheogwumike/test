@@ -11,4 +11,8 @@
 -keep class com.swmansion.reanimated.** { *; }
 -keep class com.facebook.react.turbomodule.** { *; }
 
+# react-native-appsflyer + the Play Install Referrer library it bundles
+-keep class com.appsflyer.** { *; }
+-keep class com.android.installreferrer.** { *; }
+
 # Add any project specific keep options here:
