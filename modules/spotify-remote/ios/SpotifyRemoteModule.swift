@@ -21,6 +21,10 @@ import UIKit
 public class SpotifyRemoteModule: Module {
   private var appRemote: SPTAppRemote?
   private var connectPromise: Promise?
+  // SpotifyiOS's delegate protocols require NSObjectProtocol conformance, but
+  // ExpoModulesCore's `Module` is a plain Swift class (not an NSObject
+  // subclass), so it can't conform to them directly. This proxy stands in.
+  private lazy var delegateProxy = SpotifyRemoteDelegateProxy(module: self)
 
   private func isSpotifyAppInstalled() -> Bool {
     guard let url = URL(string: "spotify:") else { return false }
@@ -49,7 +53,7 @@ public class SpotifyRemoteModule: Module {
 
       let configuration = SPTConfiguration(clientID: clientId, redirectURL: redirectUrl)
       let remote = self.appRemote ?? SPTAppRemote(configuration: configuration, logLevel: .debug)
-      remote.delegate = self
+      remote.delegate = self.delegateProxy
       self.appRemote = remote
       self.connectPromise = promise
 
@@ -130,10 +134,10 @@ public class SpotifyRemoteModule: Module {
         promise.reject("ERR_NOT_CONNECTED", "Not connected to Spotify")
         return
       }
-      playerAPI.skipToNext { _, error in
+      playerAPI.skip(toNext: { _, error in
         if let error = error { promise.reject("ERR_SKIP", error.localizedDescription) }
         else { promise.resolve(true) }
-      }
+      })
     }
 
     AsyncFunction("skipPrevious") { (promise: Promise) in
@@ -141,10 +145,10 @@ public class SpotifyRemoteModule: Module {
         promise.reject("ERR_NOT_CONNECTED", "Not connected to Spotify")
         return
       }
-      playerAPI.skipToPrevious { _, error in
+      playerAPI.skip(toPrevious: { _, error in
         if let error = error { promise.reject("ERR_SKIP", error.localizedDescription) }
         else { promise.resolve(true) }
-      }
+      })
     }
 
     AsyncFunction("getCurrentTrack") { (promise: Promise) in
@@ -169,31 +173,55 @@ public class SpotifyRemoteModule: Module {
       "isPaused": state.isPaused,
     ]
   }
-}
 
-extension SpotifyRemoteModule: SPTAppRemoteDelegate {
-  public func appRemoteDidEstablishConnection(_ appRemote: SPTAppRemote) {
-    appRemote.playerAPI?.delegate = self
-    appRemote.playerAPI?.subscribeToPlayerState(nil)
+  fileprivate func handleConnectionEstablished(_ appRemote: SPTAppRemote) {
+    appRemote.playerAPI?.delegate = self.delegateProxy
+    appRemote.playerAPI?.subscribe(toPlayerState: nil)
 
     sendEvent("onConnectionStatusChanged", ["connected": true])
     connectPromise?.resolve(true)
     connectPromise = nil
   }
 
-  public func appRemote(_ appRemote: SPTAppRemote, didFailConnectionAttemptWithError error: Error?) {
+  fileprivate func handleConnectionFailed(_ error: Error?) {
     sendEvent("onConnectionStatusChanged", ["connected": false])
     connectPromise?.reject("ERR_CONNECT", error?.localizedDescription ?? "Failed to connect")
     connectPromise = nil
   }
 
-  public func appRemote(_ appRemote: SPTAppRemote, didDisconnectWithError error: Error?) {
+  fileprivate func handleDisconnected(_ error: Error?) {
     sendEvent("onConnectionStatusChanged", ["connected": false])
+  }
+
+  fileprivate func handlePlayerStateChanged(_ playerState: SPTAppRemotePlayerState) {
+    sendEvent("onPlayerStateChanged", Self.playerStateToDict(playerState))
   }
 }
 
-extension SpotifyRemoteModule: SPTAppRemotePlayerStateDelegate {
-  public func playerStateDidChange(_ playerState: SPTAppRemotePlayerState) {
-    sendEvent("onPlayerStateChanged", Self.playerStateToDict(playerState))
+/**
+ * Forwards SpotifyiOS's Objective-C delegate callbacks to the module. Needs
+ * to be its own NSObject subclass — see the comment on `delegateProxy` above.
+ */
+private class SpotifyRemoteDelegateProxy: NSObject, SPTAppRemoteDelegate, SPTAppRemotePlayerStateDelegate {
+  private weak var module: SpotifyRemoteModule?
+
+  init(module: SpotifyRemoteModule) {
+    self.module = module
+  }
+
+  func appRemoteDidEstablishConnection(_ appRemote: SPTAppRemote) {
+    module?.handleConnectionEstablished(appRemote)
+  }
+
+  func appRemote(_ appRemote: SPTAppRemote, didFailConnectionAttemptWithError error: Error?) {
+    module?.handleConnectionFailed(error)
+  }
+
+  func appRemote(_ appRemote: SPTAppRemote, didDisconnectWithError error: Error?) {
+    module?.handleDisconnected(error)
+  }
+
+  func playerStateDidChange(_ playerState: SPTAppRemotePlayerState) {
+    module?.handlePlayerStateChanged(playerState)
   }
 }
