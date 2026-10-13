@@ -1,5 +1,8 @@
 import { SPOTIFY_CLIENT_ID, SPOTIFY_REMOTE_REDIRECT_URI } from '../../constants';
 import type spotifyRemote from '../../../modules/spotify-remote/src';
+import type { SpotifyPlayerState, ConnectionStatus, SpotifyContentItem } from '../../../modules/spotify-remote/src';
+
+const NOOP_SUBSCRIPTION = { remove() {} };
 
 /**
  * Playback state/control (plan Section 21 / Phase 11), via Spotify's native
@@ -20,6 +23,12 @@ export interface MusicPlaybackService {
   skipNext(): Promise<void>;
   skipPrevious(): Promise<void>;
   getCurrentTrack(): Promise<{ trackName: string; artistName: string; isPaused: boolean } | null>;
+  onPlayerStateChanged(listener: (state: SpotifyPlayerState) => void): { remove(): void };
+  onConnectionStatusChanged(listener: (status: ConnectionStatus) => void): { remove(): void };
+  // "A mix of the user's recently played feed as well as personal
+  // recommendations" per Spotify's own docs — not a literal playlist list.
+  // Backs the Favorites tab in MusicLibrary.tsx.
+  getRecommendedContent(): Promise<SpotifyContentItem[]>;
 }
 
 const NOT_CONFIGURED = 'EXPO_PUBLIC_SPOTIFY_CLIENT_ID is not set — see .env';
@@ -86,5 +95,19 @@ export const musicPlaybackService: MusicPlaybackService = {
 
   async getCurrentTrack() {
     return requireNative()?.getCurrentTrack() ?? null;
+  },
+
+  onPlayerStateChanged(listener) {
+    return requireNative()?.addPlayerStateListener(listener) ?? NOOP_SUBSCRIPTION;
+  },
+
+  onConnectionStatusChanged(listener) {
+    return requireNative()?.addConnectionStatusListener(listener) ?? NOOP_SUBSCRIPTION;
+  },
+
+  async getRecommendedContent() {
+    const native = requireNative();
+    if (!native) throw new Error('Spotify App Remote native module is not built — see modules/spotify-remote');
+    return native.getRecommendedContent();
   },
 };

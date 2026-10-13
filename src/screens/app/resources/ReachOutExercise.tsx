@@ -203,7 +203,7 @@ export default function ReachOutExercise({ onBack, onVoiceNotes }: Props) {
             <Text style={styles.whiteBtnText}>Find the words</Text>
           </TouchableOpacity>
 
-          {/* {onVoiceNotes && (
+          {onVoiceNotes && (
             <>
               <View style={styles.orRow}>
                 <View style={styles.orLine} />
@@ -223,7 +223,7 @@ export default function ReachOutExercise({ onBack, onVoiceNotes }: Props) {
                 <Text style={styles.chevron}>›</Text>
               </TouchableOpacity>
             </>
-          )} */}
+          )}
         </ScrollView>
       </View>
     );

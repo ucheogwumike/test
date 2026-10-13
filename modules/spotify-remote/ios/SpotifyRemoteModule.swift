@@ -164,6 +164,29 @@ public class SpotifyRemoteModule: Module {
         promise.resolve(Self.playerStateToDict(state))
       }
     }
+
+    // "Favorites" (src/screens/app/resources/MusicLibrary.tsx) — Spotify's own
+    // description: "a mix of the user's recently played feed as well as
+    // personal recommendations." Not a literal list of the user's playlists
+    // (there's no App Remote call for that — see the Playlists tab, which is
+    // backend-sourced instead). Requires Spotify client >= 8.4.75.
+    AsyncFunction("getRecommendedContent") { (promise: Promise) in
+      guard let contentAPI = self.appRemote?.contentAPI else {
+        promise.reject("ERR_NOT_CONNECTED", "Not connected to Spotify")
+        return
+      }
+      contentAPI.fetchRecommendedContentItems(forType: SPTAppRemoteContentTypeDefault, flattenContainers: true) { result, error in
+        if let error = error {
+          promise.reject("ERR_CONTENT", error.localizedDescription)
+          return
+        }
+        guard let items = result as? [SPTAppRemoteContentItem] else {
+          promise.resolve([[String: Any]]())
+          return
+        }
+        promise.resolve(items.map(Self.contentItemToDict))
+      }
+    }
   }
 
   private static func playerStateToDict(_ state: SPTAppRemotePlayerState) -> [String: Any] {
@@ -171,6 +194,16 @@ public class SpotifyRemoteModule: Module {
       "trackName": state.track.name,
       "artistName": state.track.artist.name,
       "isPaused": state.isPaused,
+    ]
+  }
+
+  private static func contentItemToDict(_ item: SPTAppRemoteContentItem) -> [String: Any] {
+    [
+      "uri": item.uri,
+      "title": item.title ?? "",
+      "subtitle": item.subtitle ?? "",
+      "isPlayable": item.isPlayable,
+      "isContainer": item.isContainer,
     ]
   }
 

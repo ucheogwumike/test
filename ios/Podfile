@@ -61,6 +61,8 @@ $AppsFlyerPurchaseConnector=false
     :privacy_file_aggregation_enabled => podfile_properties['apple.privacyManifestAggregationEnabled'] != 'false',
   )
 
+  pod 'React-Core/DevSupport', :path => "#{config[:reactNativePath]}/"
+
   post_install do |installer|
     react_native_post_install(
       installer,
@@ -68,6 +70,56 @@ $AppsFlyerPurchaseConnector=false
       :mac_catalyst_enabled => false,
       :ccache_enabled => ccache_enabled?(podfile_properties),
     )
+
+    fmt_header = File.join(installer.sandbox.root, 'fmt', 'include', 'fmt', 'format-inl.h')
+    if File.exist?(fmt_header)
+      contents = File.read(fmt_header)
+      patched = contents.gsub(/FMT_STRING\((".*?")\)/, '\1')
+      if patched != contents
+        File.chmod(0644, fmt_header)
+        File.write(fmt_header, patched)
+      end
+    end
+
+    # SpotifyiOS.xcframework is a DYNAMIC framework (confirmed via a launch
+    # crash: "Library not loaded: @rpath/SpotifyiOS.framework/SpotifyiOS"),
+    # so beyond the FRAMEWORK_SEARCH_PATHS/OTHER_LDFLAGS in
+    # ExpoSpotifyRemote.podspec (needed just to compile/link), it also has
+    # to be physically copied into reviel.app/Frameworks at build time.
+    # CocoaPods only auto-generates that embed step for pods under
+    # `use_frameworks!`, which this Podfile doesn't use (everything else is
+    # statically linked) — react-native itself works around the same gap
+    # for its own prebuilt dynamic frameworks via react_native_post_install
+    # above, which is hand-written for exactly React/ReactNativeDependencies/
+    # hermes and doesn't know about ours. So this adds the same kind of
+    # explicit embed step, scoped to this one framework.
+    installer.aggregate_targets.each do |aggregate_target|
+      next unless aggregate_target.pod_targets.any? { |pt| pt.pod_name == 'ExpoSpotifyRemote' }
+      phase_name = 'Embed SpotifyiOS.framework'
+      changed = false
+      aggregate_target.user_targets.each do |user_target|
+        next if user_target.shell_script_build_phases.any? { |p| p.name == phase_name }
+        phase = user_target.new_shell_script_build_phase(phase_name)
+        phase.shell_script = <<~SH
+          SRC_ROOT_SPOTIFY="${PODS_ROOT}/../../modules/spotify-remote/ios/vendor/SpotifyiOS.xcframework"
+          if [ "$PLATFORM_NAME" = "iphonesimulator" ]; then
+            SLICE="ios-arm64_x86_64-simulator"
+          else
+            SLICE="ios-arm64"
+          fi
+          FRAMEWORK_SRC="$SRC_ROOT_SPOTIFY/$SLICE/SpotifyiOS.framework"
+          DEST_DIR="${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}"
+          mkdir -p "$DEST_DIR"
+          rsync -a --delete "$FRAMEWORK_SRC/" "$DEST_DIR/SpotifyiOS.framework/"
+          if [ -n "$EXPANDED_CODE_SIGN_IDENTITY" ]; then
+            /usr/bin/codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" --preserve-metadata=identifier,entitlements,flags "$DEST_DIR/SpotifyiOS.framework"
+          fi
+        SH
+        phase.shell_path = '/bin/sh'
+        changed = true
+      end
+      aggregate_target.user_project.save if changed
+    end
 
     # Xcode only supports deployment targets >= 15.0; some pods still declare
     # older ones (e.g. 13.4). Raise them to the app's minimum.

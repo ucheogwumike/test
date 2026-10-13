@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity,
-  StyleSheet, ActivityIndicator, AppState,
+  StyleSheet, ActivityIndicator, AppState, Platform,
 } from 'react-native';
 import { SpotifyLogo, MusicNotes, YoutubeLogo, Headphones, type IconProps as PhosphorIconProps } from 'phosphor-react-native';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
@@ -10,6 +10,11 @@ import {
   connectSpotify,
   disconnectSpotify,
   fetchSpotifyStatus,
+  connectAppleMusic,
+  disconnectItunes,
+  connectYoutubeMusic,
+  disconnectYoutubeMusic,
+  fetchYoutubeMusicStatus,
 } from '../../../store/slices/integrationsSlice';
 import GlassHeader from '../../../components/GlassHeader';
 import AppModal from '../../../components/AppModal';
@@ -18,9 +23,10 @@ import colors from '../../../constants/colors';
 import { CanelaText, Archivo } from '../../../constants/fonts';
 
 type IconComp = React.FC<PhosphorIconProps>;
+type MusicKey = 'spotify' | 'apple' | 'youtube' | 'audiomack';
 
 interface MusicOption {
-  key: string;
+  key: MusicKey;
   Icon: IconComp;
   iconColor: string;
   bgColor: string;
@@ -43,7 +49,10 @@ const MUSIC_OPTIONS: MusicOption[] = [
     iconColor: '#fc3c44',
     bgColor: 'rgba(252,60,68,0.2)',
     title: 'Apple Music',
-    available: false,
+    // MusicKit/SKCloudServiceController (modules/apple-music) has no Android
+    // equivalent — Apple Music is iOS-only here, same as App Remote is
+    // Spotify-only in spirit (each provider's native capability differs).
+    available: Platform.OS === 'ios',
   },
   {
     key: 'youtube',
@@ -51,7 +60,7 @@ const MUSIC_OPTIONS: MusicOption[] = [
     iconColor: '#FF0000',
     bgColor: 'rgba(255,0,0,0.2)',
     title: 'Youtube Music',
-    available: false,
+    available: true,
   },
   {
     key: 'audiomack',
@@ -65,23 +74,43 @@ const MUSIC_OPTIONS: MusicOption[] = [
 
 export default function ChooseMusicAppScreen({ navigate, goBack }: SettingsNavProps) {
   const dispatch = useAppDispatch();
-  const spotify  = useAppSelector(s => s.integrations.spotify);
+  const spotify      = useAppSelector(s => s.integrations.spotify);
+  const itunes       = useAppSelector(s => s.integrations.itunes);
+  const youtubeMusic = useAppSelector(s => s.integrations.youtubeMusic);
 
-  const [connecting, setConnecting] = useState(false);
-  const [pending,    setPending]    = useState<{ key: string; label: string } | null>(null);
+  const [connectingSpotify, setConnectingSpotify] = useState(false);
+  const [connectingYoutube, setConnectingYoutube] = useState(false);
+  const [connectingApple,   setConnectingApple]   = useState(false);
+  const [pending, setPending] = useState<{ key: MusicKey; label: string } | null>(null);
 
-  const wasConnecting = useRef(false);
+  // Spotify and YouTube Music both leave the app for OAuth (browser / Google
+  // consent) and return via deep link — catch the AppState transition back to
+  // re-check status. Apple Music's MusicKit authorization resolves in-process
+  // (no app-switch), so it doesn't need this.
+  const wasConnectingSpotify = useRef(false);
+  const wasConnectingYoutube = useRef(false);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', async (state) => {
-      if (state === 'active' && wasConnecting.current) {
-        wasConnecting.current = false;
-        setConnecting(false);
+      if (state !== 'active') return;
+      if (wasConnectingSpotify.current) {
+        wasConnectingSpotify.current = false;
+        setConnectingSpotify(false);
         const result = await dispatch(fetchSpotifyStatus());
-        const nowConnected = result.payload === true;
-        if (nowConnected) {
+        if (result.payload === true) {
           navigate('integration-success', {
             title: 'Spotify Connected',
+            desc: "Reviel will now track your listening patterns to understand your mood and energy levels.",
+          });
+        }
+      }
+      if (wasConnectingYoutube.current) {
+        wasConnectingYoutube.current = false;
+        setConnectingYoutube(false);
+        const result = await dispatch(fetchYoutubeMusicStatus());
+        if ((result.payload as any)?.connected) {
+          navigate('integration-success', {
+            title: 'YouTube Music Connected',
             desc: "Reviel will now track your listening patterns to understand your mood and energy levels.",
           });
         }
@@ -92,17 +121,47 @@ export default function ChooseMusicAppScreen({ navigate, goBack }: SettingsNavPr
 
   const confirmDisconnect = () => {
     if (pending?.key === 'spotify') dispatch(disconnectSpotify());
+    else if (pending?.key === 'apple') dispatch(disconnectItunes());
+    else if (pending?.key === 'youtube') dispatch(disconnectYoutubeMusic());
     setPending(null);
   };
 
   const handleSpotifyConnect = async () => {
-    setConnecting(true);
-    wasConnecting.current = true;
+    setConnectingSpotify(true);
+    wasConnectingSpotify.current = true;
     const result = await dispatch(connectSpotify());
     if ((result as any).meta?.requestStatus === 'rejected') {
-      setConnecting(false);
-      wasConnecting.current = false;
+      setConnectingSpotify(false);
+      wasConnectingSpotify.current = false;
     }
+  };
+
+  const handleYoutubeConnect = async () => {
+    setConnectingYoutube(true);
+    wasConnectingYoutube.current = true;
+    const result = await dispatch(connectYoutubeMusic());
+    if ((result as any).meta?.requestStatus === 'rejected') {
+      setConnectingYoutube(false);
+      wasConnectingYoutube.current = false;
+    }
+  };
+
+  const handleAppleConnect = async () => {
+    setConnectingApple(true);
+    const result = await dispatch(connectAppleMusic());
+    setConnectingApple(false);
+    if ((result as any).meta?.requestStatus === 'fulfilled') {
+      navigate('integration-success', {
+        title: 'Apple Music Connected',
+        desc: "Reviel will now track your listening patterns to understand your mood and energy levels.",
+      });
+    }
+  };
+
+  const handleConnect = (key: MusicKey) => {
+    if (key === 'spotify') return handleSpotifyConnect();
+    if (key === 'youtube') return handleYoutubeConnect();
+    if (key === 'apple')   return handleAppleConnect();
   };
 
   return (
@@ -119,9 +178,14 @@ export default function ChooseMusicAppScreen({ navigate, goBack }: SettingsNavPr
 
         <View style={styles.list}>
           {MUSIC_OPTIONS.map((option, i) => {
-            const isSpotify   = option.key === 'spotify';
-            const isConnected = isSpotify && spotify.connected;
-            const isLoading   = isSpotify && (spotify.isLoading || connecting);
+            const isConnected =
+              option.key === 'spotify' ? spotify.connected :
+              option.key === 'apple'   ? itunes.connected :
+              option.key === 'youtube' ? youtubeMusic.connected : false;
+            const isLoading =
+              option.key === 'spotify' ? (spotify.isLoading || connectingSpotify) :
+              option.key === 'apple'   ? (itunes.isLoading || connectingApple) :
+              option.key === 'youtube' ? (youtubeMusic.isLoading || connectingYoutube) : false;
 
             return (
               <View key={option.key} style={styles.row}>
@@ -153,7 +217,7 @@ export default function ChooseMusicAppScreen({ navigate, goBack }: SettingsNavPr
                   ) : (
                     <TouchableOpacity
                       style={styles.connectBtn}
-                      onPress={isSpotify ? handleSpotifyConnect : undefined}
+                      onPress={() => handleConnect(option.key)}
                       activeOpacity={0.7}
                     >
                       <Text style={styles.connectText}>Connect</Text>

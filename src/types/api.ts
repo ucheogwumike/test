@@ -38,6 +38,7 @@ export interface ConnectedIntegrationsMeta {
   calendar?: { connected: boolean; sources?: ('api' | 'apple_calendar' | 'outlook_calendar')[] };
   spotify?: { connected: boolean };
   itunes?: { connected: boolean };
+  youtube_music?: { connected: boolean };
   screen_time?: { connected: boolean };
 }
 
@@ -417,6 +418,34 @@ export interface SpotifyListeningData {
   recently_played: SpotifyTrack[];
   top_tracks: SpotifyTrack[];
   top_artists: SpotifyArtist[];
+}
+
+// Proposed shape for GET /api/account/v2/connect/spotify/playlists — not yet
+// built on the backend. See src/api/account.ts's spotifyApi.getPlaylists.
+export interface SpotifyPlaylist {
+  id: string;
+  name: string;
+  description?: string;
+  image_url?: string;
+  tracks_count: number;
+  uri: string;
+}
+
+// ─── Apple Music (iTunes) ──────────────────────────────────────────────────────
+
+// Best-effort shape for GET /api/account/v2/connect/itunes/listening — not yet
+// confirmed against a real response (unlike Spotify's, which was verified live
+// on-device). Mirrors Spotify's track/artist shape since both ultimately come
+// from this same backend's conventions.
+export interface AppleMusicTrack {
+  track: string;
+  artists: string[];
+  played_at?: string;
+}
+
+export interface AppleMusicListeningData {
+  recently_played: AppleMusicTrack[];
+  heavy_rotation: AppleMusicTrack[];
 }
 
 // ─── Presence ─────────────────────────────────────────────────────────────────

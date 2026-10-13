@@ -1,7 +1,10 @@
 export * from './types';
+export * from './providers';
 export * from './scoring';
 export * from './snapshotStore';
 export * from './aggregation';
+export * from './sync';
+export * from './insights';
 export * from './recommendations';
 export * from './playback';
 export { useMusicEngineSync } from './useMusicEngineSync';

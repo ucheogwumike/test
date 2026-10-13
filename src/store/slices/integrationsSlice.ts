@@ -8,6 +8,7 @@ import {
   appleCalendarApi,
   outlookCalendarApi,
   itunesApi,
+  youtubeMusicApi,
   weatherApi,
   notificationsApi,
 } from '../../api/account';
@@ -36,10 +37,24 @@ import type {
   MeetingDensity,
   WeatherData,
   SpotifyListeningData,
+  AppleMusicListeningData,
 } from '../../types/api';
 
 const HEALTH_SOURCE_KEY = 'reviel_health_source';
 export type HealthSource = 'api' | 'health_connect' | 'healthkit';
+
+// Apple Music's native module (modules/apple-music) is iOS-only — requiring it
+// statically at module load time would crash Android (expo-module.config.json
+// scopes it to platforms: ["ios"], so the module simply doesn't exist there).
+// Lazy + defensive, same pattern as src/lib/music/playback.ts's requireNative().
+function requireAppleMusicNative(): typeof import('../../../modules/apple-music/src') | null {
+  if (Platform.OS !== 'ios') return null;
+  try {
+    return require('../../../modules/apple-music/src');
+  } catch {
+    return null;
+  }
+}
 
 export type { CalendarSource };
 
@@ -86,6 +101,10 @@ interface IntegrationsState {
   };
   itunes: ServiceState & {
     developerToken: string | null;
+    listening: AppleMusicListeningData | null;
+  };
+  youtubeMusic: ServiceState & {
+    channelTitle: string | null;
   };
   weather: {
     current: WeatherData | null;
@@ -105,7 +124,8 @@ const initialState: IntegrationsState = {
   googleHealth: { ...serviceBase(), hrv: null, heartRate: null, steps: null, todaySteps: null, sleep: null, sleepBaseline: null, hrvHistory: [], restingHRHistory: [], sleepDaily: [], stepCurve: [], source: null, dataOrigins: [], primaryOrigin: null },
   spotify:      { ...serviceBase(), listening: null },
   calendar:     { ...serviceBase(), meetings: [], todayMeetings: [], workDetails: null, meetingDensity: null, afterHours: [], todayAfterHours: [], sources: [] },
-  itunes:       { ...serviceBase(), developerToken: null },
+  itunes:       { ...serviceBase(), developerToken: null, listening: null },
+  youtubeMusic: { ...serviceBase(), channelTitle: null },
   weather:      { current: null, cached: null, isLoading: false, error: null },
 };
 
@@ -451,8 +471,10 @@ export const fetchSpotifyListening = createAsyncThunk<SpotifyListeningData>(
   async (_, { rejectWithValue }) => {
     try {
       const { data } = await spotifyApi.getListeningData();
+      console.log('[DEBUG-LISTENING]', JSON.stringify(data));
       return data.data as SpotifyListeningData;
     } catch (e: any) {
+      console.log('[DEBUG-LISTENING] error', JSON.stringify(e?.response?.data ?? e?.message ?? e));
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
   },
@@ -691,6 +713,99 @@ export const disconnectItunes = createAsyncThunk(
   },
 );
 
+export const fetchItunesListening = createAsyncThunk<AppleMusicListeningData>(
+  'integrations/itunes/listening',
+  async (_, { rejectWithValue }) => {
+    try {
+      const { data } = await itunesApi.getListeningData();
+      return data.data as AppleMusicListeningData;
+    } catch (e: any) {
+      return rejectWithValue(e.response?.data?.message ?? 'Failed');
+    }
+  },
+);
+
+// Orchestrates the full Apple Music connect flow — request MusicKit
+// authorization, fetch the backend's developer token, trade it for a user
+// token on-device (SKCloudServiceController, modules/apple-music), then hand
+// that user token to the backend (connectItunes). iOS only.
+export const connectAppleMusic = createAsyncThunk(
+  'integrations/itunes/connectAppleMusic',
+  async (_, { dispatch, rejectWithValue }) => {
+    const native = requireAppleMusicNative();
+    if (!native) return rejectWithValue('Apple Music is only available on iOS');
+    try {
+      const authorized = await native.requestAuthorization();
+      if (!authorized) return rejectWithValue('Apple Music access was not granted');
+
+      const devTokenResult = await dispatch(fetchItunesDeveloperToken());
+      if (fetchItunesDeveloperToken.rejected.match(devTokenResult)) {
+        return rejectWithValue(devTokenResult.payload as string);
+      }
+      const developerToken = devTokenResult.payload as string;
+
+      const userToken = await native.requestUserToken(developerToken);
+      const connectResult = await dispatch(connectItunes({ user_token: userToken }));
+      if (connectItunes.rejected.match(connectResult)) {
+        return rejectWithValue(connectResult.payload as string);
+      }
+      // No 'apple_music' tag in notificationsApi.trigger's integration enum yet
+      // (calendar | health | spotify) — omitting rather than mislabeling it.
+      notificationsApi.trigger('integration_connected').catch(() => {});
+    } catch (e: any) {
+      return rejectWithValue(e?.message ?? 'Failed to connect Apple Music');
+    }
+  },
+);
+
+// ─── YouTube Music thunks ─────────────────────────────────────────────────────
+// Google OAuth, same Linking-based pattern as Calendar/Health's 'api' source —
+// no native module needed. No listening-history API (see youtubeMusicApi's
+// comment in account.ts): numbers only ever arrive via the shared
+// POST /music/sync the on-device engine already pushes to.
+
+export const fetchYoutubeMusicStatus = createAsyncThunk<{ connected: boolean; channelTitle: string | null }>(
+  'integrations/youtubeMusic/status',
+  async (_, { rejectWithValue }) => {
+    try {
+      const { data } = await youtubeMusicApi.getStatus();
+      return {
+        connected: data.data?.is_connected ?? false,
+        channelTitle: data.data?.channel_title ?? null,
+      };
+    } catch (e: any) {
+      return rejectWithValue(e.response?.data?.message ?? 'Failed');
+    }
+  },
+);
+
+export const connectYoutubeMusic = createAsyncThunk(
+  'integrations/youtubeMusic/connect',
+  async (_, { rejectWithValue }) => {
+    try {
+      const { data } = await youtubeMusicApi.initiate();
+      await Linking.openURL(data.data!.auth_url);
+    } catch (e: any) {
+      return rejectWithValue(e.response?.data?.message ?? 'Failed to open YouTube Music auth');
+    }
+  },
+);
+
+export const disconnectYoutubeMusic = createAsyncThunk(
+  'integrations/youtubeMusic/disconnect',
+  async (_, { rejectWithValue, dispatch }) => {
+    try {
+      await youtubeMusicApi.disconnect();
+      // No 'youtube_music' tag in notificationsApi.trigger's integration enum yet
+      // (calendar | health | spotify) — omitting rather than mislabeling it.
+      notificationsApi.trigger('integration_disconnected').catch(() => {});
+      dispatch(syncIntegrationMeta({ youtube_music: { connected: false } }));
+    } catch (e: any) {
+      return rejectWithValue(e.response?.data?.message ?? 'Failed');
+    }
+  },
+);
+
 // ─── Weather thunks ───────────────────────────────────────────────────────────
 
 export const fetchCurrentWeather = createAsyncThunk<WeatherData, { lat: number; lon: number }>(
@@ -824,7 +939,7 @@ const integrationsSlice = createSlice({
   reducers: {
     clearIntegrationError: (
       state,
-      action: PayloadAction<'googleHealth' | 'spotify' | 'calendar' | 'itunes' | 'weather'>,
+      action: PayloadAction<'googleHealth' | 'spotify' | 'calendar' | 'itunes' | 'youtubeMusic' | 'weather'>,
     ) => {
       state[action.payload].error = null;
     },
@@ -947,7 +1062,27 @@ const integrationsSlice = createSlice({
 
       .addCase(fetchItunesDeveloperToken.fulfilled, (s, a) => { s.itunes.developerToken = a.payload; })
       .addCase(connectItunes.fulfilled,             (s) => { s.itunes.connected = true; })
-      .addCase(disconnectItunes.fulfilled,          (s) => { s.itunes.connected = false; s.itunes.developerToken = null; })
+      .addCase(disconnectItunes.fulfilled,          (s) => { s.itunes.connected = false; s.itunes.developerToken = null; s.itunes.listening = null; })
+
+      .addCase(fetchItunesListening.pending,   (s) => { s.itunes.isLoading = true;  s.itunes.error = null; })
+      .addCase(fetchItunesListening.fulfilled, (s, a) => { s.itunes.isLoading = false; s.itunes.listening = a.payload; })
+      .addCase(fetchItunesListening.rejected,  (s, a) => { s.itunes.isLoading = false; s.itunes.error = a.payload as string; })
+
+      .addCase(connectAppleMusic.pending,   (s) => { s.itunes.isLoading = true;  s.itunes.error = null; })
+      .addCase(connectAppleMusic.fulfilled, (s) => { s.itunes.isLoading = false; s.itunes.connected = true; })
+      .addCase(connectAppleMusic.rejected,  (s, a) => { s.itunes.isLoading = false; s.itunes.error = a.payload as string; })
+
+      // ── YouTube Music ──────────────────────────────────────────────────────
+      .addCase(fetchYoutubeMusicStatus.pending,   (s) => { s.youtubeMusic.isLoading = true;  s.youtubeMusic.error = null; })
+      .addCase(fetchYoutubeMusicStatus.fulfilled, (s, a) => {
+        s.youtubeMusic.isLoading = false;
+        s.youtubeMusic.connected = a.payload.connected;
+        s.youtubeMusic.channelTitle = a.payload.channelTitle;
+      })
+      .addCase(fetchYoutubeMusicStatus.rejected,  (s, a) => { s.youtubeMusic.isLoading = false; s.youtubeMusic.error = a.payload as string; })
+
+      .addCase(connectYoutubeMusic.rejected, (s, a) => { s.youtubeMusic.error = a.payload as string; })
+      .addCase(disconnectYoutubeMusic.fulfilled, (s) => { s.youtubeMusic.connected = false; s.youtubeMusic.channelTitle = null; })
 
       // ── Weather ────────────────────────────────────────────────────────────
       .addCase(fetchCurrentWeather.pending,   (s) => { s.weather.isLoading = true;  s.weather.error = null; })

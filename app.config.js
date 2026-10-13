@@ -260,6 +260,89 @@ const withPodfileModularHeaders = (config) => {
   ]);
 };
 
+// expo-dev-launcher's own podspec declares a bare `React-Core` dependency,
+// which CocoaPods resolves to React-Core/Default only — React-Core's podspec
+// explicitly excludes React/DevSupport/** from that default subspec. But
+// EXDevLauncherController.m (inside expo-dev-launcher) uses
+// RCTPackagerConnection, which only exists in DevSupport. Without this, any
+// build fails at link time: "Undefined symbols... _OBJC_CLASS_$_RCTPackagerConnection".
+// An upstream gap in expo-dev-launcher's podspec, not this project — Podfile
+// is regenerated on every prebuild, so this has to be injected via plugin.
+const withReactCoreDevSupportPod = (config) => {
+  return withDangerousMod(config, [
+    'ios',
+    async (mod) => {
+      const podfilePath = path.join(mod.modRequest.platformProjectRoot, 'Podfile');
+      let contents = fs.readFileSync(podfilePath, 'utf-8');
+
+      if (!contents.includes("React-Core/DevSupport")) {
+        contents = contents.replace(
+          /(:privacy_file_aggregation_enabled[^\n]*\n\s*\)\n)/,
+          // Trailing slash matters: use_react_native!'s own internal
+          // React-Core/RCTWebSocket declaration resolves to
+          // '../node_modules/react-native/' (with the slash) — without
+          // matching it exactly, CocoaPods treats this as a different
+          // "source" for the same pod and refuses to install at all
+          // ("multiple dependencies with different sources for `React-Core`").
+          "$1\n  pod 'React-Core/DevSupport', :path => \"#{config[:reactNativePath]}/\"\n"
+        );
+        fs.writeFileSync(podfilePath, contents);
+      }
+
+      return mod;
+    },
+  ]);
+};
+
+// With ios.buildReactNativeFromSource=true, CocoaPods compiles the `fmt`
+// pod (11.0.2, vendored by glog/react-native) from source instead of using
+// the prebuilt RNCore binary. This Xcode/Clang toolchain's __cpp_consteval
+// detection is buggy for fmt 11.0.2's FMT_STRING-wrapped literals, so
+// glog's own calls like `fmt::format_to(it, FMT_STRING("{}{}"), message,
+// SEP)` fail with "call to consteval function ... is not a constant
+// expression" (ios/Pods/fmt/include/fmt/format-inl.h). fmt's own header
+// unconditionally #defines FMT_USE_CONSTEVAL based on compiler detection,
+// so a command-line -D override is silently discarded — the only way to
+// disable the consteval path for these specific calls is to strip the
+// FMT_STRING(...) wrapper from the literals in the vendored header itself
+// (it only enables fmt's compile-time format validation; dropping it just
+// falls back to runtime parsing for these internal glog diagnostic
+// strings). Podfile is regenerated on every prebuild, so this has to be
+// injected via plugin, and it has to re-patch the header after every pod
+// install since CocoaPods re-vendors it from the podspec each time.
+const withFmtConstevalFix = (config) => {
+  return withDangerousMod(config, [
+    'ios',
+    async (mod) => {
+      const podfilePath = path.join(mod.modRequest.platformProjectRoot, 'Podfile');
+      let contents = fs.readFileSync(podfilePath, 'utf-8');
+
+      if (!contents.includes('format-inl.h')) {
+        const rubySnippet = [
+          "    fmt_header = File.join(installer.sandbox.root, 'fmt', 'include', 'fmt', 'format-inl.h')",
+          "    if File.exist?(fmt_header)",
+          "      fmt_contents = File.read(fmt_header)",
+          String.raw`      fmt_patched = fmt_contents.gsub(/FMT_STRING\((".*?")\)/, '\1')`,
+          "      if fmt_patched != fmt_contents",
+          "        File.chmod(0644, fmt_header)",
+          "        File.write(fmt_header, fmt_patched)",
+          "      end",
+          "    end",
+          "",
+          "    ",
+        ].join('\n');
+        contents = contents.replace(
+          /(# Xcode only supports deployment targets[^\n]*\n)/,
+          `${rubySnippet}$1`
+        );
+        fs.writeFileSync(podfilePath, contents);
+      }
+
+      return mod;
+    },
+  ]);
+};
+
 // react-native-appsflyer's own android/build.gradle pins its kotlin-stdlib
 // dependency to a hardcoded fallback (2.4.10, a much newer Kotlin release
 // than this project's compiler) whenever the `kotlin_stdlib_version` root
@@ -319,14 +402,14 @@ module.exports = {
     name: 'reviel',
     slug: 'reviel',
     scheme: 'reviel',
-    version: '2.0.0',
+    version: '2.0.1',
     orientation: 'default',
     icon: './assets/icon.png',
     userInterfaceStyle: 'light',
     ios: {
       supportsTablet: true,
       bundleIdentifier: 'com.reviel.ios',
-      buildNumber: '13',
+      buildNumber: '14',
       googleServicesFile: './GoogleService-Info.plist',
       usesAppleSignIn: true,
       config: {
@@ -356,6 +439,10 @@ module.exports = {
         // detect whether the Spotify app is installed before attempting to
         // connect to it (SPTAppRemote's App Remote SDK).
         LSApplicationQueriesSchemes: ['spotify'],
+        // Required by SKCloudServiceController.requestAuthorization()
+        // (modules/apple-music) — without it the authorization prompt crashes
+        // the app instead of showing, same pattern as the other usage strings here.
+        NSAppleMusicUsageDescription: 'Reviel reads your Apple Music listening history to understand your mood and energy levels.',
       },
       associatedDomains: [
         'applinks:server.reviel.app',
@@ -365,7 +452,7 @@ module.exports = {
       ],
     },
     android: {
-      versionCode: 21,
+      versionCode: 22,
       minSdkVersion: 26,
       // minSdk 26 means every device uses the adaptive icon, so this block —
       // not `icon` — is what actually shows in the launcher.
@@ -492,6 +579,8 @@ module.exports = {
       withMinSdkVersion26,
       withReleaseSigning,
       withPodfileModularHeaders,
+      withReactCoreDevSupportPod,
+      withFmtConstevalFix,
     ],
     extra: {
       apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://server.reviel.app',

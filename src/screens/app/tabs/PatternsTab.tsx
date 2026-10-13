@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView, RefreshControl,
   Animated, AccessibilityInfo, ActivityIndicator, Platform,
@@ -45,6 +45,11 @@ import colors from '../../../constants/colors';
 import { CanelaText, Archivo } from '../../../constants/fonts';
 import { buildDailySignals } from './patterns/buildSignals';
 import { buildReflections, formatClock } from './patterns/buildReflections';
+import {
+  getMusicPatternsInsight, useMusicEngineSync, resolveActiveProvider,
+  fromSpotifyListeningData, fromAppleMusicListeningData, emptyProviderData,
+  type MusicPatternsInsight, type ProviderListeningData,
+} from '../../../lib/music';
 import {
   InsightTab, SignalsTab, ReflectionsTab, LearningPatterns, TabSwitcher, Reveal,
   type PatternsTabId, type SourceItem,
@@ -224,13 +229,31 @@ export default function PatternsTab({ onOpenSettings, onGoToReachOut, onGoToPres
   const patternsFetchedAt = useRef<number>(0);
   const patternsCallActive = useRef(false);
 
+  const [musicInsight, setMusicInsight] = useState<MusicPatternsInsight | null>(null);
+
   const entryProgress = useRef(new Animated.Value(0)).current;
 
   const user         = useAppSelector(s => s.auth.user);
   const health       = useAppSelector(s => s.integrations.googleHealth);
   const calendar     = useAppSelector(s => s.integrations.calendar);
   const spotify      = useAppSelector(s => s.integrations.spotify);
+  const itunes       = useAppSelector(s => s.integrations.itunes);
+  const youtubeMusic = useAppSelector(s => s.integrations.youtubeMusic);
+  const activeMusicProvider = resolveActiveProvider({ spotify, itunes, youtubeMusic });
+  const musicProviderListening = useMemo<ProviderListeningData | null>(() => {
+    if (activeMusicProvider === 'spotify') return spotify.listening ? fromSpotifyListeningData(spotify.listening) : null;
+    if (activeMusicProvider === 'apple_music') return itunes.listening ? fromAppleMusicListeningData(itunes.listening) : null;
+    if (activeMusicProvider === 'youtube_music') return emptyProviderData('youtube_music');
+    return null;
+  }, [activeMusicProvider, spotify.listening, itunes.listening]);
   const lastResponse = useAppSelector(s => s.intelligence.lastResponse);
+
+  // Drives src/lib/music's local event store — without this mounted
+  // somewhere, snapshotStore.ts never records anything, so getMusicPatternsInsight's
+  // genre breakdown (which has no snapshot-only fallback, unlike the top-artist
+  // pick) stays permanently empty. This is the only place in the app that
+  // consumes that engine data, so it's mounted here rather than globally.
+  useMusicEngineSync();
 
   const isCrisis          = lastResponse?.state === 'CRISIS';
   const isHighDepRisk     = (lastResponse?.scores?.dependency_risk ?? 0) >= 60;
@@ -504,8 +527,8 @@ export default function PatternsTab({ onOpenSettings, onGoToReachOut, onGoToPres
       lines.push(`App-switching sessions: ${screenTime.doomscrollingEpisodes}`);
     if (weather.weatherSignal)
       lines.push(`Weather: ${weather.weatherSignal.condition}, UV index ${weather.weatherSignal.uvIndex}`);
-    if (spotify.listening?.top_artists?.[0])
-      lines.push(`Listening to: ${spotify.listening.top_artists[0].name}`);
+    if (musicProviderListening?.top_artists?.[0])
+      lines.push(`Listening to: ${musicProviderListening.top_artists[0].name}`);
 
     if (!lines.length) { aiCallActive.current = false; return; }
 
@@ -534,6 +557,15 @@ Rules: max 4 insights, only include insights for signals provided, no generic we
       .finally(() => { aiCallActive.current = false; });
   }, [signalDataReady, user?.user_id, aiRefreshKey]); // signal values captured at effect-run time
 
+  // Reads the on-device music engine's own multi-day aggregation (src/lib/music) —
+  // feeds both the Signals tab's "YOUR MUSIC" card and the Insight tab's genre chart.
+  useEffect(() => {
+    if (!musicProviderListening) { setMusicInsight(null); return; }
+    let cancelled = false;
+    getMusicPatternsInsight(musicProviderListening).then(insight => { if (!cancelled) setMusicInsight(insight); });
+    return () => { cancelled = true; };
+  }, [musicProviderListening]);
+
   // ── Sources + music (Signals tab) ─────────────────────────────────────────
 
   const healthSourceName = health.source === 'healthkit' ? 'Apple Health'
@@ -545,18 +577,17 @@ Rules: max 4 insights, only include insights for signals provided, no generic we
     ...(calendarConnected ? [{ name: 'Calendar', detail: 'Meeting density and after hours meetings', status: 'Connected', Icon: CalendarBlank }] : []),
     ...(screenTimeConnected ? [{ name: 'Screen Time', detail: 'Usage, late night activity and long scrolls', status: 'Connected', Icon: DeviceMobile }] : []),
     ...(weather.weatherSignal ? [{ name: 'Weather', detail: 'Temperature and local UV index', status: 'Connected', Icon: SunHorizon }] : []),
-    ...(spotifyConnected ? [{ name: 'Music', detail: 'Listening context, kept separate from daily core signals', status: 'Connected', Icon: MusicNotes }] : []),
+    ...(activeMusicProvider ? [{ name: 'Music', detail: 'Listening context, kept separate from daily core signals', status: 'Connected', Icon: MusicNotes }] : []),
   ];
   const allSourcesConnected = healthConnected && calendarConnected && spotifyConnected && (screenTimeConnected || Platform.OS !== 'android');
 
   const music = (() => {
-    const artists = spotify.listening?.top_artists ?? [];
-    const counts = new Map<string, number>();
-    artists.forEach(a => (a.genres ?? []).forEach(g => counts.set(g, (counts.get(g) ?? 0) + 1)));
-    const top = Array.from(counts.entries()).sort((a, b) => b[1] - a[1])[0]?.[0];
     const body = 'Listening can add context to your reflections. It is not a score or one of today’s core signals.';
-    if (top) return { title: `${top.replace(/\b\w/g, c => c.toUpperCase())} is what you return to most`, body };
-    if (artists[0]) return { title: `${artists[0].name} is what you return to most`, body };
+    // Prefer the on-device engine's multi-day pick once it's loaded; falls
+    // back to this snapshot's own top artist so the card isn't blank on first render.
+    const name = musicInsight?.topArtistName ?? musicProviderListening?.top_artists?.[0]?.name ?? null;
+    if (musicInsight?.topGenreName) return { title: `${musicInsight.topGenreName} is what you return to most`, body };
+    if (name) return { title: `${name} is what you return to most`, body };
     return null;
   })();
 
@@ -619,7 +650,9 @@ Rules: max 4 insights, only include insights for signals provided, no generic we
           )
         ) : (
           <>
-            {activeTab === 'insight' && <InsightTab signals={signals} reducedMotion={reducedMotion} />}
+            {activeTab === 'insight' && (
+              <InsightTab signals={signals} reducedMotion={reducedMotion} genreBreakdown={musicInsight?.genreBreakdown ?? []} progress={entryProgress} />
+            )}
             {activeTab === 'signals' && <SignalsTab signals={signals} sources={sources} music={music} onManage={goConnect} />}
             {activeTab === 'reflections' && (
               <ReflectionsTab

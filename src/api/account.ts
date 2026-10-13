@@ -9,6 +9,8 @@ import type {
   WorkDetails,
   WeatherData,
   SpotifyListeningData,
+  SpotifyPlaylist,
+  AppleMusicListeningData,
   NotificationReveal,
   NotificationHistoryItem,
   NotificationPreferences,
@@ -27,6 +29,13 @@ import type {
   CheckinPriority,
   CheckinStatus,
 } from '../types/api';
+import type {
+  ArtistDailyStat,
+  ContextDailyStat,
+  DailyMusicSummary,
+  GenreDailyStat,
+  MusicContext,
+} from '../lib/music/types';
 
 export interface SetupPayload {
   phone?: string;
@@ -133,6 +142,42 @@ export const spotifyApi = {
   // 65s timeout with something a background window can actually afford.
   getListeningData: (config?: AxiosRequestConfig) =>
     apiClient.get<ApiEnvelope<SpotifyListeningData>>('/api/account/v2/connect/spotify/listening', config),
+
+  // NOT YET BUILT on the backend — this is the proposed shape (wraps
+  // Spotify's GET /me/playlists). Backs the Playlists tab in MusicLibrary.tsx,
+  // which treats a failure here as "not available yet" rather than an error.
+  // See the conversation this was specced from for the full writeup.
+  getPlaylists: () =>
+    apiClient.get<ApiEnvelope<SpotifyPlaylist[]>>('/api/account/v2/connect/spotify/playlists'),
+};
+
+// ─── Music stats (cross-provider daily aggregates) ───────────────────────────
+//
+// Device-push, mirroring Apple Calendar's sync pattern: the on-device engine
+// (src/lib/music) computes one DailyMusicSummary per day and pushes it here;
+// the backend only stores and hands rows back raw — see src/lib/music/sync.ts
+// for the local queue this drains into these calls. userId comes from the
+// auth token server-side, never the body.
+
+export interface MusicStatsRow {
+  date: string;
+  scoreVersion: number;
+  artistStats: ArtistDailyStat[];
+  genreStats: GenreDailyStat[];
+  trackStats: unknown[];
+  contextStats: Partial<Record<MusicContext, ContextDailyStat>>;
+}
+
+export const musicApi = {
+  sync: (summary: DailyMusicSummary) =>
+    apiClient.post<ApiEnvelope<{ date: string; created: boolean }>>('/api/account/v2/music/sync', summary),
+
+  // `from`/`to` are optional "YYYY-MM-DD" — omit both for every stored day.
+  getStats: (from?: string, to?: string) =>
+    apiClient.get<ApiEnvelope<MusicStatsRow[]>>(
+      '/api/account/v2/music/stats',
+      from || to ? { params: { from, to } } : undefined,
+    ),
 };
 
 // ─── Google Calendar ──────────────────────────────────────────────────────────
@@ -282,6 +327,32 @@ export const itunesApi = {
 
   disconnect: () =>
     apiClient.delete<ApiEnvelope>('/api/account/v2/connect/itunes/disconnect'),
+
+  // Response shape here is a best guess (recently-played + heavy-rotation
+  // tracks, per the spec) — not yet confirmed against a real payload the way
+  // Spotify's was. Adjust AppleMusicListeningData in types/api.ts once the
+  // actual response is seen.
+  getListeningData: (config?: AxiosRequestConfig) =>
+    apiClient.get<ApiEnvelope<AppleMusicListeningData>>('/api/account/v2/connect/itunes/listening', config),
+};
+
+// ─── YouTube Music (Google OAuth) ─────────────────────────────────────────────
+// No listening-history API — numbers are pushed from the device instead, via
+// the same cross-provider musicApi.sync/getStats every provider shares.
+
+export const youtubeMusicApi = {
+  initiate: () =>
+    apiClient.get<ApiEnvelope<{ auth_url: string }>>(
+      '/api/account/v2/connect/youtube/music/initiate',
+    ),
+
+  getStatus: () =>
+    apiClient.get<ApiEnvelope<{ is_connected: boolean; channel_id?: string; channel_title?: string }>>(
+      '/api/account/v2/connect/youtube/music/status',
+    ),
+
+  disconnect: () =>
+    apiClient.delete<ApiEnvelope>('/api/account/v2/connect/youtube/music/disconnect'),
 };
 
 // ─── Weather ──────────────────────────────────────────────────────────────────

@@ -25,6 +25,9 @@ android {
 
 // Spotify's app-remote-lib AAR, vendored by scripts/fetch-sdk.js (not
 // committed to git — it's Spotify's binary, pulled from their public repo).
+// Resolved via flatDir (declared in the root build.gradle, not files())
+// because AGP refuses to build an AAR for a module that has a direct
+// local .aar file() dependency.
 dependencies {
-  implementation files('../vendor/android/spotify-app-remote-release-0.8.0.aar')
+  implementation(name: 'spotify-app-remote-release-0.8.0', ext: 'aar')
 }

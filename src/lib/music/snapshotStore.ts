@@ -1,7 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { SpotifyListeningData } from '../../types/api';
 import { localDateKey } from '../../utils/dates';
-import type { MusicContext, MusicEvent } from './types';
+import type { MusicContext, MusicEvent, ProviderListeningData } from './types';
 
 const LAST_SNAPSHOT_KEY = 'reviel_music_last_snapshot';
 const KNOWN_DATES_KEY = 'reviel_music_known_dates';
@@ -93,7 +92,7 @@ export async function pruneEventsOlderThan(keepDays: number): Promise<void> {
  * (empty if nothing new since the last poll).
  */
 export async function diffAndRecordSnapshot(
-  listening: SpotifyListeningData,
+  listening: ProviderListeningData,
   context: MusicContext,
 ): Promise<MusicEvent[]> {
   const today = localDateKey();
@@ -101,7 +100,8 @@ export async function diffAndRecordSnapshot(
   const todaysExisting = await getEventsForDate(today);
   const seenTodayTrackKeys = new Set(todaysExisting.map(e => e.trackKey));
 
-  // recently_played is newest-first per Spotify's convention.
+  // recently_played is newest-first per Spotify's convention — assumed to
+  // hold for other providers too, unconfirmed for Apple Music.
   const candidates = listening.recently_played ?? [];
   const isNew = (playedAt: string | undefined, key: string) => {
     if (playedAt && last.lastPlayedAt) return playedAt > last.lastPlayedAt;
@@ -114,7 +114,7 @@ export async function diffAndRecordSnapshot(
 
   for (const track of candidates) {
     const key = trackKeyFor(track.id, track.name);
-    if (!isNew(track.played_at, key)) continue;
+    if (!isNew(track.playedAt, key)) continue;
 
     newEvents.push({
       trackKey: key,
@@ -124,11 +124,11 @@ export async function diffAndRecordSnapshot(
       genres: [],
       event: seenTodayTrackKeys.has(key) ? 'REPLAY' : 'PLAY',
       context,
-      timestamp: track.played_at ?? new Date().toISOString(),
+      timestamp: track.playedAt ?? new Date().toISOString(),
     });
     seenTodayTrackKeys.add(key);
-    if (track.played_at && (!newestPlayedAt || track.played_at > newestPlayedAt)) {
-      newestPlayedAt = track.played_at;
+    if (track.playedAt && (!newestPlayedAt || track.playedAt > newestPlayedAt)) {
+      newestPlayedAt = track.playedAt;
     }
   }
 

@@ -18,6 +18,12 @@ allprojects {
     google()
     mavenCentral()
     maven { url = uri('https://www.jitpack.io') }
+    // Spotify's app-remote-lib AAR is vendored locally (see
+    // modules/spotify-remote/vendor/android) and consumed via flatDir so it
+    // resolves across the whole project, not just in expo-spotify-remote.
+    flatDir {
+      dirs new File(rootDir, '../modules/spotify-remote/vendor/android')
+    }
   }
 }
 

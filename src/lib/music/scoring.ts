@@ -1,4 +1,3 @@
-import type { SpotifyListeningData } from '../../types/api';
 import { artistKeyFor } from './snapshotStore';
 import type {
   ArtistDailyStat,
@@ -6,6 +5,7 @@ import type {
   GenreDailyStat,
   MusicContext,
   MusicEvent,
+  ProviderListeningData,
 } from './types';
 
 // ─── Recency (plan Section 6) ──────────────────────────────────────────────
@@ -50,7 +50,7 @@ export function computeArtistScore(stat: ArtistDailyStat): number {
 
 export function aggregateArtistStats(
   events: MusicEvent[],
-  snapshot: SpotifyListeningData | null,
+  snapshot: ProviderListeningData | null,
 ): ArtistDailyStat[] {
   const byKey = new Map<string, ArtistDailyStat>();
 
@@ -88,7 +88,7 @@ export function aggregateArtistStats(
 // payload exposes them) — mapped onto that day's plays via artist name match.
 export function aggregateGenreStats(
   events: MusicEvent[],
-  snapshot: SpotifyListeningData | null,
+  snapshot: ProviderListeningData | null,
 ): GenreDailyStat[] {
   const genresByArtistKey = new Map<string, string[]>();
   for (const artist of snapshot?.top_artists ?? []) {

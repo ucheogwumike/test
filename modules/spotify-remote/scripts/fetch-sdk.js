@@ -14,6 +14,13 @@ const https = require('https');
 const FORCE = process.argv.includes('--force');
 const MODULE_ROOT = path.join(__dirname, '..');
 const VENDOR_ROOT = path.join(MODULE_ROOT, 'vendor');
+// CocoaPods' vendored_frameworks can't reach outside the podspec's own
+// directory (relative "../" patterns are silently dropped, absolute paths
+// and symlinks are both rejected/ignored — see ExpoSpotifyRemote.podspec),
+// so the iOS xcframework has to physically live under ios/, unlike the
+// Android .aar which has no such constraint and stays under the shared
+// vendor/ directory.
+const IOS_VENDOR_ROOT = path.join(MODULE_ROOT, 'ios', 'vendor');
 
 const IOS_SDK_COMMIT = '8d3a71dc25282072f8aa8bb0611cea2324e18f28'; // spotify/ios-sdk@master
 const ANDROID_SDK_COMMIT = '5aa4d62465f61a0677081ae9a3108177d0365fc3'; // spotify/android-sdk@master
@@ -71,7 +78,7 @@ async function fetchFile(url, destPath) {
 async function main() {
   const iosBase = `https://raw.githubusercontent.com/spotify/ios-sdk/${IOS_SDK_COMMIT}`;
   for (const relPath of iosPaths()) {
-    await fetchFile(`${iosBase}/${relPath}`, path.join(VENDOR_ROOT, 'ios', relPath));
+    await fetchFile(`${iosBase}/${relPath}`, path.join(IOS_VENDOR_ROOT, relPath));
   }
 
   const androidBase = `https://raw.githubusercontent.com/spotify/android-sdk/${ANDROID_SDK_COMMIT}`;

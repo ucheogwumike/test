@@ -2,11 +2,42 @@ export type MusicContext = 'GENERAL' | 'RUNNING' | 'WORKOUT' | 'FOOTBALL' | 'FOC
 
 export const MUSIC_CONTEXTS: MusicContext[] = ['GENERAL', 'RUNNING', 'WORKOUT', 'FOOTBALL', 'FOCUS', 'RELAX'];
 
-// What's actually observable from spotifyApi.getListeningData() — a periodic
-// snapshot (recently played + top tracks/artists), not a live playback stream.
-// There is no SKIP/COMPLETE/SAVE signal without the native Spotify App Remote
-// SDK (see playback.ts). PLAY is inferred by diffing `recently_played` against
-// the last snapshot; REPLAY is inferred when the same track reappears the same day.
+export type MusicProvider = 'spotify' | 'apple_music' | 'youtube_music';
+
+// Unified shape the engine actually works with, normalized from whichever
+// provider is connected (see providers.ts) — Spotify's SpotifyListeningData
+// and Apple Music's AppleMusicListeningData both map into this. YouTube Music
+// has no listening-history API at all (confirmed in the backend spec), so a
+// connected-but-empty ProviderListeningData is the honest representation of
+// it — there's nothing to diff events from until the shared music/sync pushes
+// device-computed numbers instead.
+export interface ProviderTrack {
+  id?: string;
+  name: string;
+  artist: string;
+  playedAt?: string;
+}
+
+export interface ProviderArtist {
+  id?: string;
+  name: string;
+  genres?: string[];
+}
+
+export interface ProviderListeningData {
+  provider: MusicProvider;
+  recently_played: ProviderTrack[];
+  top_tracks: ProviderTrack[];
+  top_artists: ProviderArtist[];
+}
+
+// What's actually observable from a provider's listening snapshot — a
+// periodic snapshot (recently played + top tracks/artists), not a live
+// playback stream. There is no SKIP/COMPLETE/SAVE signal without a native
+// playback SDK (Spotify App Remote only, see playback.ts — Apple Music and
+// YouTube Music have none here). PLAY is inferred by diffing `recently_played`
+// against the last snapshot; REPLAY is inferred when the same track reappears
+// the same day.
 export type MusicEventType = 'PLAY' | 'REPLAY';
 
 export interface MusicEvent {

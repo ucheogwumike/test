@@ -46,6 +46,7 @@ modules/**/.gradle/
 modules/**/.cxx/
 # Spotify's own SDK binaries — pulled by scripts/fetch-sdk.js, not ours to commit
 modules/spotify-remote/vendor/
+modules/spotify-remote/ios/vendor/
 
 .env
 credentials.json

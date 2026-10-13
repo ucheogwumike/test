@@ -1,9 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { SpotifyListeningData } from '../../types/api';
 import { localDateKey } from '../../utils/dates';
 import { aggregateArtistStats, aggregateContextStats, aggregateGenreStats } from './scoring';
 import { getEventsForDate } from './snapshotStore';
-import type { DailyMusicSummary } from './types';
+import type { DailyMusicSummary, ProviderListeningData } from './types';
 
 // Bump this whenever the scoring weights in scoring.ts change, so a future
 // backend consumer (POST /music/sync) can tell old rows from new ones apart
@@ -14,7 +13,7 @@ const SYNC_QUEUE_KEY = 'reviel_music_sync_queue';
 
 export async function buildDailySummary(
   date: string,
-  latestSnapshot: SpotifyListeningData | null,
+  latestSnapshot: ProviderListeningData | null,
 ): Promise<DailyMusicSummary> {
   const events = await getEventsForDate(date);
   return {
@@ -57,7 +56,7 @@ export async function clearQueuedSummary(date: string): Promise<void> {
 }
 
 export async function buildAndQueueTodaySummary(
-  latestSnapshot: SpotifyListeningData | null,
+  latestSnapshot: ProviderListeningData | null,
 ): Promise<DailyMusicSummary> {
   const summary = await buildDailySummary(localDateKey(), latestSnapshot);
   await queueSummaryForSync(summary);

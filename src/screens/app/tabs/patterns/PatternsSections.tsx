@@ -7,6 +7,7 @@ import colors from '../../../../constants/colors';
 import { CanelaText, Archivo } from '../../../../constants/fonts';
 import { hexAlpha } from '../../../../constants/accentColors';
 import { SignalVisual } from './PatternsVisuals';
+import { MusicGenresChart, type GenreSlice } from './MusicGenresChart';
 import type { Reflections } from './buildReflections';
 import type { DailySignal, SignalIcon, SignalTone } from './types';
 import type { PatternsData, PatternsSignal } from '../../../../types/api';
@@ -231,7 +232,12 @@ function InsightAccordion({ signal, index, open, onPress, reducedMotion }: {
   );
 }
 
-export function InsightTab({ signals, reducedMotion }: { signals: DailySignal[]; reducedMotion: boolean }) {
+export function InsightTab({ signals, reducedMotion, genreBreakdown, progress }: {
+  signals: DailySignal[];
+  reducedMotion: boolean;
+  genreBreakdown?: GenreSlice[];
+  progress?: Animated.Value;
+}) {
   const [openId, setOpenId] = React.useState(signals[0]?.id ?? '');
   const found = signals.findIndex(s => s.id === openId);
   const openIndex = found === -1 ? 0 : found;
@@ -258,9 +264,15 @@ export function InsightTab({ signals, reducedMotion }: { signals: DailySignal[];
           />
         ))}
       </View>
+
+      {genreBreakdown && genreBreakdown.length > 0 && (
+        <MusicGenresChart genres={genreBreakdown} progress={progress ?? FULLY_REVEALED} />
+      )}
     </>
   );
 }
+
+const FULLY_REVEALED = new Animated.Value(1);
 
 // ─── Signals tab ─────────────────────────────────────────────────────────────
 

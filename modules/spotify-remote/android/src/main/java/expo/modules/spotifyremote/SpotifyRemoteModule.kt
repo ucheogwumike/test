@@ -1,12 +1,20 @@
 package expo.modules.spotifyremote
 
+import android.util.Log
 import com.spotify.android.appremote.api.ConnectionParams
+import com.spotify.android.appremote.api.ContentApi
 import com.spotify.android.appremote.api.Connector
 import com.spotify.android.appremote.api.SpotifyAppRemote
+import com.spotify.protocol.types.ListItem
 import com.spotify.protocol.types.PlayerState
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+
+// JS console.log doesn't reach logcat in this project's release builds (the
+// bridge that forwards it isn't active there) — android.util.Log is the only
+// way to see what's actually happening on this side during release testing.
+private const val TAG = "ReviSpotifyRemote"
 
 /**
  * Bridges Spotify's App Remote SDK (app-remote-lib AAR, vendored by
@@ -30,14 +38,19 @@ class SpotifyRemoteModule : Module() {
     Events("onPlayerStateChanged", "onConnectionStatusChanged")
 
     Function("isAvailable") {
-      SpotifyAppRemote.isSpotifyInstalled(context)
+      val installed = SpotifyAppRemote.isSpotifyInstalled(context)
+      Log.d(TAG, "isAvailable() -> $installed")
+      installed
     }
 
     // `playUri` is accepted for parity with the iOS signature (see
     // SpotifyRemoteModule.swift) but unused here — Android's built-in auth
     // view doesn't start playback as part of connecting; call play() after.
     AsyncFunction("connect") { clientId: String, redirectUri: String, _playUri: String, promise: Promise ->
+      Log.d(TAG, "connect() clientId=$clientId redirectUri=$redirectUri")
+
       if (!SpotifyAppRemote.isSpotifyInstalled(context)) {
+        Log.e(TAG, "connect() failed: Spotify app not installed")
         promise.reject("ERR_SPOTIFY_NOT_INSTALLED", "The Spotify app is not installed on this device", null)
         return@AsyncFunction
       }
@@ -47,21 +60,28 @@ class SpotifyRemoteModule : Module() {
         .showAuthView(true)
         .build()
 
-      SpotifyAppRemote.connect(context, params, object : Connector.ConnectionListener {
-        override fun onConnected(remote: SpotifyAppRemote) {
-          appRemote = remote
-          remote.playerApi.subscribeToPlayerState().setEventCallback { state ->
-            sendEvent("onPlayerStateChanged", playerStateToMap(state))
+      try {
+        SpotifyAppRemote.connect(context, params, object : Connector.ConnectionListener {
+          override fun onConnected(remote: SpotifyAppRemote) {
+            Log.d(TAG, "connect() onConnected")
+            appRemote = remote
+            remote.playerApi.subscribeToPlayerState().setEventCallback { state ->
+              sendEvent("onPlayerStateChanged", playerStateToMap(state))
+            }
+            sendEvent("onConnectionStatusChanged", mapOf("connected" to true))
+            promise.resolve(true)
           }
-          sendEvent("onConnectionStatusChanged", mapOf("connected" to true))
-          promise.resolve(true)
-        }
 
-        override fun onFailure(error: Throwable) {
-          sendEvent("onConnectionStatusChanged", mapOf("connected" to false))
-          promise.reject("ERR_CONNECT", error.message ?: "Failed to connect", error)
-        }
-      })
+          override fun onFailure(error: Throwable) {
+            Log.e(TAG, "connect() onFailure: ${error.javaClass.name}: ${error.message}", error)
+            sendEvent("onConnectionStatusChanged", mapOf("connected" to false))
+            promise.reject("ERR_CONNECT", "${error.javaClass.simpleName}: ${error.message}", error)
+          }
+        })
+      } catch (e: Throwable) {
+        Log.e(TAG, "connect() threw synchronously: ${e.javaClass.name}: ${e.message}", e)
+        promise.reject("ERR_CONNECT", "${e.javaClass.simpleName}: ${e.message}", e)
+      }
     }
 
     Function("disconnect") {
@@ -134,11 +154,41 @@ class SpotifyRemoteModule : Module() {
         .setResultCallback { state -> promise.resolve(playerStateToMap(state)) }
         .setErrorCallback { promise.reject("ERR_STATE", it.message ?: "Failed to get player state", it) }
     }
+
+    // "Favorites" (src/screens/app/resources/MusicLibrary.tsx) — a curated
+    // mix of recently played + personal recommendations, not a literal list
+    // of the user's playlists (no App Remote call does that — see the
+    // Playlists tab, which is backend-sourced instead).
+    AsyncFunction("getRecommendedContent") { promise: Promise ->
+      val api = appRemote?.contentApi
+      if (api == null) {
+        Log.e(TAG, "getRecommendedContent() failed: contentApi is null (not connected)")
+        promise.reject("ERR_NOT_CONNECTED", "Not connected to Spotify", null)
+        return@AsyncFunction
+      }
+      api.getRecommendedContentItems(ContentApi.ContentType.DEFAULT)
+        .setResultCallback { listItems ->
+          Log.d(TAG, "getRecommendedContent() -> ${listItems.items.size} items")
+          promise.resolve(listItems.items.map(::listItemToMap))
+        }
+        .setErrorCallback {
+          Log.e(TAG, "getRecommendedContent() onError: ${it.javaClass.name}: ${it.message}", it)
+          promise.reject("ERR_CONTENT", "${it.javaClass.simpleName}: ${it.message}", it)
+        }
+    }
   }
 
   private fun playerStateToMap(state: PlayerState): Map<String, Any?> = mapOf(
     "trackName" to state.track?.name,
     "artistName" to state.track?.artist?.name,
     "isPaused" to state.isPaused,
+  )
+
+  private fun listItemToMap(item: ListItem): Map<String, Any?> = mapOf(
+    "uri" to item.uri,
+    "title" to item.title,
+    "subtitle" to item.subtitle,
+    "isPlayable" to item.playable,
+    "isContainer" to item.hasChildren,
   )
 }

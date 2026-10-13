@@ -25,7 +25,7 @@
     <key>CFBundlePackageType</key>
     <string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
     <key>CFBundleShortVersionString</key>
-    <string>$(MARKETING_VERSION)</string>
+    <string>2.0.1</string>
     <key>CFBundleSignature</key>
     <string>????</string>
     <key>CFBundleURLTypes</key>
@@ -45,13 +45,19 @@
       </dict>
     </array>
     <key>CFBundleVersion</key>
-    <string>$(CURRENT_PROJECT_VERSION)</string>
+    <string>14</string>
     <key>ITSAppUsesNonExemptEncryption</key>
     <false/>
+    <key>LSApplicationQueriesSchemes</key>
+    <array>
+      <string>spotify</string>
+    </array>
     <key>LSMinimumSystemVersion</key>
     <string>12.0</string>
     <key>LSRequiresIPhoneOS</key>
     <true/>
+    <key>NSAdvertisingAttributionReportEndpoint</key>
+    <string>https://appsflyer-skadnetwork.com/</string>
     <key>NSAppTransportSecurity</key>
     <dict>
       <key>NSAllowsArbitraryLoads</key>
@@ -59,6 +65,8 @@
       <key>NSAllowsLocalNetworking</key>
       <true/>
     </dict>
+    <key>NSAppleMusicUsageDescription</key>
+    <string>Reviel reads your Apple Music listening history to understand your mood and energy levels.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
     <string>Reviel reads your calendar events to detect meeting overload and after-hours work pressure.</string>
     <key>NSCalendarsUsageDescription</key>
@@ -102,8 +110,6 @@
         <string>n38lu8286q.skadnetwork</string>
       </dict>
     </array>
-    <key>NSAdvertisingAttributionReportEndpoint</key>
-    <string>https://appsflyer-skadnetwork.com/</string>
     <key>UIAppFonts</key>
     <array>
       <string>Canela-Bold-Trial.otf</string>

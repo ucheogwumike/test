@@ -197,7 +197,10 @@ export default function HomeScreen() {
         try {
           const reveal = await dispatch(fetchNotificationReveal(ref_id)).unwrap();
           const parsed = parseNotificationReveal(reveal.reveal);
-          seedText = (parsed.primaryInstruction ?? parsed.displayMessage ?? parsed.plainText ?? seedText).trim();
+          // `||`, not `??` — an empty string from the reveal (seen on the v2 reveal
+          // endpoint) must fall through to the fallback text too, not just null/undefined.
+          const revealText = parsed.primaryInstruction || parsed.displayMessage || parsed.plainText;
+          if (revealText) seedText = revealText.trim();
         } catch {
           // Reveal fetch failed — fall back to the plain lock_screen_line text from the tap.
         }

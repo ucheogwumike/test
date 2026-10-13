@@ -13,6 +13,7 @@ import {
   fetchGoogleHealthStatus,
   fetchCalendarStatus,
   fetchSpotifyStatus,
+  fetchYoutubeMusicStatus,
 } from '../store/slices/integrationsSlice';
 import { fetchSubscriptionStatus, fetchUnifiedStatus } from '../store/slices/billingSlice';
 import { useFocusMode } from '../hooks/useFocusMode';
@@ -224,7 +225,10 @@ export default function RootNavigator() {
         const [k, v] = pair.split('=');
         if (k) params[decodeURIComponent(k)] = decodeURIComponent(v ?? '');
       });
-      const service = params.service as 'health' | 'calendar' | 'spotify' | undefined;
+      // 'youtube_music' here is a guess at what the backend's oauth2/callback
+      // redirect actually tags this as — unconfirmed against a real callback
+      // URL, unlike the other three branches below.
+      const service = params.service as 'health' | 'calendar' | 'spotify' | 'youtube_music' | undefined;
       if (service === 'health') {
         dispatch(fetchGoogleHealthStatus());
         notificationsApi.trigger('integration_connected', service).catch(() => {});
@@ -243,6 +247,11 @@ export default function RootNavigator() {
         dispatch(fetchSpotifyStatus());
         notificationsApi.trigger('integration_connected', service).catch(() => {});
         dispatch(syncIntegrationMeta({ spotify: { connected: true } }));
+      } else if (service === 'youtube_music') {
+        dispatch(fetchYoutubeMusicStatus());
+        // No 'youtube_music' tag in notificationsApi.trigger's integration enum yet.
+        notificationsApi.trigger('integration_connected').catch(() => {});
+        dispatch(syncIntegrationMeta({ youtube_music: { connected: true } }));
       }
     };
 

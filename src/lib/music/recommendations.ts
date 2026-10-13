@@ -1,8 +1,7 @@
-import type { SpotifyListeningData } from '../../types/api';
 import { localDateKey, parseLocalDate, startOfLocalDay } from '../../utils/dates';
 import { recencyFactor } from './scoring';
 import { artistKeyFor, getEventsForDate, getKnownDates } from './snapshotStore';
-import type { MusicContext, MusicEvent } from './types';
+import type { MusicContext, MusicEvent, ProviderListeningData } from './types';
 
 /**
  * Rule-based stand-in for the recommendation engine described in plan Section
@@ -40,7 +39,7 @@ function daysAgo(dateKey: string): number {
 }
 
 export async function computeRecommendationMix(
-  latestSnapshot: SpotifyListeningData | null,
+  latestSnapshot: ProviderListeningData | null,
   windowDays: number = WINDOW_DAYS,
 ): Promise<RecommendationCandidate[]> {
   const cutoff = localDateKey(new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000));
