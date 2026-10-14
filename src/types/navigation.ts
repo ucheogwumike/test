@@ -3,6 +3,7 @@ import type { NotificationCategory } from './api';
 
 export type AuthStackParamList = {
   Welcome: undefined;
+  Help: undefined;
   SignIn: undefined;
   SignUpChoice: undefined;
   SignUp: undefined;
@@ -41,6 +42,7 @@ export type AppStackParamList = {
 };
 
 export type WelcomeScreenProps    = NativeStackScreenProps<AuthStackParamList, 'Welcome'>;
+export type HelpScreenProps       = NativeStackScreenProps<AuthStackParamList, 'Help'>;
 export type SignInScreenProps     = NativeStackScreenProps<AuthStackParamList, 'SignIn'>;
 export type SignUpChoiceScreenProps = NativeStackScreenProps<AuthStackParamList, 'SignUpChoice'>;
 export type SignUpScreenProps     = NativeStackScreenProps<AuthStackParamList, 'SignUp'>;

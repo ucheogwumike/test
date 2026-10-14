@@ -15,6 +15,7 @@ import { APP_VERSION } from '../../constants';
 import { useResponsive } from '../../hooks/useResponsive';
 import colors from '../../constants/colors';
 import { CanelaText, Archivo } from '../../constants/fonts';
+import { HandHeart } from 'phosphor-react-native';
 
 // Shared by the SvgText glyph and the zoom's focal point so they can't drift
 // apart — that mismatch is why the zoom used to land between 'v' and 'i'
@@ -166,7 +167,7 @@ export default function WelcomeScreen({ navigation }: WelcomeScreenProps) {
         style={[
           styles.mainContent,
           {
-            opacity: animFinished ? 1 : contentOpacity
+            opacity: animFinished ? 1 : contentOpacity,
           }
         ]}
         pointerEvents={started ? 'auto' : 'none'}
@@ -174,31 +175,47 @@ export default function WelcomeScreen({ navigation }: WelcomeScreenProps) {
         {/* Header padding to respect safe areas */}
         <View style={[styles.header, { paddingTop: insets.top + 12 }]} />
 
-        {/* Headline & Subtitle in dark colors */}
+        {/* Headline & Subtitle */}
         <View style={[styles.textBlock, isTablet && { maxWidth: contentMaxWidth, alignSelf: 'center', width: '100%' }]}>
           <Text style={styles.headline}>{`You're\nhere.`}</Text>
           <Text style={styles.subtitle}>Take a breath. We'll go slowly</Text>
         </View>
 
-        {/* Bottom content with high contrast buttons */}
-        <View style={[styles.content, { paddingBottom: insets.bottom + 24 }, isTablet && { maxWidth: contentMaxWidth, alignSelf: 'center', width: '100%' }]}>
-          <View style={styles.buttons}>
-            <TouchableOpacity
-              style={styles.beginButton}
-              onPress={() => navigation.navigate('SignUpChoice')}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.beginText}>Begin</Text>
-            </TouchableOpacity>
+        {/* Bottom section — buttons + version */}
+        <View
+          style={[
+            styles.content,
+            { paddingBottom: insets.bottom + 24 },
+            isTablet && { maxWidth: contentMaxWidth, alignSelf: 'center', width: '100%' },
+          ]}
+        >
+          {/* Begin */}
+          <TouchableOpacity
+            style={styles.beginButton}
+            onPress={() => navigation.navigate('SignUpChoice')}
+            activeOpacity={0.85}
+          >
+            <Text style={styles.beginText}>Begin</Text>
+          </TouchableOpacity>
 
-            <TouchableOpacity
-              onPress={() => navigation.navigate('SignIn')}
-              activeOpacity={0.7}
-              style={styles.signInButton}
-            >
-              <Text style={styles.signInText}>Sign in</Text>
-            </TouchableOpacity>
-          </View>
+          {/* Sign in */}
+          <TouchableOpacity
+            onPress={() => navigation.navigate('SignIn')}
+            activeOpacity={0.7}
+            style={styles.signInButton}
+          >
+            <Text style={styles.signInText}>Sign in</Text>
+          </TouchableOpacity>
+
+          {/* Need help now */}
+          <TouchableOpacity
+            style={styles.helpButton}
+            onPress={() => navigation.navigate('Help')}
+            activeOpacity={0.85}
+          >
+            <HandHeart size={18} color={colors.paper} weight="fill" />
+            <Text style={styles.helpText}>Need help now?</Text>
+          </TouchableOpacity>
 
           <Text style={styles.version}>Version {APP_VERSION}</Text>
         </View>
@@ -220,14 +237,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     height: 120,
   },
-  content: {
-    zIndex: 2,
-    paddingHorizontal: 24,
-  },
   textBlock: {
     paddingHorizontal: 24,
     zIndex: 2,
     marginBottom: 40,
+  },
+  content: {
+    zIndex: 2,
+    paddingHorizontal: 24,
+    gap: 12,
   },
   headline: {
     fontSize: 56,
@@ -245,13 +263,7 @@ const styles = StyleSheet.create({
     opacity: 0.9,
     letterSpacing: 0.05,
   },
-  buttons: {
-    gap: 12,
-    marginBottom: 20,
-    alignItems: 'center',
-  },
   beginButton: {
-    alignSelf: 'stretch',
     backgroundColor: colors.paper,
     borderRadius: 24,
     height: 48,
@@ -265,12 +277,32 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
   signInButton: {
-    paddingVertical: 6,
+    paddingVertical: 4,
+    alignItems: 'center',
   },
   signInText: {
     fontSize: 13,
     fontFamily: Archivo.Medium,
     color: colors.paper,
+  },
+  helpButton: {
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#4A2E08',
+    borderRadius: 24,
+    borderWidth: 2.5,
+    borderColor: colors.sand,
+    height: 48,
+    paddingHorizontal: 28,
+    gap: 8,
+  },
+  helpText: {
+    fontSize: 14,
+    fontFamily: Archivo.SemiBold,
+    color: colors.paper,
+    letterSpacing: 0.2,
   },
   version: {
     textAlign: 'center',
@@ -279,6 +311,6 @@ const styles = StyleSheet.create({
     fontSize: 9,
     letterSpacing: 0.2,
     opacity: 0.72,
-    marginTop: 5,
+    marginBottom: 8,
   },
 });
