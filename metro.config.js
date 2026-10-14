@@ -1,3 +1,4 @@
+const path = require('path');
 const { getDefaultConfig } = require('expo/metro-config');
 
 /** @type {import('expo/metro-config').MetroConfig} */
@@ -6,6 +7,23 @@ const config = getDefaultConfig(__dirname);
 // React Navigation 7 ships ESM modules that use explicit `.js` extension
 // imports (e.g. `./Link.js`). Metro needs package-exports support to resolve them.
 config.resolver.unstable_enablePackageExports = true;
+
+// react-native-worklets has no `exports` field so Metro's package-exports mode
+// fails to resolve it. Point it directly at the pre-built JS entry.
+const workletsEntry = path.resolve(
+  __dirname,
+  'node_modules/react-native-worklets/lib/module/index.js'
+);
+const defaultResolver = config.resolver.resolveRequest;
+config.resolver.resolveRequest = (context, moduleName, platform) => {
+  if (moduleName === 'react-native-worklets') {
+    return { filePath: workletsEntry, type: 'sourceFile' };
+  }
+  if (defaultResolver) {
+    return defaultResolver(context, moduleName, platform);
+  }
+  return context.resolveRequest(context, moduleName, platform);
+};
 
 // Let `.svg` files be imported as React components (react-native-svg-transformer)
 // instead of being handled as static image assets.
