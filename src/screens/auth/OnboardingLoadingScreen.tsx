@@ -12,10 +12,10 @@ import { CanelaText, Archivo } from '../../constants/fonts';
 // Transition screen shown right after OnboardingChatScreen's nine reflective
 // questions — recaps the reflection it just generated while an AI priming
 // message is sent in the background (consumed by HomeScreen once the person
-// actually reaches it, several screens later). Name/profession and the fuller
-// interview now happen post-paywall (PostOnboardingChatScreen), so there's no
-// personalized insight data to show here yet — just what was just reflected
-// back to them.
+// actually reaches it, several screens later). Name/profession and the rest
+// of the registration-stat questionnaire happen next (PostOnboardingChatScreen,
+// before the paywall), so there's no personalized insight data to show here
+// yet — just what was just reflected back to them.
 
 export default function OnboardingLoadingScreen({ navigation, route }: OnboardingLoadingScreenProps) {
   const { headline, reflection } = route.params;
@@ -59,7 +59,7 @@ export default function OnboardingLoadingScreen({ navigation, route }: Onboardin
   }, []);
 
   const handleStart = useCallback(() => {
-    navigation.navigate('ReferralCode');
+    navigation.navigate('PostOnboardingChat');
   }, [navigation]);
 
   // ── Render ─────────────────────────────────────────────────────────────────

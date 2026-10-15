@@ -7,9 +7,17 @@ import type { SettingsNavProps } from './types';
 import colors from '../../../constants/colors';
 import { CanelaText, Archivo } from '../../../constants/fonts';
 
-export default function IntegrationSuccessScreen({ goBack, params }: SettingsNavProps) {
+export default function IntegrationSuccessScreen({ navigate, goBack, params }: SettingsNavProps) {
   const title = (params?.title as string) ?? 'Connected';
   const desc  = (params?.desc  as string) ?? 'Your account has been connected.';
+  // Calendar OAuth connects (Google/Outlook, multi-account) offer a loop back
+  // into another connect round-trip instead of the single Done button.
+  const showConnectAnother = params?.showConnectAnother === true;
+  const source = params?.source as string | undefined;
+
+  const connectAnother = () => {
+    navigate('integration-detail', { service: 'calendar', autoConnectSource: source });
+  };
 
   return (
     <View style={styles.container}>
@@ -21,10 +29,20 @@ export default function IntegrationSuccessScreen({ goBack, params }: SettingsNav
         <Text style={styles.desc}>{desc}</Text>
       </View>
 
-      {/* Done */}
-      <TouchableOpacity style={styles.doneBtn} onPress={goBack} activeOpacity={0.8}>
-        <Text style={styles.doneBtnText}>Done</Text>
-      </TouchableOpacity>
+      {showConnectAnother ? (
+        <View style={styles.buttonGroup}>
+          <TouchableOpacity style={styles.doneBtn} onPress={connectAnother} activeOpacity={0.8}>
+            <Text style={styles.doneBtnText}>Connect Another Account</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.secondaryBtn} onPress={goBack} activeOpacity={0.7}>
+            <Text style={styles.secondaryBtnText}>Continue</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <TouchableOpacity style={styles.doneBtn} onPress={goBack} activeOpacity={0.8}>
+          <Text style={styles.doneBtnText}>Done</Text>
+        </TouchableOpacity>
+      )}
     </View>
   );
 }
@@ -70,6 +88,7 @@ const styles = StyleSheet.create({
     lineHeight: 22,
   },
 
+  buttonGroup: { width: '100%', gap: 10 },
   doneBtn: {
     width: '100%',
     height: 50,
@@ -82,5 +101,19 @@ const styles = StyleSheet.create({
     fontFamily: Archivo.Bold,
     fontSize: 14,
     color: colors.seaDeep,
+  },
+  secondaryBtn: {
+    width: '100%',
+    height: 50,
+    borderRadius: 25,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  secondaryBtnText: {
+    fontFamily: Archivo.SemiBold,
+    fontSize: 14,
+    color: colors.paper,
   },
 });

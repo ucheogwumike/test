@@ -10,38 +10,108 @@ import {
   Platform,
   Animated,
   Easing,
+  PanResponder,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CaretLeft } from 'phosphor-react-native';
+import {
+  CaretLeft, CaretRight, Check, Briefcase, UsersThree, FirstAidKit, Heart, CurrencyDollar,
+  Bed, ThumbsUp, ThumbsDown, WarningCircle, CloudSun, Sun, CloudMoon, Moon, Question,
+  User, House, Church, Stethoscope, UserCircle, UserPlus, CheckCircle,
+} from 'phosphor-react-native';
 import { useAppSelector } from '../../hooks/useAppSelector';
 import { accountApi } from '../../api/account';
 import { intelligenceApi } from '../../api/intelligence';
-import { getOnboardingWizardData, setOnboardingWizardData } from '../../store/onboardingWizardData';
-import AnalyzingScreen, { runWithMinDelay } from '../../components/AnalyzingScreen';
+import ContactPicker from '../../components/ContactPicker';
+import type { ReachOutContact } from '../../types/api';
+import { setOnboardingWizardData } from '../../store/onboardingWizardData';
 import type { PostOnboardingChatScreenProps } from '../../types/navigation';
 import colors from '../../constants/colors';
 import { CanelaText, Archivo } from '../../constants/fonts';
 
 // ─── Step config ────────────────────────────────────────────────────────────
+// The old registration-stat questionnaire, restored: name, profession, then
+// seven short questions about how the person is actually doing. Shown right
+// after OnboardingLoadingScreen (the nine reflective questions' recap) and
+// before the paywall. Submits straight to /v2/user/setup — PostOnboardingWowScreen
+// (after the paywall) reads these stashed answers to build its /v2/reviel/wow
+// request without re-asking anything.
 
-type Step = 'name' | 'profession';
+type Step =
+  | 'name'
+  | 'profession'
+  | 'state'
+  | 'energy'
+  | 'sleep'
+  | 'heaviest'
+  | 'hardestHours'
+  | 'supportCircle'
+  | 'reachOutContact';
 
-const STEP_ORDER: Step[] = ['name', 'profession'];
+const STEP_ORDER: Step[] = [
+  'name', 'profession', 'state', 'energy', 'sleep', 'heaviest', 'hardestHours',
+  'supportCircle', 'reachOutContact',
+];
 const TOTAL_STEPS = STEP_ORDER.length;
 
 const QUOTES: Record<Step, string> = {
   name: "I'll speak to you like a person, by name, not like an app. Let's start there.",
   profession: "I learn how your work runs, so my check-ins land at the right times, and stay quiet at the wrong ones. It's the only thing I use this for.",
+  state: "You don't have to bring me something to solve. Just arrive, tell me what's real, and I'll help you find your footing.",
+  energy: "Knowing where you're starting helps me notice when you're running low before you have to say so.",
+  sleep: "Little by little, I start to see your patterns. The hours that take the most from you, and the ones where you come back to yourself. Sleep is where I begin.",
+  heaviest: "When I know what's sitting heaviest on you, I can meet you where it actually hurts, not somewhere general.",
+  hardestHours: "Once I learn your timing, I can reach for you before the hard part, not just after it's already here.",
+  supportCircle: "Here's something I want you to know from the start: I'm not trying to keep you here. When I'm not enough — and sometimes I won't be — I'll help you reach a real person who loves you. I've done my job when you need me less.",
+  reachOutContact: "Let's make that easy now, while things are calm. Pick one person, and when the hard moment comes I'll already know who to help you reach — no scrolling, no deciding.",
 };
 
 const HEADLINES: Record<Step, string> = {
   name: 'What should I call you?',
   profession: 'What do you spend your days doing? Tell me in your own words.',
+  state: 'How are you, really — right now?',
+  energy: 'How full is your tank right now?',
+  sleep: 'How did you sleep last night?',
+  heaviest: "What's sitting heaviest on you right now? Choose anything that fits.",
+  hardestHours: 'When are your days usually hardest?',
+  supportCircle: "Who's someone you'd want in your corner? You can always add more later.",
+  reachOutContact: 'Who should I help you reach when it gets heavy?',
 };
 
-const SKIPPABLE = new Set<Step>(['profession']);
+const SKIPPABLE = new Set<Step>(['profession', 'state', 'energy', 'sleep', 'heaviest', 'hardestHours', 'supportCircle', 'reachOutContact']);
 
 const PROFESSION_EXAMPLES = ['Night-shift nurse', 'Software engineer', 'Server', 'Family caregiver', 'Something else'];
+const MOOD_OPTIONS = ['Overwhelmed', 'Anxious', 'Tired', 'Numb', 'Okay', 'Good'];
+
+const SLEEP_OPTIONS = [
+  { key: 'well',   title: 'Well',   subtitle: 'I woke up rested',        Icon: Bed },
+  { key: 'okay',   title: 'Okay',   subtitle: 'I slept, but not deeply', Icon: ThumbsUp },
+  { key: 'poor',   title: 'Poor',   subtitle: 'Broken, restless',        Icon: ThumbsDown },
+  { key: 'barely', title: 'Barely', subtitle: 'Hardly at all',           Icon: WarningCircle },
+];
+
+const HEAVIEST_OPTIONS = [
+  { key: 'work',         label: 'Work',         Icon: Briefcase },
+  { key: 'caregiving',   label: 'Caregiving',   Icon: UsersThree },
+  { key: 'health',       label: 'Health',       Icon: FirstAidKit },
+  { key: 'relationship', label: 'Relationship', Icon: Heart },
+  { key: 'money',        label: 'Money',        Icon: CurrencyDollar },
+];
+
+const HARDEST_HOURS_OPTIONS = [
+  { key: 'early_morning', title: 'Early morning', subtitle: 'Before 9am',        Icon: CloudSun, full: false },
+  { key: 'midday',        title: 'Midday',        subtitle: '11am - 2pm',        Icon: Sun,       full: false },
+  { key: 'evening',       title: 'Evening',       subtitle: 'After 6pm',         Icon: CloudMoon, full: false },
+  { key: 'overnight',     title: 'Overnight',     subtitle: 'After midnight',    Icon: Moon,      full: false },
+  { key: 'varies',        title: 'It varies',     subtitle: 'Different each day', Icon: Question, full: true },
+];
+
+const SUPPORT_OPTIONS = [
+  { key: 'friend',    label: 'A friend',                   Icon: User },
+  { key: 'partner',   label: 'My partner',                 Icon: UsersThree },
+  { key: 'family',    label: 'A family member',             Icon: House },
+  { key: 'chaplain',  label: 'A chaplain or faith leader',  Icon: Church },
+  { key: 'therapist', label: 'A therapist',                 Icon: Stethoscope },
+];
 
 // ─── Shared atoms ─────────────────────────────────────────────────────────────
 
@@ -53,28 +123,121 @@ function QuoteBubble({ text }: { text: string }) {
   );
 }
 
-// /v2/reviel/wow's `message` is HTML (wrapped in <p> tags) — this is a plain
-// RN Text, not a WebView, so paragraph breaks become double newlines and
-// every tag is stripped rather than rendered.
-function stripHtml(html: string): string {
-  return html
-    .replace(/<\/p>\s*<p>/gi, '\n\n')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&#39;/g, "'")
-    .replace(/&quot;/g, '"')
-    .trim();
+function MoodChip({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
+  return (
+    <TouchableOpacity
+      style={[styles.moodChip, active && styles.optionCardActive]}
+      activeOpacity={0.75}
+      onPress={onPress}
+    >
+      <Text style={[styles.moodChipText, active && styles.optionTextActive]}>{label}</Text>
+    </TouchableOpacity>
+  );
+}
+
+function CardOption({
+  title, subtitle, Icon, active, full, onPress,
+}: {
+  title: string; subtitle: string; Icon: typeof Bed; active: boolean; full?: boolean; onPress: () => void;
+}) {
+  return (
+    <TouchableOpacity
+      style={[styles.cardOption, full && styles.cardOptionFull, active && styles.optionCardActive]}
+      activeOpacity={0.8}
+      onPress={onPress}
+    >
+      <Icon size={22} color={active ? colors.paper : colors.frostText} weight="regular" />
+      <Text style={[styles.cardOptionTitle, active && styles.optionTextActive]}>{title}</Text>
+      <Text style={styles.cardOptionSubtitle}>{subtitle}</Text>
+    </TouchableOpacity>
+  );
+}
+
+function ListOption({
+  label, Icon, active, onPress,
+}: {
+  label: string; Icon: typeof Briefcase; active: boolean; onPress: () => void;
+}) {
+  return (
+    <TouchableOpacity
+      style={[styles.listRow, active && styles.optionCardActive]}
+      activeOpacity={0.75}
+      onPress={onPress}
+    >
+      <Icon size={19} color={active ? colors.paper : colors.frostText} weight="regular" />
+      <Text style={[styles.listRowLabel, active && styles.optionTextActive]}>{label}</Text>
+      <View style={[styles.listCheckbox, active && styles.listCheckboxActive]}>
+        {active && <Check size={13} color={colors.ink} weight="bold" />}
+      </View>
+    </TouchableOpacity>
+  );
+}
+
+// ─── Energy meter ─────────────────────────────────────────────────────────────
+
+function energyZone(value: number) {
+  if (value <= 33) return { color: colors.notificationDanger, label: 'Running on empty' };
+  if (value <= 66) return { color: colors.sand, label: 'Getting by' };
+  return { color: colors.sea, label: 'Fully charged' };
+}
+
+function EnergyMeter({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  const trackRef      = useRef<View>(null);
+  const trackWidthRef  = useRef(0);
+  const trackPageXRef  = useRef(0);
+  const onChangeRef   = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  const zone = energyZone(value);
+  const clamp = (x: number) => Math.round(Math.max(0, Math.min(100, x)));
+
+  const measureTrack = () => {
+    trackRef.current?.measureInWindow((x, _y, width) => {
+      trackPageXRef.current = x;
+      trackWidthRef.current = width;
+    });
+  };
+
+  const updateFromPageX = (pageX: number) => {
+    if (trackWidthRef.current <= 0) return;
+    onChangeRef.current(clamp(((pageX - trackPageXRef.current) / trackWidthRef.current) * 100));
+  };
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder:  () => true,
+      onPanResponderGrant: (e) => { measureTrack(); updateFromPageX(e.nativeEvent.pageX); },
+      onPanResponderMove:  (e) => { updateFromPageX(e.nativeEvent.pageX); },
+    }),
+  ).current;
+
+  return (
+    <View style={styles.meterWrap}>
+      <Text style={[styles.meterValue, { color: zone.color }]}>{value}</Text>
+      <Text style={[styles.meterValueLabel, { color: zone.color }]}>{zone.label}</Text>
+
+      <View ref={trackRef} style={styles.meterTrackContainer} onLayout={measureTrack} {...panResponder.panHandlers}>
+        <View style={styles.meterTrack}>
+          <View style={[styles.meterFill, { width: `${value}%` as unknown as number, backgroundColor: zone.color }]} />
+        </View>
+        <View
+          style={[
+            styles.meterThumb,
+            { left: `${value}%` as unknown as number, transform: [{ translateX: -12 }], borderColor: zone.color },
+          ]}
+        />
+      </View>
+
+      <View style={styles.meterEndLabels}>
+        <Text style={styles.meterEndLabel}>Empty</Text>
+        <Text style={styles.meterEndLabel}>Full</Text>
+      </View>
+    </View>
+  );
 }
 
 // ─── PostOnboardingChatScreen ──────────────────────────────────────────────────
-// Runs after a successful paywall purchase or the dev skip button (see
-// PaywallScreen) — just name + profession, then /v2/reviel/wow turns those
-// plus the reflective pre-onboarding answers (stashed by OnboardingChatScreen
-// in onboardingWizardData) into the reflection PostOnboardingWizardScreen
-// opens with.
 
 export default function PostOnboardingChatScreen({ navigation }: PostOnboardingChatScreenProps) {
   const insets = useSafeAreaInsets();
@@ -83,9 +246,10 @@ export default function PostOnboardingChatScreen({ navigation }: PostOnboardingC
   const authState = useAppSelector(s => s.auth);
   const userId = authState.pendingAuth?.user?.user_id ?? authState.user?.user_id ?? '';
 
-  const [phase, setPhase] = useState<'question' | 'loading'>('question');
   const [stepIndex, setStepIndex] = useState(0);
   const step = STEP_ORDER[stepIndex];
+
+  const [showContactPicker, setShowContactPicker] = useState(false);
 
   // Step transitions fade+drift the question out, swap its content while
   // invisible, then fade+drift it back in — a deliberately unhurried
@@ -125,16 +289,29 @@ export default function PostOnboardingChatScreen({ navigation }: PostOnboardingC
     });
   }, [isTransitioning, contentOpacity, contentTranslateY]);
 
-  const [name,           setName]           = useState('');
-  const [professionText, setProfessionText] = useState('');
+  const [name,            setName]            = useState('');
+  const [professionText,  setProfessionText]  = useState('');
+  const [selectedMood,    setSelectedMood]    = useState<string | null>(null);
+  const [stateText,       setStateText]       = useState('');
+  const [energyLevel,     setEnergyLevel]     = useState(50);
+  const [selectedSleep,   setSelectedSleep]   = useState<string | null>(null);
+  const [heaviestSelected, setHeaviestSelected] = useState<string[]>([]);
+  const [heaviestNote,    setHeaviestNote]    = useState('');
+  const [selectedHours,   setSelectedHours]   = useState<string | null>(null);
+  const [supportSelected, setSupportSelected] = useState<string[]>([]);
+  const [reachOutContact, setReachOutContact] = useState<ReachOutContact | null>(null);
+
+  const toggleInSet = (list: string[], key: string) =>
+    list.includes(key) ? list.filter(k => k !== key) : [...list, key];
 
   const canContinue = useMemo(() => {
     switch (step) {
-      case 'name':       return name.trim().length > 0;
-      case 'profession':  return true;
+      case 'name':         return name.trim().length > 0;
+      case 'sleep':        return !!selectedSleep;
+      case 'hardestHours': return !!selectedHours;
       default: return true;
     }
-  }, [step, name]);
+  }, [step, name, selectedSleep, selectedHours]);
 
   const goNext = useCallback(() => {
     transitionStep(i => Math.min(i + 1, STEP_ORDER.length - 1));
@@ -145,57 +322,63 @@ export default function PostOnboardingChatScreen({ navigation }: PostOnboardingC
     transitionStep(i => Math.max(0, i - 1));
   };
 
+  const handleProfessionContinue = () => {
+    const trimmed = professionText.trim();
+    if (trimmed && userId) {
+      intelligenceApi.runCadenceAnalysis(userId, trimmed).catch(() => {});
+    }
+    goNext();
+  };
+
   const handleSkip = () => {
     goNext();
   };
 
-  // Folds name + profession + the nine reflective pre-onboarding answers
-  // (stashed in words, not letters — see OnboardingChatScreen's
-  // buildReflectiveAnswersSummary) into the one free-text field
-  // /v2/reviel/wow reads.
-  const buildWowMessage = (trimmedProfession: string) => {
-    const { reflectiveAnswersSummary } = getOnboardingWizardData();
-    const parts = [
-      `Name: ${name.trim()}.`,
-      `Profession: ${trimmedProfession || 'Not specified'}.`,
-    ];
-    if (reflectiveAnswersSummary) parts.push(reflectiveAnswersSummary);
-    return parts.join(' ');
-  };
-
-  const handleFinish = async () => {
-    setPhase('loading');
-
+  const handleFinish = () => {
     const trimmedName = name.trim();
     const trimmedProfession = professionText.trim();
+    const finalState = stateText.trim() || selectedMood || '';
+    const heaviestOn = heaviestSelected.map(key => HEAVIEST_OPTIONS.find(o => o.key === key)?.label ?? key);
+    const hardestHoursLabel = HARDEST_HOURS_OPTIONS.find(o => o.key === selectedHours)?.title ?? '';
+    const supportCircle = supportSelected.map(key => SUPPORT_OPTIONS.find(o => o.key === key)?.label ?? key);
 
-    if (trimmedProfession && userId) {
-      intelligenceApi.runCadenceAnalysis(userId, trimmedProfession).catch(() => {});
-    }
     if (userId) {
       accountApi.setup({
         meta_data: {
           user_registration_stat: {
             user_preferred_name: trimmedName,
             user_profession:     trimmedProfession,
+            user_current_state:  finalState,
+            user_energy_level:   energyLevel,
+            user_sleep_state:    selectedSleep ?? '',
+            user_heaviest_on:    heaviestOn,
+            user_heaviest_note:  heaviestNote.trim(),
+            user_hardest_hours:  hardestHoursLabel,
+            user_support_circle: supportCircle,
           },
+          // Top-level (not part of the registration stat) so Reach Out can read it
+          // directly — see saveReachOutContact in authSlice.
+          ...(reachOutContact ? { reach_out_contact: reachOutContact } : {}),
         },
       }).catch(() => {});
     }
-    setOnboardingWizardData({ preferredName: trimmedName, profession: trimmedProfession });
 
-    try {
-      const message = buildWowMessage(trimmedProfession);
-      console.log('[post-onboarding] calling /v2/reviel/wow with message:', message);
-      const { data } = await runWithMinDelay(intelligenceApi.submitWow(message));
-      console.log('[post-onboarding] /v2/reviel/wow response:', JSON.stringify(data, null, 2));
-      setOnboardingWizardData({ wowMessage: data?.message ? stripHtml(data.message) : '' });
-    } catch (err: any) {
-      console.log('[post-onboarding] /v2/reviel/wow error response:', JSON.stringify(err?.response?.data, null, 2));
-      // PostOnboardingWizardScreen falls back to generic copy when these are empty.
-    } finally {
-      navigation.navigate('PostOnboardingWizard');
-    }
+    // Stashed regardless of the request above — PostOnboardingWowScreen needs
+    // the answers, not the submission outcome, to build its /v2/reviel/wow call.
+    setOnboardingWizardData({
+      preferredName: trimmedName,
+      profession:    trimmedProfession,
+      currentState:  finalState,
+      energyLevel,
+      sleepState:    selectedSleep ?? '',
+      heaviestOn,
+      heaviestNote:  heaviestNote.trim(),
+      hardestHours:  hardestHoursLabel,
+      supportCircle,
+      reachOutContact,
+    });
+
+    navigation.navigate('ReferralCode');
   };
 
   // ── Step bodies ──────────────────────────────────────────────────────────────
@@ -219,47 +402,220 @@ export default function PostOnboardingChatScreen({ navigation }: PostOnboardingC
       );
     }
 
-    // step === 'profession'
+    if (step === 'profession') {
+      return (
+        <View style={styles.fieldBlock}>
+          <TextInput
+            ref={professionInputRef}
+            style={styles.underlineInput}
+            placeholder="In your own words"
+            placeholderTextColor={colors.muted}
+            value={professionText}
+            onChangeText={setProfessionText}
+            returnKeyType="done"
+          />
+          <View style={styles.underline} />
+          <Text style={styles.helperText}>This shapes how often I check in and when — nothing else.</Text>
+
+          <Text style={styles.exampleLabel}>For example</Text>
+          <View style={styles.chipGrid}>
+            {PROFESSION_EXAMPLES.map(opt => (
+              <TouchableOpacity
+                key={opt}
+                style={styles.chip}
+                activeOpacity={0.7}
+                onPress={() => {
+                  if (opt === 'Something else') { setProfessionText(''); professionInputRef.current?.focus(); return; }
+                  setProfessionText(opt);
+                }}
+              >
+                <Text style={styles.chipText}>{opt}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+      );
+    }
+
+    if (step === 'state') {
+      return (
+        <View style={styles.fieldBlock}>
+          <Text style={styles.sectionLabel}>Choose how you are feeling</Text>
+          <View style={styles.moodGrid}>
+            {MOOD_OPTIONS.map(opt => (
+              <MoodChip
+                key={opt}
+                label={opt}
+                active={selectedMood === opt}
+                onPress={() => { setSelectedMood(opt); setStateText(''); }}
+              />
+            ))}
+          </View>
+
+          <Text style={[styles.sectionLabel, { marginTop: 22 }]}>Or tell me in your own words</Text>
+          <TextInput
+            style={styles.underlineInput}
+            placeholder="There's no wrong answer here."
+            placeholderTextColor={colors.muted}
+            value={stateText}
+            onChangeText={(t) => { setStateText(t); if (t) setSelectedMood(null); }}
+            returnKeyType="done"
+          />
+          <View style={styles.underline} />
+        </View>
+      );
+    }
+
+    if (step === 'energy') {
+      return (
+        <View style={styles.fieldBlock}>
+          <EnergyMeter value={energyLevel} onChange={setEnergyLevel} />
+        </View>
+      );
+    }
+
+    if (step === 'sleep') {
+      return (
+        <View style={styles.fieldBlock}>
+          <View style={styles.cardGrid}>
+            {SLEEP_OPTIONS.map(opt => (
+              <CardOption
+                key={opt.key}
+                title={opt.title}
+                subtitle={opt.subtitle}
+                Icon={opt.Icon}
+                active={selectedSleep === opt.key}
+                onPress={() => setSelectedSleep(opt.key)}
+              />
+            ))}
+          </View>
+        </View>
+      );
+    }
+
+    if (step === 'heaviest') {
+      return (
+        <View style={styles.fieldBlock}>
+          <View style={styles.listGroup}>
+            {HEAVIEST_OPTIONS.map(opt => (
+              <ListOption
+                key={opt.key}
+                label={opt.label}
+                Icon={opt.Icon}
+                active={heaviestSelected.includes(opt.key)}
+                onPress={() => setHeaviestSelected(prev => toggleInSet(prev, opt.key))}
+              />
+            ))}
+          </View>
+
+          <Text style={[styles.sectionLabel, { marginTop: 22 }]}>Say more, if you want to</Text>
+          <TextInput
+            style={styles.underlineInput}
+            placeholder="Whatever comes to mind is enough."
+            placeholderTextColor={colors.muted}
+            value={heaviestNote}
+            onChangeText={setHeaviestNote}
+            multiline
+            returnKeyType="done"
+          />
+          <View style={styles.underline} />
+          <Text style={styles.helperText}>You don't have to have the words for it.</Text>
+        </View>
+      );
+    }
+
+    if (step === 'hardestHours') {
+      return (
+        <View style={styles.fieldBlock}>
+          <View style={styles.cardGrid}>
+            {HARDEST_HOURS_OPTIONS.map(opt => (
+              <CardOption
+                key={opt.key}
+                title={opt.title}
+                subtitle={opt.subtitle}
+                Icon={opt.Icon}
+                full={opt.full}
+                active={selectedHours === opt.key}
+                onPress={() => setSelectedHours(opt.key)}
+              />
+            ))}
+          </View>
+        </View>
+      );
+    }
+
+    if (step === 'supportCircle') {
+      return (
+        <View style={styles.fieldBlock}>
+          <View style={styles.listGroup}>
+            {SUPPORT_OPTIONS.map(opt => (
+              <ListOption
+                key={opt.key}
+                label={opt.label}
+                Icon={opt.Icon}
+                active={supportSelected.includes(opt.key)}
+                onPress={() => setSupportSelected(prev => toggleInSet(prev, opt.key))}
+              />
+            ))}
+          </View>
+        </View>
+      );
+    }
+
+    // step === 'reachOutContact'
     return (
       <View style={styles.fieldBlock}>
-        <TextInput
-          ref={professionInputRef}
-          style={styles.underlineInput}
-          placeholder="In your own words"
-          placeholderTextColor={colors.muted}
-          value={professionText}
-          onChangeText={setProfessionText}
-          returnKeyType="done"
-        />
-        <View style={styles.underline} />
-        <Text style={styles.helperText}>This shapes how often I check in and when — nothing else.</Text>
+        <TouchableOpacity
+          style={styles.contactBtn}
+          onPress={() => setShowContactPicker(true)}
+          activeOpacity={0.75}
+        >
+          {reachOutContact
+            ? <UserCircle size={20} color={colors.frostText} weight="regular" />
+            : <UserPlus size={20} color={colors.frostText} weight="regular" />}
+          <View style={styles.contactBtnBody}>
+            <Text style={[styles.contactBtnText, reachOutContact && styles.contactBtnTextFilled]}>
+              {reachOutContact ? reachOutContact.name : 'Pick from contacts'}
+            </Text>
+            {!!reachOutContact?.phone && (
+              <Text style={styles.contactBtnPhone}>{reachOutContact.phone}</Text>
+            )}
+          </View>
+          {reachOutContact
+            ? <CheckCircle size={20} color={colors.sea} weight="fill" />
+            : <CaretRight size={16} color={colors.frostText} weight="regular" />}
+        </TouchableOpacity>
 
-        <Text style={styles.exampleLabel}>For example</Text>
-        <View style={styles.chipGrid}>
-          {PROFESSION_EXAMPLES.map(opt => (
-            <TouchableOpacity
-              key={opt}
-              style={styles.chip}
-              activeOpacity={0.7}
-              onPress={() => {
-                if (opt === 'Something else') { setProfessionText(''); professionInputRef.current?.focus(); return; }
-                setProfessionText(opt);
-              }}
-            >
-              <Text style={styles.chipText}>{opt}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+        {reachOutContact && (
+          <TouchableOpacity onPress={() => setReachOutContact(null)} activeOpacity={0.7}>
+            <Text style={styles.contactClear}>Remove</Text>
+          </TouchableOpacity>
+        )}
+
+        <Text style={styles.helperText}>
+          Only you can see this. You can change it any time from Reach Out.
+        </Text>
       </View>
     );
   };
 
-  const isLastStep = step === 'profession';
+  const isLastStep = step === 'reachOutContact';
 
   // ── Render ───────────────────────────────────────────────────────────────────
 
-  if (phase === 'loading') {
-    return <AnalyzingScreen words={['Getting to know you', 'Building your profile', 'Analyzing', 'Almost ready']} />;
+  if (showContactPicker) {
+    return (
+      <View style={styles.container}>
+        <View style={styles.overlay} pointerEvents="none" />
+        <View style={{ flex: 1, paddingTop: insets.top + 10 }}>
+          <ContactPicker
+            title="Your person"
+            onCancel={() => setShowContactPicker(false)}
+            onSelect={(contact) => { setReachOutContact(contact); setShowContactPicker(false); }}
+          />
+        </View>
+      </View>
+    );
   }
 
   return (
@@ -299,7 +655,7 @@ export default function PostOnboardingChatScreen({ navigation }: PostOnboardingC
         <View style={[styles.footer, { paddingBottom: insets.bottom + 20 }]}>
           <TouchableOpacity
             style={[styles.primaryBtn, (!canContinue || isTransitioning) && styles.primaryBtnDisabled]}
-            onPress={isLastStep ? handleFinish : goNext}
+            onPress={isLastStep ? handleFinish : (step === 'profession' ? handleProfessionContinue : goNext)}
             disabled={!canContinue || isTransitioning}
             activeOpacity={0.85}
           >
@@ -406,6 +762,13 @@ const styles = StyleSheet.create({
 
   fieldBlock: { gap: 4 },
 
+  sectionLabel: {
+    fontFamily: Archivo.Regular,
+    fontSize: 13,
+    color: colors.frostText,
+    marginBottom: 10,
+  },
+
   // Underline input
   underlineInput: {
     fontFamily: Archivo.Regular,
@@ -442,6 +805,89 @@ const styles = StyleSheet.create({
     backgroundColor: CARD,
   },
   chipText: { color: colors.paper, fontFamily: Archivo.Regular, fontSize: 14 },
+
+  // Shared "active" look for selectable cards/chips/rows below
+  optionCardActive: { borderColor: colors.sea, backgroundColor: 'rgba(72,124,158,0.22)' },
+  optionTextActive: { fontFamily: Archivo.SemiBold },
+
+  // Mood chips (state step)
+  moodGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  moodChip: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: CARD_B,
+    backgroundColor: CARD,
+  },
+  moodChipText: { color: colors.paper, fontFamily: Archivo.Regular, fontSize: 14 },
+
+  // 2-column card grid (sleep, hardestHours)
+  cardGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 6 },
+  cardOption: {
+    width: '47%',
+    padding: 16,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: CARD_B,
+    backgroundColor: CARD,
+    gap: 6,
+  },
+  cardOptionFull: { width: '100%' },
+  cardOptionTitle: { fontFamily: Archivo.SemiBold, fontSize: 15, color: colors.paper, marginTop: 2 },
+  cardOptionSubtitle: { fontFamily: Archivo.Regular, fontSize: 12, color: colors.frostText },
+
+  // List rows (heaviest, supportCircle)
+  listGroup: { gap: 10, marginTop: 6 },
+  listRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: CARD_B,
+    backgroundColor: CARD,
+  },
+  listRowLabel: { flex: 1, fontFamily: Archivo.Regular, fontSize: 15, color: colors.paper },
+  listCheckbox: {
+    width: 22, height: 22, borderRadius: 11,
+    borderWidth: 1.5, borderColor: colors.glassBorder,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  listCheckboxActive: { backgroundColor: colors.paper, borderColor: colors.paper },
+
+  // Energy meter
+  meterWrap: { alignItems: 'center', paddingVertical: 10 },
+  meterValue: { fontFamily: CanelaText.Bold, fontSize: 48, lineHeight: 54 },
+  meterValueLabel: { fontFamily: Archivo.SemiBold, fontSize: 14, marginBottom: 28 },
+  meterTrackContainer: { width: '100%', height: 32, justifyContent: 'center' },
+  meterTrack: { height: 6, borderRadius: 3, backgroundColor: CARD_B, overflow: 'hidden' },
+  meterFill: { height: '100%', borderRadius: 3 },
+  meterThumb: {
+    position: 'absolute', width: 24, height: 24, borderRadius: 12,
+    backgroundColor: colors.paper, borderWidth: 3,
+  },
+  meterEndLabels: { flexDirection: 'row', justifyContent: 'space-between', width: '100%', marginTop: 6 },
+  meterEndLabel: { fontFamily: Archivo.Regular, fontSize: 12, color: colors.frostText },
+
+  // Reach-out contact
+  contactBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: CARD_B,
+    backgroundColor: CARD,
+    marginTop: 6,
+  },
+  contactBtnBody: { flex: 1 },
+  contactBtnText: { fontFamily: Archivo.Regular, fontSize: 15, color: colors.frostText },
+  contactBtnTextFilled: { color: colors.paper, fontFamily: Archivo.SemiBold },
+  contactBtnPhone: { fontFamily: Archivo.Regular, fontSize: 12, color: colors.frostText, marginTop: 2 },
+  contactClear: { fontFamily: Archivo.Regular, fontSize: 13, color: colors.notificationDanger, marginTop: 10 },
 
   // Footer
   footer: { paddingHorizontal: 22, paddingTop: 14, gap: 14 },

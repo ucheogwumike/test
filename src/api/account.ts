@@ -182,6 +182,20 @@ export const musicApi = {
 
 // ─── Google Calendar ──────────────────────────────────────────────────────────
 
+// Mirrors BaseCalendarHandler._account_public() in calendar_common.py — never
+// includes tokens/secrets. `account_id` is the lowercased email (account_key()).
+export interface CalendarAccountSummary {
+  account_id: string;
+  email: string | null;
+  username: string | null;
+  label: string | null;
+  is_connected: boolean;
+  connected_at: string | null;
+  last_synced: string | null;
+  token_expires_at: string | null;
+  scopes: string | null;
+}
+
 export const calendarApi = {
   getAuthUrl: (redirectUri: string) =>
     apiClient.get<ApiEnvelope<{ auth_url: string }>>(
@@ -189,11 +203,20 @@ export const calendarApi = {
       { params: { redirect_uri: redirectUri } },
     ),
 
+  // BaseCalendarHandler.get_status() — the only status/listing endpoint; there's
+  // no separate /accounts route. `accounts` lists every connected Google account.
   getStatus: () =>
-    apiClient.get<ApiEnvelope<{ is_connected: boolean }>>('/api/account/v2/connect/google/calendar/status'),
+    apiClient.get<ApiEnvelope<{ is_connected: boolean; accounts: CalendarAccountSummary[]; count: number }>>(
+      '/api/account/v2/connect/google/calendar/status',
+    ),
 
-  disconnect: () =>
-    apiClient.delete<ApiEnvelope>('/api/account/v2/connect/google/calendar/disconnect'),
+  // Single route — google_calendar_disconnect reads account_id via a
+  // _account_id() helper (query string), not a URL path segment. Omit
+  // accountId to disconnect every Google account at once.
+  disconnect: (accountId?: string) =>
+    apiClient.delete<ApiEnvelope>('/api/account/v2/connect/google/calendar/disconnect', {
+      params: accountId ? { account_id: accountId } : undefined,
+    }),
 
   // The optional `config` on the calendar reads below is for the background
   // presence check-in — see the note on spotifyApi.getListeningData.
@@ -233,11 +256,19 @@ export const outlookCalendarApi = {
       { params: { redirect_uri: redirectUri } },
     ),
 
+  // OAuthCalendarHandler.get_status() (inherited from BaseCalendarHandler) —
+  // no separate /accounts route; `accounts` lists every connected Outlook account.
   getStatus: () =>
-    apiClient.get<ApiEnvelope<{ is_connected: boolean }>>(`${OUTLOOK_CALENDAR_BASE}/status`),
+    apiClient.get<ApiEnvelope<{ is_connected: boolean; accounts: CalendarAccountSummary[]; count: number }>>(
+      `${OUTLOOK_CALENDAR_BASE}/status`,
+    ),
 
-  disconnect: () =>
-    apiClient.delete<ApiEnvelope>(`${OUTLOOK_CALENDAR_BASE}/disconnect`),
+  // Single route, account_id via query string — same pattern confirmed for
+  // Google's disconnect route. Omit accountId to disconnect every account.
+  disconnect: (accountId?: string) =>
+    apiClient.delete<ApiEnvelope>(`${OUTLOOK_CALENDAR_BASE}/disconnect`, {
+      params: accountId ? { account_id: accountId } : undefined,
+    }),
 
   getMeetings: (start_date: string, end_date: string, config?: AxiosRequestConfig) =>
     apiClient.get<ApiEnvelope>(`${OUTLOOK_CALENDAR_BASE}/meetings`, {
@@ -308,6 +339,41 @@ export const appleCalendarApi = {
 
   getAfterHours: (start_date: string, end_date: string, config?: AxiosRequestConfig) =>
     apiClient.get<ApiEnvelope>('/api/account/v2/connect/apple/calendar/after-hours', {
+      ...config,
+      params: { start_date, end_date },
+    }),
+};
+
+// ─── Calendars aggregator (cross-provider, read-only) ────────────────────────
+//
+// Merges + de-duplicates events across every connected calendar — all
+// providers AND all accounts within a provider — server-side. Prefer these
+// over the per-provider read endpoints above for any "what does my day look
+// like" view; the per-provider endpoints above remain for provider-scoped
+// reads only (e.g. this file's own getAccounts/connect/disconnect).
+
+const CALENDARS_BASE = '/api/account/v2/connect/calendars';
+
+export const calendarsAggregatorApi = {
+  getConnected: () =>
+    apiClient.get<ApiEnvelope<{ connected_calendars: string[]; connected_count: number }>>(
+      `${CALENDARS_BASE}/connected`,
+    ),
+
+  getMeetings: (start_date: string, end_date: string, config?: AxiosRequestConfig) =>
+    apiClient.get<ApiEnvelope>(`${CALENDARS_BASE}/meetings`, {
+      ...config,
+      params: { start_date, end_date },
+    }),
+
+  getMeetingDensity: (date: string, config?: AxiosRequestConfig) =>
+    apiClient.get<ApiEnvelope>(`${CALENDARS_BASE}/meeting-density`, {
+      ...config,
+      params: { date },
+    }),
+
+  getAfterHours: (start_date: string, end_date: string, config?: AxiosRequestConfig) =>
+    apiClient.get<ApiEnvelope>(`${CALENDARS_BASE}/after-hours`, {
       ...config,
       params: { start_date, end_date },
     }),

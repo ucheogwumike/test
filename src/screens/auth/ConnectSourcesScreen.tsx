@@ -11,6 +11,7 @@ import { useAppSelector } from '../../hooks/useAppSelector';
 import {
   fetchGoogleHealthStatus,
   fetchCalendarStatus,
+  fetchCalendarAccounts,
   fetchSpotifyStatus,
   fetchItunesStatus,
   connectGoogleHealth,
@@ -100,6 +101,7 @@ export default function ConnectSourcesScreen({}: ConnectSourcesScreenProps) {
       const sources = (result as any).payload?.sources ?? [];
       dispatch(syncIntegrationMeta({ calendar: { connected: sources.length > 0, sources } }));
     });
+    dispatch(fetchCalendarAccounts());
     dispatch(fetchSpotifyStatus());
     dispatch(fetchItunesStatus());
     loadScreenTimePrefs().then(p => setScreenTimeOn(p.enabled));
@@ -145,6 +147,10 @@ export default function ConnectSourcesScreen({}: ConnectSourcesScreenProps) {
     }
   };
 
+  const calendarAccountCount =
+    calendar.accounts.api.length + calendar.accounts.outlook_calendar.length +
+    (calendar.sources.includes('apple_calendar') ? 1 : 0);
+
   const cards: SourceCard[] = [
     {
       key: 'health',
@@ -160,8 +166,8 @@ export default function ConnectSourcesScreen({}: ConnectSourcesScreenProps) {
       key: 'calendar',
       Icon: CalendarBlank,
       title: 'Calendar',
-      subtitle: calendar.sources.length > 1
-        ? `${calendar.sources.length} calendars connected`
+      subtitle: calendarAccountCount > 0
+        ? `${calendarAccountCount} account${calendarAccountCount > 1 ? 's' : ''} connected`
         : 'Meeting load tracking',
       connected: calendar.connected,
       loading: calendar.isLoading,

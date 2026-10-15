@@ -12,7 +12,7 @@ import {
   Easing,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CaretLeft, CaretRight, Check } from 'phosphor-react-native';
+import { CaretLeft, CaretRight, Check, Quotes } from 'phosphor-react-native';
 import { useAppSelector } from '../../hooks/useAppSelector';
 import { accountApi } from '../../api/account';
 import { intelligenceApi } from '../../api/intelligence';
@@ -175,6 +175,29 @@ const QUESTIONS: QuestionStep[] = [
 
 const TOTAL_STEPS = QUESTIONS.length;
 
+interface Testimonial {
+  quote: string;
+  author: string;
+}
+
+// Shown as a brief social-proof interstitial right after a question is
+// answered, keyed by that question's 0-based index within QUESTIONS — e.g.
+// the entry at 1 appears after question 2, before question 3.
+const TESTIMONIALS_AFTER_STEP: Record<number, Testimonial> = {
+  1: {
+    quote: "I thought I was just tired. Seeing the actual pattern of where my energy was leaking changed how I plan my week.",
+    author: 'Sarah',
+  },
+  3: {
+    quote: "For the first time, I felt like someone actually understood what the end of my day looks like without judging it.",
+    author: 'Elena',
+  },
+  7: {
+    quote: "Reviel didn't tell me I was broken, it just showed me exactly when I was working against myself.",
+    author: 'Marcus',
+  },
+};
+
 /** A/B/C/… letters for a question's options, by array position (index 0 → 'A'). */
 function letterForOptionIndex(index: number): string {
   return String.fromCharCode(65 + index);
@@ -318,7 +341,7 @@ function CheckboxRow({ label, active, color, onPress }: { label: string; active:
 // questions, a loading beat while the reflection is generated, and a
 // placeholder "reflection" summary that hands off into OnboardingLoading.
 
-type Phase = 'question' | 'loading' | 'reflection';
+type Phase = 'question' | 'testimonial' | 'loading' | 'reflection';
 
 export default function OnboardingChatScreen({ navigation }: OnboardingChatScreenProps) {
   const insets = useSafeAreaInsets();
@@ -423,10 +446,25 @@ export default function OnboardingChatScreen({ navigation }: OnboardingChatScree
       submitReflection();
       return;
     }
+    if (TESTIMONIALS_AFTER_STEP[stepIndex]) {
+      transition(() => setPhase('testimonial'));
+      return;
+    }
     transition(() => setStepIndex(i => i + 1));
   }, [transition, stepIndex, submitReflection]);
 
+  const continueFromTestimonial = useCallback(() => {
+    transition(() => {
+      setStepIndex(i => i + 1);
+      setPhase('question');
+    });
+  }, [transition]);
+
   const handleBack = () => {
+    if (phase === 'testimonial') {
+      transition(() => setPhase('question'));
+      return;
+    }
     if (phase !== 'question') return;
     if (stepIndex === 0) {
       navigation.goBack();
@@ -460,6 +498,39 @@ export default function OnboardingChatScreen({ navigation }: OnboardingChatScree
 
   if (phase === 'loading') {
     return <AnalyzingScreen />;
+  }
+
+  if (phase === 'testimonial') {
+    const testimonial = TESTIMONIALS_AFTER_STEP[stepIndex];
+    return (
+      <View style={styles.container}>
+        <View style={styles.overlay} pointerEvents="none" />
+        <View style={[styles.qHeader, { paddingTop: insets.top + 10 }]}>
+          <TouchableOpacity onPress={handleBack} hitSlop={12} style={styles.backBtn}>
+            <CaretLeft size={24} color={colors.paper} weight="regular" />
+          </TouchableOpacity>
+          <ProgressDashes total={TOTAL_STEPS} current={stepIndex} />
+        </View>
+
+        <Animated.View
+          style={[
+            styles.testimonialBody,
+            { opacity: contentOpacity, transform: [{ translateY: contentTranslateY }] },
+          ]}
+        >
+          <Quotes size={32} color={colors.frostText} weight="fill" />
+          <Text style={styles.testimonialQuote}>"{testimonial.quote}"</Text>
+          <Text style={styles.testimonialAuthor}>{testimonial.author}</Text>
+        </Animated.View>
+
+        <View style={[styles.footer, { paddingBottom: insets.bottom + 20 }]}>
+          <TouchableOpacity style={styles.primaryBtn} onPress={continueFromTestimonial} activeOpacity={0.85}>
+            <Text style={styles.primaryBtnText}>Continue</Text>
+            <CaretRight size={18} color={colors.ink} weight="bold" />
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
   }
 
   if (phase === 'reflection') {
@@ -703,6 +774,28 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: colors.paper,
     textAlignVertical: 'top',
+  },
+
+  // Testimonial interstitial
+  testimonialBody: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 34,
+    gap: 18,
+  },
+  testimonialQuote: {
+    fontFamily: CanelaText.Medium,
+    fontSize: 22,
+    lineHeight: 30,
+    color: colors.paper,
+    textAlign: 'center',
+    letterSpacing: -0.2,
+  },
+  testimonialAuthor: {
+    fontFamily: Archivo.Bold,
+    fontSize: 14,
+    color: colors.frostText,
   },
 
   // Reflection screen

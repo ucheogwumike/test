@@ -12,8 +12,9 @@ import SignUpScreen            from '../screens/auth/SignUpScreen';
 import VerifyEmailScreen       from '../screens/auth/VerifyEmailScreen';
 import YoureInScreen           from '../screens/auth/YoureInScreen';
 import OnboardingChatScreen    from '../screens/auth/OnboardingChatScreen';
-import PostOnboardingChatScreen from '../screens/auth/PostOnboardingChatScreen';
 import OnboardingLoadingScreen from '../screens/auth/OnboardingLoadingScreen';
+import PostOnboardingChatScreen from '../screens/auth/PostOnboardingChatScreen';
+import PostOnboardingWowScreen from '../screens/auth/PostOnboardingWowScreen';
 import PostOnboardingWizardScreen from '../screens/auth/PostOnboardingWizardScreen';
 import ConnectSourcesScreen    from '../screens/auth/ConnectSourcesScreen';
 import ReferralCodeScreen      from '../screens/auth/ReferralCodeScreen';
@@ -63,13 +64,15 @@ export default function AuthNavigator() {
         options={{ gestureEnabled: false }} />
       <Stack.Screen name="OnboardingChat"    component={OnboardingChatScreen}
         options={{ gestureEnabled: false }} />
-      <Stack.Screen name="PostOnboardingChat" component={PostOnboardingChatScreen}
-        options={{ gestureEnabled: false }} />
       <Stack.Screen name="OnboardingLoading" component={OnboardingLoadingScreen}
+        options={{ gestureEnabled: false }} />
+      <Stack.Screen name="PostOnboardingChat" component={PostOnboardingChatScreen}
         options={{ gestureEnabled: false }} />
       <Stack.Screen name="ReferralCode" component={ReferralCodeScreen}
         options={{ gestureEnabled: false }} />
       <Stack.Screen name="Paywall"      component={PaywallScreen}
+        options={{ gestureEnabled: false }} />
+      <Stack.Screen name="PostOnboardingWow" component={PostOnboardingWowScreen}
         options={{ gestureEnabled: false }} />
       <Stack.Screen name="PostOnboardingWizard" component={PostOnboardingWizardScreen}
         options={{ gestureEnabled: false }} />

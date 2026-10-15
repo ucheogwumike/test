@@ -7,6 +7,7 @@ import {
   calendarApi,
   appleCalendarApi,
   outlookCalendarApi,
+  calendarsAggregatorApi,
   itunesApi,
   youtubeMusicApi,
   weatherApi,
@@ -19,11 +20,10 @@ import { syncIntegrationMeta } from './authSlice';
 import { addLocalDays, localDateKey } from '../../utils/dates';
 import {
   calendarApiFor,
+  calendarAccountsApiFor,
   availableCalendarSources,
-  mergeMeetingArrays,
-  mergeMeetingDensities,
 } from '../../lib/calendarSources';
-import type { CalendarSource } from '../../lib/calendarSources';
+import type { CalendarSource, MultiAccountCalendarSource, CalendarAccount } from '../../lib/calendarSources';
 import type {
   HRVData,
   HeartRateData,
@@ -56,7 +56,7 @@ function requireAppleMusicNative(): typeof import('../../../modules/apple-music/
   }
 }
 
-export type { CalendarSource };
+export type { CalendarSource, CalendarAccount };
 
 // ─── State ────────────────────────────────────────────────────────────────────
 
@@ -98,6 +98,9 @@ interface IntegrationsState {
     afterHours: Meeting[];
     todayAfterHours: Meeting[];
     sources: CalendarSource[];
+    // Per-account detail (email, connected_at) for the multi-account providers —
+    // populated on demand by fetchCalendarAccounts, not on every status check.
+    accounts: Record<MultiAccountCalendarSource, CalendarAccount[]>;
   };
   itunes: ServiceState & {
     developerToken: string | null;
@@ -123,7 +126,7 @@ const serviceBase = (): ServiceState => ({
 const initialState: IntegrationsState = {
   googleHealth: { ...serviceBase(), hrv: null, heartRate: null, steps: null, todaySteps: null, sleep: null, sleepBaseline: null, hrvHistory: [], restingHRHistory: [], sleepDaily: [], stepCurve: [], source: null, dataOrigins: [], primaryOrigin: null },
   spotify:      { ...serviceBase(), listening: null },
-  calendar:     { ...serviceBase(), meetings: [], todayMeetings: [], workDetails: null, meetingDensity: null, afterHours: [], todayAfterHours: [], sources: [] },
+  calendar:     { ...serviceBase(), meetings: [], todayMeetings: [], workDetails: null, meetingDensity: null, afterHours: [], todayAfterHours: [], sources: [], accounts: { api: [], outlook_calendar: [] } },
   itunes:       { ...serviceBase(), developerToken: null, listening: null },
   youtubeMusic: { ...serviceBase(), channelTitle: null },
   weather:      { current: null, cached: null, isLoading: false, error: null },
@@ -535,17 +538,59 @@ export const disconnectCalendar = createAsyncThunk<CalendarSource, { source: Cal
   },
 );
 
+export const fetchCalendarAccounts = createAsyncThunk<Record<MultiAccountCalendarSource, CalendarAccount[]>>(
+  'integrations/calendar/accounts',
+  async (_, { rejectWithValue }) => {
+    try {
+      // BaseCalendarHandler.get_status() IS the accounts listing — there's no
+      // separate /accounts route.
+      const [google, outlook] = await Promise.allSettled([
+        calendarApi.getStatus(),
+        outlookCalendarApi.getStatus(),
+      ]);
+      return {
+        api: google.status === 'fulfilled' ? (google.value.data.data?.accounts ?? []) : [],
+        outlook_calendar: outlook.status === 'fulfilled' ? (outlook.value.data.data?.accounts ?? []) : [],
+      };
+    } catch (e: any) {
+      return rejectWithValue(e.response?.data?.message ?? 'Failed');
+    }
+  },
+);
+
+export const disconnectCalendarAccount = createAsyncThunk<
+  { source: MultiAccountCalendarSource; accountId: string },
+  { source: MultiAccountCalendarSource; accountId: string }
+>(
+  'integrations/calendar/disconnectAccount',
+  async ({ source, accountId }, { getState, rejectWithValue, dispatch }) => {
+    try {
+      await calendarAccountsApiFor(source).disconnect(accountId);
+      notificationsApi.trigger('integration_disconnected', 'calendar').catch(() => {});
+      // Re-sync the coarse `sources` mirror in case that was this provider's
+      // last remaining account.
+      const existingAccounts = (getState() as any).integrations.calendar.accounts[source] as CalendarAccount[];
+      const stillHasAccount = existingAccounts.some(a => a.account_id !== accountId);
+      if (!stillHasAccount) {
+        const remaining = getCalendarSources(getState).filter(s => s !== source);
+        dispatch(syncIntegrationMeta({ calendar: { connected: remaining.length > 0, sources: remaining } }));
+      }
+      return { source, accountId };
+    } catch (e: any) {
+      return rejectWithValue(e.response?.data?.message ?? 'Failed');
+    }
+  },
+);
+
 export const fetchMeetings = createAsyncThunk<Meeting[], { start_date: string; end_date: string }>(
   'integrations/calendar/meetings',
   async ({ start_date, end_date }, { getState, rejectWithValue }) => {
     try {
       const sources = getCalendarSources(getState);
+      if (sources.length === 0) return [];
       if (sources.includes('apple_calendar')) await syncAppleCalendarEvents();
-      const results = await Promise.allSettled(
-        sources.map(source => calendarApiFor(source).getMeetings(start_date, end_date)),
-      );
-      const lists = results.map(r => (r.status === 'fulfilled' ? ((r.value.data.data as any)?.events ?? []) : []));
-      return mergeMeetingArrays(lists);
+      const { data } = await calendarsAggregatorApi.getMeetings(start_date, end_date);
+      return (data.data as any)?.events ?? [];
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -557,13 +602,11 @@ export const fetchTodayMeetings = createAsyncThunk<Meeting[]>(
   async (_, { getState, rejectWithValue }) => {
     try {
       const sources = getCalendarSources(getState);
+      if (sources.length === 0) return [];
       if (sources.includes('apple_calendar')) await syncAppleCalendarEvents();
       const today = new Date().toISOString().split('T')[0];
-      const results = await Promise.allSettled(
-        sources.map(source => calendarApiFor(source).getMeetings(today, today)),
-      );
-      const lists = results.map(r => (r.status === 'fulfilled' ? ((r.value.data.data as any)?.events ?? []) : []));
-      return mergeMeetingArrays(lists);
+      const { data } = await calendarsAggregatorApi.getMeetings(today, today);
+      return (data.data as any)?.events ?? [];
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -575,17 +618,14 @@ export const fetchMeetingDensity = createAsyncThunk<MeetingDensity, { date: stri
   async ({ date }, { getState, rejectWithValue }) => {
     try {
       const sources = getCalendarSources(getState);
-      if (sources.includes('apple_calendar')) await syncAppleCalendarEvents();
-      const results = await Promise.allSettled(
-        sources.map(source => calendarApiFor(source).getMeetingDensity(date)),
-      );
-      const densities = results
-        .filter((r): r is PromiseFulfilledResult<any> => r.status === 'fulfilled')
-        .map(r => r.value.data.data as unknown as MeetingDensity);
-      return mergeMeetingDensities(densities.length ? densities : [{
+      const empty: MeetingDensity = {
         date, total_meeting_count: 0, total_duration_minutes: 0,
         after_hours_meeting_count: 0, after_hours_duration_minutes: 0, hourly_meeting_counts: {},
-      }]);
+      };
+      if (sources.length === 0) return empty;
+      if (sources.includes('apple_calendar')) await syncAppleCalendarEvents();
+      const { data } = await calendarsAggregatorApi.getMeetingDensity(date);
+      return (data.data as unknown as MeetingDensity) ?? empty;
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -626,13 +666,10 @@ export const fetchAfterHours = createAsyncThunk<Meeting[], { start_date: string;
   async ({ start_date, end_date }, { getState, rejectWithValue }) => {
     try {
       const sources = getCalendarSources(getState);
+      if (sources.length === 0) return [];
       if (sources.includes('apple_calendar')) await syncAppleCalendarEvents();
-      const results = await Promise.allSettled(
-        sources.map(source => calendarApiFor(source).getAfterHours(start_date, end_date)),
-      );
-      const lists = results.map(r =>
-        (r.status === 'fulfilled' ? ((r.value.data.data as any)?.after_hours_meetings ?? []) : []));
-      return mergeMeetingArrays(lists);
+      const { data } = await calendarsAggregatorApi.getAfterHours(start_date, end_date);
+      return (data.data as any)?.after_hours_meetings ?? [];
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -644,19 +681,16 @@ export const fetchTodayAfterHours = createAsyncThunk<Meeting[]>(
   async (_, { getState, rejectWithValue }) => {
     try {
       const sources = getCalendarSources(getState);
+      if (sources.length === 0) return [];
       if (sources.includes('apple_calendar')) await syncAppleCalendarEvents();
       // The after-hours endpoint treats a same-day start/end range as an
       // empty window, so widen it to [today, tomorrow] and filter client-side.
       const now = new Date();
       const today = now.toISOString().split('T')[0];
       const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-      const results = await Promise.allSettled(
-        sources.map(source => calendarApiFor(source).getAfterHours(today, tomorrow)),
-      );
-      const lists = results.map(r =>
-        (r.status === 'fulfilled' ? ((r.value.data.data as any)?.after_hours_meetings ?? []) : []));
-      const meetings = mergeMeetingArrays(lists);
-      return meetings.filter(m => m.start?.startsWith(today));
+      const { data } = await calendarsAggregatorApi.getAfterHours(today, tomorrow);
+      const meetings = (data.data as any)?.after_hours_meetings ?? [];
+      return (meetings as Meeting[]).filter(m => m.start?.startsWith(today));
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
@@ -1031,6 +1065,17 @@ const integrationsSlice = createSlice({
       .addCase(disconnectCalendar.fulfilled, (s, a) => {
         s.calendar.sources = s.calendar.sources.filter(source => source !== a.payload);
         s.calendar.connected = s.calendar.sources.length > 0;
+      })
+
+      .addCase(fetchCalendarAccounts.fulfilled, (s, a) => { s.calendar.accounts = a.payload; })
+
+      .addCase(disconnectCalendarAccount.fulfilled, (s, a) => {
+        const { source, accountId } = a.payload;
+        s.calendar.accounts[source] = s.calendar.accounts[source].filter(acc => acc.account_id !== accountId);
+        if (s.calendar.accounts[source].length === 0) {
+          s.calendar.sources = s.calendar.sources.filter(src => src !== source);
+          s.calendar.connected = s.calendar.sources.length > 0;
+        }
       })
 
       .addCase(fetchMeetings.pending,   (s) => { s.calendar.isLoading = true;  s.calendar.error = null; })

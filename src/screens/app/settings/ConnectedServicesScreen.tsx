@@ -9,6 +9,7 @@ import { useAppSelector } from '../../../hooks/useAppSelector';
 import {
   fetchGoogleHealthStatus,
   fetchCalendarStatus,
+  fetchCalendarAccounts,
   fetchSpotifyStatus,
   fetchItunesStatus,
 } from '../../../store/slices/integrationsSlice';
@@ -30,6 +31,9 @@ interface ServiceCard {
   loading: boolean;
   available: boolean;
   service?: string;
+  // Calendar shows "Manage" once connected (it opens the multi-account
+  // manager, not a binary connect toggle) — every other card keeps "Connected".
+  connectedLabel?: string;
 }
 
 function ServiceRow({ card, onPress }: { card: ServiceCard; onPress: () => void }) {
@@ -55,7 +59,9 @@ function ServiceRow({ card, onPress }: { card: ServiceCard; onPress: () => void 
       ) : (
         <View style={[ui.smallActionButton, card.connected && ui.smallActionButtonConnected]}>
           {card.connected ? <Check size={14} color={colors.paper} weight="bold" /> : null}
-          <Text style={ui.smallActionText}>{card.connected ? 'Connected' : 'Connect'}</Text>
+          <Text style={ui.smallActionText}>
+            {card.connected ? (card.connectedLabel ?? 'Connected') : 'Connect'}
+          </Text>
         </View>
       )}
     </TouchableOpacity>
@@ -79,6 +85,7 @@ export default function ConnectedServicesScreen({ navigate, goBack }: SettingsNa
       const sources = (result as any).payload?.sources ?? [];
       dispatch(syncIntegrationMeta({ calendar: { connected: sources.length > 0, sources } }));
     });
+    dispatch(fetchCalendarAccounts());
     dispatch(fetchSpotifyStatus());
     dispatch(fetchItunesStatus());
     loadScreenTimePrefs().then(p => setScreenTimeOn(p.enabled));
@@ -92,6 +99,10 @@ export default function ConnectedServicesScreen({ navigate, goBack }: SettingsNa
     });
     return () => sub.remove();
   }, [refresh]);
+
+  const calendarAccountCount =
+    calendar.accounts.api.length + calendar.accounts.outlook_calendar.length +
+    (calendar.sources.includes('apple_calendar') ? 1 : 0);
 
   const cards: ServiceCard[] = [
     {
@@ -111,13 +122,14 @@ export default function ConnectedServicesScreen({ navigate, goBack }: SettingsNa
       key: 'calendar',
       Icon: CalendarBlank,
       title: 'Calendar',
-      subtitle: calendar.sources.length > 1
-        ? `${calendar.sources.length} calendars connected`
+      subtitle: calendarAccountCount > 0
+        ? `${calendarAccountCount} account${calendarAccountCount > 1 ? 's' : ''}`
         : 'Meeting load tracking',
       connected: calendar.connected,
       loading: calendar.isLoading,
       available: true,
       service: 'calendar',
+      connectedLabel: 'Manage',
     },
     {
       key: 'screentime',

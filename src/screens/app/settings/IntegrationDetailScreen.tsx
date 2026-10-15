@@ -23,6 +23,7 @@ import {
 import type { HealthSource, CalendarSource } from '../../../store/slices/integrationsSlice';
 import GlassHeader from '../../../components/GlassHeader';
 import AppModal from '../../../components/AppModal';
+import CalendarAccountsModal from './CalendarAccountsModal';
 import type { SettingsNavProps } from './types';
 import colors from '../../../constants/colors';
 import { CanelaText, Archivo } from '../../../constants/fonts';
@@ -215,11 +216,13 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
   const [connecting,         setConnecting]         = useState(false);
   const [disconnecting,      setDisconnecting]      = useState(false);
   const [confirmVisible,     setConfirmVisible]     = useState(false);
-  const [pendingDisconnectSource, setPendingDisconnectSource] = useState<CalendarSource | null>(null);
   const [sourcePickerVisible, setSourcePickerVisible] = useState(false);
   const [sourceExplainerVisible, setSourceExplainerVisible] = useState(false);
   const [originsLoading,     setOriginsLoading]     = useState(false);
   const [suggestedOrigin,    setSuggestedOrigin]    = useState<string | null>(null);
+  // Calendar connect/disconnect now all happens inside CalendarAccountsModal —
+  // this screen only toggles it open and handles the health flow's own picker below.
+  const [accountsModalVisible, setAccountsModalVisible] = useState(false);
 
   // Health Connect "source of truth" is only relevant once connected on-device.
   const showSourceOfTruth =
@@ -247,21 +250,13 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
 
   const sourceOptions = service === 'health' ? HEALTH_SOURCE_OPTIONS : CALENDAR_SOURCE_OPTIONS;
 
+  // Health only — calendar's disconnect confirmation lives inside
+  // CalendarAccountsModal, which owns its own per-account/provider flow.
   const confirmDisconnect = async () => {
     setConfirmVisible(false);
     setDisconnecting(true);
-    if (service === 'health') {
-      await dispatch(disconnectGoogleHealth());
-    } else if (pendingDisconnectSource) {
-      await dispatch(disconnectCalendar({ source: pendingDisconnectSource }));
-    }
-    setPendingDisconnectSource(null);
+    await dispatch(disconnectGoogleHealth());
     setDisconnecting(false);
-  };
-
-  const handleCalendarRowDisconnect = (source: CalendarSource) => {
-    setPendingDisconnectSource(source);
-    setConfirmVisible(true);
   };
 
   const fetchStatus = () => service === 'health'
@@ -292,18 +287,22 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
         ) return;
         wasConnecting.current = false;
         setConnecting(false);
+        const connectedSource = connectingSourceRef.current;
         const result = await fetchStatus();
         // For calendar, confirm this specific source landed in `sources` —
         // `connected` alone stays true whenever any other calendar is already
         // connected, even if this OAuth attempt was cancelled.
         const nowConnected = service === 'calendar'
-          ? !!(result.payload as any)?.sources?.includes(connectingSourceRef.current)
+          ? !!(result.payload as any)?.sources?.includes(connectedSource)
           : (result.payload as any)?.connected === true;
         connectingSourceRef.current = null;
         if (nowConnected) {
           navigate('integration-success', {
             title: config.successTitle,
             desc:  config.successDesc,
+            ...(service === 'calendar'
+              ? { source: connectedSource, showConnectAnother: connectedSource !== 'apple_calendar' }
+              : {}),
           });
         }
       }
@@ -416,6 +415,18 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
   const handleConnectPress = () => {
     setSourcePickerVisible(true);
   };
+
+  // "Connect Another Account" on the success screen routes back here with
+  // autoConnectSource set, rather than passing a function through nav params
+  // (this stack's params are a plain object, see types.ts) — fire it once.
+  const autoConnectFired = useRef(false);
+  useEffect(() => {
+    const autoSource = params?.autoConnectSource as CalendarSource | undefined;
+    if (service === 'calendar' && autoSource && !autoConnectFired.current) {
+      autoConnectFired.current = true;
+      handleCalendarConnect(autoSource);
+    }
+  }, [service, params?.autoConnectSource]);
 
   return (
     <View style={{ flex: 1 }}>
@@ -555,69 +566,34 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
               </View>
             )}
 
-            <Text style={styles.sectionLabel}>CALENDARS</Text>
-            <View style={styles.card}>
-              {CALENDAR_SOURCE_OPTIONS.map((opt, i) => {
-                const source = opt.source as CalendarSource;
-                const rowConnected = calendar.sources.includes(source);
-                const rowBusy = connecting || disconnecting || calendar.isLoading;
-                const rowActive = connectingSourceRef.current === source || pendingDisconnectSource === source;
-                return (
-                  <React.Fragment key={source}>
-                    {i > 0 && <View style={styles.divider} />}
-                    <View style={styles.readRow}>
-                      <View style={styles.readIcon}>
-                        <opt.Icon size={18} color={colors.cloud} weight="regular" />
-                      </View>
-                      <View style={styles.readBody}>
-                        <Text style={styles.readTitle}>{opt.title}</Text>
-                        <Text style={styles.readDesc}>{opt.desc}</Text>
-                      </View>
-                      {rowActive && rowBusy ? (
-                        <ActivityIndicator size="small" color={colors.cloud} />
-                      ) : rowConnected ? (
-                        <TouchableOpacity
-                          onPress={() => handleCalendarRowDisconnect(source)}
-                          disabled={rowBusy}
-                          activeOpacity={0.7}
-                        >
-                          <Text style={[styles.providerDisconnectText, rowBusy && { opacity: 0.5 }]}>
-                            Disconnect
-                          </Text>
-                        </TouchableOpacity>
-                      ) : (
-                        <TouchableOpacity
-                          style={[styles.providerConnectBtn, rowBusy && { opacity: 0.5 }]}
-                          onPress={() => connectWithSource(source)}
-                          disabled={rowBusy}
-                          activeOpacity={0.75}
-                        >
-                          <Text style={styles.providerConnectText}>Connect</Text>
-                        </TouchableOpacity>
-                      )}
-                    </View>
-                  </React.Fragment>
-                );
-              })}
-            </View>
+            <TouchableOpacity
+              style={styles.connectBtn}
+              onPress={() => setAccountsModalVisible(true)}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.connectBtnText}>Manage or add accounts</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity style={styles.backToServicesBtn} onPress={goBack} activeOpacity={0.7}>
+              <Text style={styles.backToServicesText}>Back to Connected Services</Text>
+            </TouchableOpacity>
+            <Text style={styles.disconnectHint}>You can disconnect this service at any time from Settings.</Text>
           </>
         )}
 
-        <TouchableOpacity style={styles.skipBtn} onPress={goBack} activeOpacity={0.6}>
-          <Text style={styles.skipText}>Maybe Later</Text>
-        </TouchableOpacity>
+        {service !== 'calendar' && (
+          <TouchableOpacity style={styles.skipBtn} onPress={goBack} activeOpacity={0.6}>
+            <Text style={styles.skipText}>Maybe Later</Text>
+          </TouchableOpacity>
+        )}
       </ScrollView>
 
-      {/* ── Disconnect confirmation ───────────────────────────────────────── */}
+      {/* ── Disconnect confirmation (health only) ─────────────────────────── */}
       <AppModal
         visible={confirmVisible}
-        title={
-          service === 'calendar' && pendingDisconnectSource
-            ? `Disconnect ${CALENDAR_SOURCE_OPTIONS.find(o => o.source === pendingDisconnectSource)?.title ?? 'calendar'}?`
-            : `Disconnect ${config.subtitle}?`
-        }
+        title={`Disconnect ${config.subtitle}?`}
         message="Reviel will stop reading data from this source. You can reconnect at any time."
-        onDismiss={() => { setConfirmVisible(false); setPendingDisconnectSource(null); }}
+        onDismiss={() => setConfirmVisible(false)}
         buttons={[
           { label: 'Cancel', cancel: true },
           { label: 'Disconnect', destructive: true, onPress: confirmDisconnect },
@@ -678,6 +654,14 @@ export default function IntegrationDetailScreen({ navigate, goBack, params }: Se
           </Pressable>
         </Pressable>
       </Modal>
+
+      {service === 'calendar' && (
+        <CalendarAccountsModal
+          visible={accountsModalVisible}
+          onClose={() => setAccountsModalVisible(false)}
+          navigate={navigate}
+        />
+      )}
     </View>
   );
 }
@@ -832,6 +816,20 @@ const styles = StyleSheet.create({
     color: colors.frostText,
   },
 
+  backToServicesBtn: { paddingVertical: 10, alignItems: 'center' },
+  backToServicesText: {
+    fontFamily: Archivo.SemiBold,
+    fontSize: 14,
+    color: colors.paper,
+  },
+  disconnectHint: {
+    fontFamily: Archivo.Regular,
+    fontSize: 12,
+    color: colors.frostText,
+    textAlign: 'center',
+    marginTop: 4,
+  },
+
   connectedBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -862,25 +860,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(214,179,99,0.08)',
   },
 
-  // ── Per-provider connect/disconnect (calendar multi-select) ──
-  providerConnectBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 16,
-    backgroundColor: colors.frost,
-    flexShrink: 0,
-  },
-  providerConnectText: {
-    fontFamily: Archivo.SemiBold,
-    fontSize: 13,
-    color: colors.paper,
-  },
-  providerDisconnectText: {
-    fontFamily: Archivo.Medium,
-    fontSize: 13,
-    color: colors.sand,
-    flexShrink: 0,
-  },
   disconnectText: {
     fontFamily: Archivo.SemiBold,
     fontSize: 14,

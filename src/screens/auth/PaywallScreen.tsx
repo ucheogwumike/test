@@ -140,9 +140,10 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
   // setupComplete is already true here for a resubscribe (this screen also
   // serves SubscribeNavigator, for a lapsed/never-subscribed but fully
   // onboarded user) — those people skip straight into the app. A first-time
-  // signup (setupComplete false/null) goes on to the post-onboarding chat
-  // (name + profession, then the wizard), which is what finishes the job
-  // (see its own / PostOnboardingWizardScreen's confirmAuth/markSetupComplete/
+  // signup (setupComplete false/null) goes on to PostOnboardingWowScreen —
+  // PostOnboardingChatScreen's name/profession/registration-stat questions
+  // already happened before the paywall — which is what finishes the job
+  // (see PostOnboardingWizardScreen's confirmAuth/markSetupComplete/
   // redeemReferralCode call).
   const enterApp = () => {
     if (setupComplete === true) {
@@ -150,7 +151,7 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
       dispatch(redeemReferralCode());
       return;
     }
-    navigation.navigate('PostOnboardingChat');
+    navigation.navigate('PostOnboardingWow');
   };
 
   const goToPatterns = () => {
@@ -437,7 +438,7 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
                 // post-onboarding flow as a real purchase, even for an
                 // already-onboarded account (see onboardingWizardData.ts).
                 setPendingDebugPlan(selectedPlan);
-                navigation.navigate('PostOnboardingChat');
+                navigation.navigate('PostOnboardingWow');
               }}
               activeOpacity={0.7}
               disabled={busy || !plan}

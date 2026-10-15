@@ -1,9 +1,9 @@
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { presenceApi, appleCalendarApi, spotifyApi, weatherApi } from '../api/account';
+import { presenceApi, appleCalendarApi, spotifyApi, weatherApi, calendarsAggregatorApi } from '../api/account';
 import { secureStore } from '../utils/secureStore';
 import { loadScreenTimePrefs } from '../lib/screenTimePrefs';
-import { calendarApiFor, mergeMeetingArrays, mergeMeetingDensities } from '../lib/calendarSources';
+import { calendarApiFor } from '../lib/calendarSources';
 import type { CalendarSource } from '../lib/calendarSources';
 import type {
   ConnectedIntegrationsMeta,
@@ -205,36 +205,31 @@ async function collectCalendar(sources: CalendarSource[]): Promise<CalendarReadi
   const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString().split('T')[0];
   const opts = { timeout: GATHER_TIMEOUT_MS };
 
-  const perSource = await Promise.all(sources.map(async (source) => {
-    const api = calendarApiFor(source);
-    const [meetingsRes, densityRes, afterHoursRes, workRes] = await Promise.all([
-      attempt('meetings', () => api.getMeetings(today, today, opts)),
-      attempt('meeting density', () => api.getMeetingDensity(today, opts)),
-      attempt('after hours', () => api.getAfterHours(today, tomorrow, opts)),
-      attempt('work details', () => api.getWorkDetails(opts)),
-    ]);
-    const meetings = ((meetingsRes?.data?.data as any)?.events ?? []) as Meeting[];
-    const afterHoursToday = afterHoursRes
-      ? (((afterHoursRes.data?.data as any)?.after_hours_meetings ?? []) as Meeting[])
-          .filter((m) => m.start?.startsWith(today))
-      : null;
-    return {
-      meetings,
-      afterHoursToday,
-      density: densityRes?.data?.data as unknown as MeetingDensity | undefined,
-      workDetails: workRes?.data?.data?.work_details ?? null,
-    };
-  }));
+  // One aggregator call per signal — the backend already merges + de-dupes
+  // across every connected provider AND every account within a provider
+  // (multiple Google accounts included), so there's nothing left to fan out
+  // or merge client-side. Work details still come straight from the primary
+  // Google calendar's endpoint — the aggregator is read-only for meetings.
+  const [meetingsRes, densityRes, afterHoursRes, workRes] = await Promise.all([
+    attempt('meetings', () => calendarsAggregatorApi.getMeetings(today, today, opts)),
+    attempt('meeting density', () => calendarsAggregatorApi.getMeetingDensity(today, opts)),
+    attempt('after hours', () => calendarsAggregatorApi.getAfterHours(today, tomorrow, opts)),
+    attempt('work details', () => calendarApiFor(sources[0]).getWorkDetails(opts)),
+  ]);
 
-  const afterHoursLists = perSource.map((r) => r.afterHoursToday).filter((l): l is Meeting[] => l !== null);
-  const afterHoursIds = new Set(afterHoursLists.flat().map((m) => m.id));
-  const densities = perSource.map((r) => r.density).filter((d): d is MeetingDensity => !!d);
+  const meetings = ((meetingsRes?.data?.data as any)?.events ?? []) as Meeting[];
+  const afterHoursToday = afterHoursRes
+    ? (((afterHoursRes.data?.data as any)?.after_hours_meetings ?? []) as Meeting[])
+        .filter((m) => m.start?.startsWith(today))
+    : [];
+  const afterHoursIds = new Set(afterHoursToday.map((m) => m.id));
+  const density = densityRes?.data?.data as unknown as MeetingDensity | undefined;
 
   return {
-    todayMeetings: mergeMeetingArrays(perSource.map((r) => r.meetings)).map((m) => toPresenceMeeting(m, afterHoursIds)),
-    meetingDensity: densities.length ? mergeMeetingDensities(densities).total_meeting_count : null,
-    afterHoursCount: afterHoursLists.length ? afterHoursLists.reduce((sum, l) => sum + l.length, 0) : null,
-    workDetails: perSource.find((r) => r.workDetails)?.workDetails ?? null,
+    todayMeetings: meetings.map((m) => toPresenceMeeting(m, afterHoursIds)),
+    meetingDensity: density?.total_meeting_count ?? null,
+    afterHoursCount: afterHoursRes ? afterHoursToday.length : null,
+    workDetails: workRes?.data?.data?.work_details ?? null,
   };
 }
 
