@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  CaretLeft, CaretRight, Check, Briefcase, UsersThree, FirstAidKit, Heart, CurrencyDollar,
+  CaretLeft, CaretRight, Check, Briefcase, UsersThree,
   Bed, ThumbsUp, ThumbsDown, WarningCircle, CloudSun, Sun, CloudMoon, Moon, Question,
   User, House, Church, Stethoscope, UserCircle, UserPlus, CheckCircle,
 } from 'phosphor-react-native';
@@ -22,86 +22,71 @@ import { useAppSelector } from '../../hooks/useAppSelector';
 import { accountApi } from '../../api/account';
 import { intelligenceApi } from '../../api/intelligence';
 import ContactPicker from '../../components/ContactPicker';
+import ResearchStatScreen, { ResearchStat } from '../../components/onboarding/ResearchStatScreen';
+import TestimonialScreen from '../../components/onboarding/TestimonialScreen';
+import NeedHelpButton from '../../components/onboarding/NeedHelpButton';
 import type { ReachOutContact } from '../../types/api';
 import { setOnboardingWizardData } from '../../store/onboardingWizardData';
+import { useOnboardingStepTracking } from '../../hooks/useOnboardingStepTracking';
 import type { PostOnboardingChatScreenProps } from '../../types/navigation';
 import colors from '../../constants/colors';
 import { CanelaText, Archivo } from '../../constants/fonts';
 
 // ─── Step config ────────────────────────────────────────────────────────────
-// The old registration-stat questionnaire, restored: name, profession, then
-// seven short questions about how the person is actually doing. Shown right
-// after OnboardingLoadingScreen (the nine reflective questions' recap) and
-// before the paywall. Submits straight to /v2/user/setup — PostOnboardingWowScreen
-// (after the paywall) reads these stashed answers to build its /v2/reviel/wow
-// request without re-asking anything.
+// "Part Two" — the practical profile interview, shown right after
+// OnboardingLoadingScreen (Part One's recap/transition) and before the
+// paywall. Name now lives in Part One (OnboardingChatScreen); this screen
+// keeps `state` (mood) and `reachOutContact` (the crisis-contact picker, used
+// by the separate Reach Out feature) even though they aren't part of the new
+// reference design, since nothing else in the app sets them. Each step's
+// quote bubble echoes the PREVIOUS step's answer back, Reviel-is-listening
+// style — see quoteForStep() below.
+//
+// TODO: backend contract pending — meta_data.user_registration_stat keeps its
+// existing fields for the unchanged steps and adds the new therapist fields;
+// reshape once real routes are supplied.
 
 type Step =
-  | 'name'
   | 'profession'
   | 'state'
   | 'energy'
   | 'sleep'
-  | 'heaviest'
   | 'hardestHours'
   | 'supportCircle'
   | 'reachOutContact';
 
 const STEP_ORDER: Step[] = [
-  'name', 'profession', 'state', 'energy', 'sleep', 'heaviest', 'hardestHours',
-  'supportCircle', 'reachOutContact',
+  'profession', 'state', 'energy', 'sleep', 'hardestHours', 'supportCircle', 'reachOutContact',
 ];
 const TOTAL_STEPS = STEP_ORDER.length;
 
-const QUOTES: Record<Step, string> = {
-  name: "I'll speak to you like a person, by name, not like an app. Let's start there.",
-  profession: "I learn how your work runs, so my check-ins land at the right times, and stay quiet at the wrong ones. It's the only thing I use this for.",
-  state: "You don't have to bring me something to solve. Just arrive, tell me what's real, and I'll help you find your footing.",
-  energy: "Knowing where you're starting helps me notice when you're running low before you have to say so.",
-  sleep: "Little by little, I start to see your patterns. The hours that take the most from you, and the ones where you come back to yourself. Sleep is where I begin.",
-  heaviest: "When I know what's sitting heaviest on you, I can meet you where it actually hurts, not somewhere general.",
-  hardestHours: "Once I learn your timing, I can reach for you before the hard part, not just after it's already here.",
-  supportCircle: "Here's something I want you to know from the start: I'm not trying to keep you here. When I'm not enough — and sometimes I won't be — I'll help you reach a real person who loves you. I've done my job when you need me less.",
-  reachOutContact: "Let's make that easy now, while things are calm. Pick one person, and when the hard moment comes I'll already know who to help you reach — no scrolling, no deciding.",
-};
-
 const HEADLINES: Record<Step, string> = {
-  name: 'What should I call you?',
-  profession: 'What do you spend your days doing? Tell me in your own words.',
+  profession: 'What do you spend your days doing?',
   state: 'How are you, really — right now?',
-  energy: 'How full is your tank right now?',
+  energy: 'Right now, how full is your tank?',
   sleep: 'How did you sleep last night?',
-  heaviest: "What's sitting heaviest on you right now? Choose anything that fits.",
   hardestHours: 'When are your days usually hardest?',
   supportCircle: "Who's someone you'd want in your corner? You can always add more later.",
   reachOutContact: 'Who should I help you reach when it gets heavy?',
 };
 
-const SKIPPABLE = new Set<Step>(['profession', 'state', 'energy', 'sleep', 'heaviest', 'hardestHours', 'supportCircle', 'reachOutContact']);
+const SKIPPABLE = new Set<Step>(['state', 'energy', 'sleep', 'hardestHours', 'supportCircle', 'reachOutContact']);
 
 const PROFESSION_EXAMPLES = ['Night-shift nurse', 'Software engineer', 'Server', 'Family caregiver', 'Something else'];
 const MOOD_OPTIONS = ['Overwhelmed', 'Anxious', 'Tired', 'Numb', 'Okay', 'Good'];
 
 const SLEEP_OPTIONS = [
-  { key: 'well',   title: 'Well',   subtitle: 'I woke up rested',        Icon: Bed },
-  { key: 'okay',   title: 'Okay',   subtitle: 'I slept, but not deeply', Icon: ThumbsUp },
-  { key: 'poor',   title: 'Poor',   subtitle: 'Broken, restless',        Icon: ThumbsDown },
-  { key: 'barely', title: 'Barely', subtitle: 'Hardly at all',           Icon: WarningCircle },
-];
-
-const HEAVIEST_OPTIONS = [
-  { key: 'work',         label: 'Work',         Icon: Briefcase },
-  { key: 'caregiving',   label: 'Caregiving',   Icon: UsersThree },
-  { key: 'health',       label: 'Health',       Icon: FirstAidKit },
-  { key: 'relationship', label: 'Relationship', Icon: Heart },
-  { key: 'money',        label: 'Money',        Icon: CurrencyDollar },
+  { key: 'well',   title: 'Well',   subtitle: 'Rested',               echo: 'Restful sleep', Icon: Bed },
+  { key: 'okay',   title: 'Okay',   subtitle: "Short, but I'll manage", echo: 'Okay sleep',    Icon: ThumbsUp },
+  { key: 'poor',   title: 'Poorly', subtitle: 'Broken, restless',      echo: 'Broken sleep',  Icon: ThumbsDown },
+  { key: 'barely', title: 'Barely', subtitle: 'Hardly at all',         echo: 'Barely any sleep', Icon: WarningCircle },
 ];
 
 const HARDEST_HOURS_OPTIONS = [
-  { key: 'early_morning', title: 'Early morning', subtitle: 'Before 9am',        Icon: CloudSun, full: false },
-  { key: 'midday',        title: 'Midday',        subtitle: '11am - 2pm',        Icon: Sun,       full: false },
-  { key: 'evening',       title: 'Evening',       subtitle: 'After 6pm',         Icon: CloudMoon, full: false },
-  { key: 'overnight',     title: 'Overnight',     subtitle: 'After midnight',    Icon: Moon,      full: false },
+  { key: 'early_morning', title: 'Early morning', subtitle: 'Before 9 a.m.',      Icon: CloudSun, full: false },
+  { key: 'midday',        title: 'Midday',        subtitle: '9 a.m. to 2 p.m.',   Icon: Sun,       full: false },
+  { key: 'evening',       title: 'Evening',       subtitle: 'After 6 p.m.',       Icon: CloudMoon, full: false },
+  { key: 'overnight',     title: 'Overnight',     subtitle: 'When everyone else is asleep', Icon: Moon, full: false },
   { key: 'varies',        title: 'It varies',     subtitle: 'Different each day', Icon: Question, full: true },
 ];
 
@@ -112,6 +97,27 @@ const SUPPORT_OPTIONS = [
   { key: 'chaplain',  label: 'A chaplain or faith leader',  Icon: Church },
   { key: 'therapist', label: 'A therapist',                 Icon: Stethoscope },
 ];
+
+// Shown as a "what the research says" interstitial right after a question is
+// answered, keyed by that step's position in STEP_ORDER.
+const STAT_AFTER_STEP: Record<number, { stats: ResearchStat[]; insight: string; citation: string }> = {
+  3: { // after sleep
+    stats: [
+      { value: '46%', caption: 'of Americans now own a health wearable.' },
+      { value: '83%', caption: 'wear it five or more days a week.' },
+    ],
+    insight: "A number can tell you what changed. It can't tell you what changed it.",
+    citation: 'Rock Health, Consumer Adoption of Digital Health, 2025 survey. About 8,000 respondents.',
+  },
+  6: { // after reachOutContact (last step)
+    stats: [
+      { value: '3.3%', caption: 'of people are still opening a mental health app 30 days after they installed it.' },
+      { value: '0%', caption: 'is the median for apps that offer breathing exercises.' },
+    ],
+    insight: "Not because people stopped caring. Because something you have to remember to open can't notice anything on its own.",
+    citation: 'Baumel, Muench, Edan & Kane, Journal of Medical Internet Research, 2019. Median retention after 30 days across mental health apps.',
+  },
+};
 
 // ─── Shared atoms ─────────────────────────────────────────────────────────────
 
@@ -178,7 +184,7 @@ function ListOption({
 function energyZone(value: number) {
   if (value <= 33) return { color: colors.notificationDanger, label: 'Running on empty' };
   if (value <= 66) return { color: colors.sand, label: 'Getting by' };
-  return { color: colors.sea, label: 'Fully charged' };
+  return { color: colors.sea, label: 'Feeling steady' };
 }
 
 function EnergyMeter({ value, onChange }: { value: number; onChange: (v: number) => void }) {
@@ -233,11 +239,14 @@ function EnergyMeter({ value, onChange }: { value: number; onChange: (v: number)
         <Text style={styles.meterEndLabel}>Empty</Text>
         <Text style={styles.meterEndLabel}>Full</Text>
       </View>
+      <Text style={styles.meterHint}>Slide to wherever feels honest right now. No right answer.</Text>
     </View>
   );
 }
 
-// ─── PostOnboardingChatScreen ──────────────────────────────────────────────────
+// ─── PostOnboardingChatScreen (Part Two) ──────────────────────────────────────
+
+type Phase = 'question' | 'stat' | 'summary' | 'testimonial';
 
 export default function PostOnboardingChatScreen({ navigation }: PostOnboardingChatScreenProps) {
   const insets = useSafeAreaInsets();
@@ -246,19 +255,30 @@ export default function PostOnboardingChatScreen({ navigation }: PostOnboardingC
   const authState = useAppSelector(s => s.auth);
   const userId = authState.pendingAuth?.user?.user_id ?? authState.user?.user_id ?? '';
 
+  const [phase, setPhase] = useState<Phase>('question');
   const [stepIndex, setStepIndex] = useState(0);
   const step = STEP_ORDER[stepIndex];
 
+  // phase cycles through 'stat'/'summary'/'testimonial' interstitials without
+  // ever changing stepIndex — tag those distinctly so an abandon/back event
+  // fired while looking at one of them isn't misreported as the question
+  // that precedes it.
+  const trackingStepName = phase === 'question' ? step : phase === 'stat' ? `${step}_stat` : phase;
+  // Plain-English label for non-engineers reading PostHog charts — "Q3:
+  // <the actual question text>" rather than a bare taxonomy key.
+  const trackingStepLabel = phase === 'question' ? `Q${stepIndex + 1}: ${HEADLINES[step]}`
+    : phase === 'stat' ? `Q${stepIndex + 1} stat: research interlude`
+    : phase === 'summary' ? 'Summary reveal'
+    : 'Member testimonial';
+  const { stepCompleted, stepSkipped, backPressed } = useOnboardingStepTracking('part_two', trackingStepName, stepIndex, TOTAL_STEPS, trackingStepLabel, navigation);
+
   const [showContactPicker, setShowContactPicker] = useState(false);
 
-  // Step transitions fade+drift the question out, swap its content while
-  // invisible, then fade+drift it back in — a deliberately unhurried
-  // disappear/appear instead of an instant cut, to keep the pacing calm.
   const [isTransitioning, setIsTransitioning] = useState(false);
   const contentOpacity    = useRef(new Animated.Value(1)).current;
   const contentTranslateY = useRef(new Animated.Value(0)).current;
 
-  const transitionStep = useCallback((updater: (i: number) => number) => {
+  const transition = useCallback((mutate: () => void) => {
     if (isTransitioning) return;
     setIsTransitioning(true);
     Animated.parallel([
@@ -272,7 +292,7 @@ export default function PostOnboardingChatScreen({ navigation }: PostOnboardingC
       }),
     ]).start(({ finished }) => {
       if (!finished) return;
-      setStepIndex(updater);
+      mutate();
       contentTranslateY.setValue(10);
       Animated.parallel([
         Animated.timing(contentOpacity, {
@@ -283,22 +303,27 @@ export default function PostOnboardingChatScreen({ navigation }: PostOnboardingC
           toValue: 0, duration: 340,
           easing: Easing.out(Easing.cubic), useNativeDriver: true,
         }),
-      ]).start(({ finished: settled }) => {
-        if (settled) setIsTransitioning(false);
+      ]).start(() => {
+        // Unconditional: phases rendered without this file's Animated.View
+        // (e.g. ResearchStatScreen/TestimonialScreen below) detach the fade-in's
+        // native animation node mid-flight, which reports finished:false (or
+        // never calls back) — gating the reset on `finished` left
+        // isTransitioning stuck true forever, silently no-op'ing every later
+        // Continue/Back tap via the early-return at the top of this function.
+        setIsTransitioning(false);
       });
     });
   }, [isTransitioning, contentOpacity, contentTranslateY]);
 
-  const [name,            setName]            = useState('');
   const [professionText,  setProfessionText]  = useState('');
   const [selectedMood,    setSelectedMood]    = useState<string | null>(null);
   const [stateText,       setStateText]       = useState('');
   const [energyLevel,     setEnergyLevel]     = useState(50);
   const [selectedSleep,   setSelectedSleep]   = useState<string | null>(null);
-  const [heaviestSelected, setHeaviestSelected] = useState<string[]>([]);
-  const [heaviestNote,    setHeaviestNote]    = useState('');
   const [selectedHours,   setSelectedHours]   = useState<string | null>(null);
   const [supportSelected, setSupportSelected] = useState<string[]>([]);
+  const [therapistName,   setTherapistName]   = useState('');
+  const [therapistPhone,  setTherapistPhone]  = useState('');
   const [reachOutContact, setReachOutContact] = useState<ReachOutContact | null>(null);
 
   const toggleInSet = (list: string[], key: string) =>
@@ -306,23 +331,94 @@ export default function PostOnboardingChatScreen({ navigation }: PostOnboardingC
 
   const canContinue = useMemo(() => {
     switch (step) {
-      case 'name':         return name.trim().length > 0;
       case 'sleep':        return !!selectedSleep;
       case 'hardestHours': return !!selectedHours;
       default: return true;
     }
-  }, [step, name, selectedSleep, selectedHours]);
+  }, [step, selectedSleep, selectedHours]);
 
+  // Each step's quote bubble echoes the previous step's answer back — see
+  // module comment above.
+  const quoteForStep = useMemo((): string => {
+    switch (step) {
+      case 'profession':
+        return "I learn what your work looks like, so I know when to reach out and when to stay quiet. It's the only thing I use this for.";
+      case 'state':
+        return professionText.trim()
+          ? `${professionText.trim()}. I'll keep that in mind. I won't guess how many days or hours that adds up to.`
+          : "I learn what your work looks like, so I know when to reach out and when to stay quiet.";
+      case 'energy': {
+        const mood = stateText.trim() || selectedMood;
+        return mood
+          ? `${mood}. Thanks for telling me straight. I'll watch how that holds up across your week.`
+          : "You don't have to bring me something to solve. Just arrive, tell me what's real.";
+      }
+      case 'sleep': {
+        const zone = energyZone(energyLevel);
+        return `You put your tank at ${energyLevel}, ${zone.label.toLowerCase()}. I'll watch how that moves across your week.`;
+      }
+      case 'hardestHours': {
+        const sleepOpt = SLEEP_OPTIONS.find(o => o.key === selectedSleep);
+        return sleepOpt
+          ? `${sleepOpt.echo}. That's usually the first thing to go and the last thing people mention. I'll watch how it moves with the rest of your week.`
+          : "Sleep is where I begin noticing your patterns.";
+      }
+      case 'supportCircle': {
+        const hoursOpt = HARDEST_HOURS_OPTIONS.find(o => o.key === selectedHours);
+        return hoursOpt
+          ? `${hoursOpt.title}. I'll keep that in mind so I can reach out at the right time.`
+          : "I'll keep that in mind so I can reach out at the right time.";
+      }
+      case 'reachOutContact':
+        return "Here's something I want you to know from the start: I'm not trying to keep you here. When I'm not enough — and sometimes I won't be — I'll help you reach a real person who loves you.";
+      default:
+        return '';
+    }
+  }, [step, professionText, stateText, selectedMood, energyLevel, selectedSleep, selectedHours]);
+
+  const goNeedHelp = useCallback(() => navigation.navigate('Help'), [navigation]);
+
+  // Shared by both the "Continue" and "Skip" paths below (SKIPPABLE steps'
+  // Skip button also calls this) — step_completed vs step_skipped is fired by
+  // the caller, not here, so this stays neutral about which one happened.
   const goNext = useCallback(() => {
-    transitionStep(i => Math.min(i + 1, STEP_ORDER.length - 1));
-  }, [transitionStep]);
+    if (STAT_AFTER_STEP[stepIndex]) {
+      transition(() => setPhase('stat'));
+      return;
+    }
+    if (stepIndex >= STEP_ORDER.length - 1) {
+      transition(() => setPhase('summary'));
+      return;
+    }
+    transition(() => setStepIndex(i => i + 1));
+  }, [transition, stepIndex]);
+
+  const continueFromStat = useCallback(() => {
+    if (stepIndex >= STEP_ORDER.length - 1) {
+      transition(() => setPhase('summary'));
+      return;
+    }
+    transition(() => {
+      setStepIndex(i => i + 1);
+      setPhase('question');
+    });
+  }, [transition, stepIndex]);
+
+  const continueFromSummary = useCallback(() => {
+    transition(() => setPhase('testimonial'));
+  }, [transition]);
 
   const handleBack = () => {
+    backPressed();
+    if (phase === 'testimonial') { transition(() => setPhase('summary')); return; }
+    if (phase === 'summary')     { transition(() => setPhase('question')); return; }
+    if (phase === 'stat')        { transition(() => setPhase('question')); return; }
     if (stepIndex === 0) { navigation.goBack(); return; }
-    transitionStep(i => Math.max(0, i - 1));
+    transition(() => setStepIndex(i => Math.max(0, i - 1)));
   };
 
   const handleProfessionContinue = () => {
+    stepCompleted();
     const trimmed = professionText.trim();
     if (trimmed && userId) {
       intelligenceApi.runCadenceAnalysis(userId, trimmed).catch(() => {});
@@ -331,30 +427,32 @@ export default function PostOnboardingChatScreen({ navigation }: PostOnboardingC
   };
 
   const handleSkip = () => {
+    stepSkipped();
     goNext();
   };
 
   const handleFinish = () => {
-    const trimmedName = name.trim();
+    stepCompleted();
     const trimmedProfession = professionText.trim();
     const finalState = stateText.trim() || selectedMood || '';
-    const heaviestOn = heaviestSelected.map(key => HEAVIEST_OPTIONS.find(o => o.key === key)?.label ?? key);
     const hardestHoursLabel = HARDEST_HOURS_OPTIONS.find(o => o.key === selectedHours)?.title ?? '';
     const supportCircle = supportSelected.map(key => SUPPORT_OPTIONS.find(o => o.key === key)?.label ?? key);
 
     if (userId) {
       accountApi.setup({
         meta_data: {
+          // TODO: backend contract pending — reshape once real routes land.
           user_registration_stat: {
-            user_preferred_name: trimmedName,
             user_profession:     trimmedProfession,
             user_current_state:  finalState,
             user_energy_level:   energyLevel,
             user_sleep_state:    selectedSleep ?? '',
-            user_heaviest_on:    heaviestOn,
-            user_heaviest_note:  heaviestNote.trim(),
             user_hardest_hours:  hardestHoursLabel,
             user_support_circle: supportCircle,
+            ...(supportSelected.includes('therapist') ? {
+              user_therapist_name:  therapistName.trim(),
+              user_therapist_phone: therapistPhone.trim(),
+            } : {}),
           },
           // Top-level (not part of the registration stat) so Reach Out can read it
           // directly — see saveReachOutContact in authSlice.
@@ -366,13 +464,10 @@ export default function PostOnboardingChatScreen({ navigation }: PostOnboardingC
     // Stashed regardless of the request above — PostOnboardingWowScreen needs
     // the answers, not the submission outcome, to build its /v2/reviel/wow call.
     setOnboardingWizardData({
-      preferredName: trimmedName,
       profession:    trimmedProfession,
       currentState:  finalState,
       energyLevel,
       sleepState:    selectedSleep ?? '',
-      heaviestOn,
-      heaviestNote:  heaviestNote.trim(),
       hardestHours:  hardestHoursLabel,
       supportCircle,
       reachOutContact,
@@ -384,24 +479,6 @@ export default function PostOnboardingChatScreen({ navigation }: PostOnboardingC
   // ── Step bodies ──────────────────────────────────────────────────────────────
 
   const renderBody = () => {
-    if (step === 'name') {
-      return (
-        <View style={styles.fieldBlock}>
-          <TextInput
-            style={styles.underlineInput}
-            placeholder="Your name"
-            placeholderTextColor={colors.muted}
-            value={name}
-            onChangeText={setName}
-            returnKeyType="done"
-            onSubmitEditing={() => canContinue && goNext()}
-          />
-          <View style={styles.underline} />
-          <Text style={styles.helperText}>This is the name I'll use when it's just us.</Text>
-        </View>
-      );
-    }
-
     if (step === 'profession') {
       return (
         <View style={styles.fieldBlock}>
@@ -493,37 +570,6 @@ export default function PostOnboardingChatScreen({ navigation }: PostOnboardingC
       );
     }
 
-    if (step === 'heaviest') {
-      return (
-        <View style={styles.fieldBlock}>
-          <View style={styles.listGroup}>
-            {HEAVIEST_OPTIONS.map(opt => (
-              <ListOption
-                key={opt.key}
-                label={opt.label}
-                Icon={opt.Icon}
-                active={heaviestSelected.includes(opt.key)}
-                onPress={() => setHeaviestSelected(prev => toggleInSet(prev, opt.key))}
-              />
-            ))}
-          </View>
-
-          <Text style={[styles.sectionLabel, { marginTop: 22 }]}>Say more, if you want to</Text>
-          <TextInput
-            style={styles.underlineInput}
-            placeholder="Whatever comes to mind is enough."
-            placeholderTextColor={colors.muted}
-            value={heaviestNote}
-            onChangeText={setHeaviestNote}
-            multiline
-            returnKeyType="done"
-          />
-          <View style={styles.underline} />
-          <Text style={styles.helperText}>You don't have to have the words for it.</Text>
-        </View>
-      );
-    }
-
     if (step === 'hardestHours') {
       return (
         <View style={styles.fieldBlock}>
@@ -558,6 +604,31 @@ export default function PostOnboardingChatScreen({ navigation }: PostOnboardingC
               />
             ))}
           </View>
+
+          {supportSelected.includes('therapist') && (
+            <View style={styles.therapistBlock}>
+              <Text style={styles.sectionLabel}>Tell me about your therapist</Text>
+              <TextInput
+                style={styles.underlineInput}
+                placeholder="Therapist's name"
+                placeholderTextColor={colors.muted}
+                value={therapistName}
+                onChangeText={setTherapistName}
+                returnKeyType="next"
+              />
+              <View style={styles.underline} />
+              <TextInput
+                style={styles.underlineInput}
+                placeholder="Phone number"
+                placeholderTextColor={colors.muted}
+                value={therapistPhone}
+                onChangeText={setTherapistPhone}
+                keyboardType="phone-pad"
+                returnKeyType="done"
+              />
+              <View style={styles.underline} />
+            </View>
+          )}
         </View>
       );
     }
@@ -618,6 +689,72 @@ export default function PostOnboardingChatScreen({ navigation }: PostOnboardingC
     );
   }
 
+  if (phase === 'stat') {
+    const stat = STAT_AFTER_STEP[stepIndex];
+    return (
+      <ResearchStatScreen
+        stats={stat.stats}
+        insight={stat.insight}
+        citation={stat.citation}
+        onContinue={continueFromStat}
+        onBack={handleBack}
+        onNeedHelp={goNeedHelp}
+      />
+    );
+  }
+
+  if (phase === 'testimonial') {
+    return (
+      <TestimonialScreen
+        eyebrow="FOUR MONTHS IN"
+        primary={{
+          quote: "It asked how the handover had gone. I never told it about the handover. It had worked out that Tuesdays were where my week broke.",
+          name: 'Daniel, 41',
+          role: 'Shift supervisor',
+        }}
+        secondary={{
+          quote: "I'd stopped being the person anyone checks on. Reviel noticed before I did.",
+          name: 'Priya, 29',
+          role: 'three months with Reviel',
+        }}
+        onContinue={handleFinish}
+        onBack={handleBack}
+        onNeedHelp={goNeedHelp}
+      />
+    );
+  }
+
+  if (phase === 'summary') {
+    return (
+      <View style={styles.container}>
+        <View style={styles.overlay} pointerEvents="none" />
+        <View style={{ flex: 1, paddingTop: insets.top + 16 }}>
+          <View style={[styles.header, { paddingTop: 0 }]}>
+            <TouchableOpacity onPress={handleBack} hitSlop={12} style={styles.backBtn}>
+              <CaretLeft size={24} color={colors.paper} weight="regular" />
+            </TouchableOpacity>
+          </View>
+          <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+            <QuoteBubble text="I have what I need to begin." />
+            <Text style={styles.summaryEyebrow}>HERE'S WHAT I'LL BE WATCHING FOR</Text>
+            <Text style={styles.summaryBullet}>• The hours that take the most from you, and the ones where you come back.</Text>
+            <Text style={styles.summaryBullet}>• The weeks that build on you before you notice them building.</Text>
+            <Text style={styles.summaryBullet}>• The point where you stop reaching out, so I can reach first.</Text>
+            <Text style={styles.summaryFooter}>
+              I won't have all of it at once. Patterns take a few weeks to show themselves. But I'll start today.
+            </Text>
+          </ScrollView>
+          <View style={[styles.footer, { paddingBottom: insets.bottom + 20 }]}>
+            <TouchableOpacity style={styles.primaryBtn} onPress={continueFromSummary} activeOpacity={0.85}>
+              <Text style={styles.primaryBtnText}>Continue</Text>
+            </TouchableOpacity>
+            <NeedHelpButton onPress={goNeedHelp} />
+          </View>
+        </View>
+      </View>
+    );
+  }
+
   return (
     <View style={styles.container}>
       <View style={styles.overlay} pointerEvents="none" />
@@ -627,11 +764,18 @@ export default function PostOnboardingChatScreen({ navigation }: PostOnboardingC
           <TouchableOpacity onPress={handleBack} hitSlop={12} style={styles.backBtn}>
             <CaretLeft size={24} color={colors.paper} weight="regular" />
           </TouchableOpacity>
-          <Text style={styles.logo}>Reviel</Text>
-          <View style={styles.stepPill}>
-            <Text style={styles.stepPillText}>{stepIndex + 1} of {TOTAL_STEPS}</Text>
+          <View style={styles.dashRow}>
+            {STEP_ORDER.map((_, i) => (
+              <View key={i} style={[styles.dash, i === stepIndex && styles.dashActive]} />
+            ))}
           </View>
+          {SKIPPABLE.has(step) && (
+            <TouchableOpacity onPress={isLastStep ? handleFinish : handleSkip} disabled={isTransitioning} hitSlop={12}>
+              <Text style={styles.skipText}>Skip</Text>
+            </TouchableOpacity>
+          )}
         </View>
+        <Text style={styles.stepLabel}>PART TWO · {stepIndex + 1} OF {TOTAL_STEPS}</Text>
 
         <ScrollView
           style={styles.scroll}
@@ -640,7 +784,7 @@ export default function PostOnboardingChatScreen({ navigation }: PostOnboardingC
           showsVerticalScrollIndicator={false}
         >
           <Animated.View style={{ opacity: contentOpacity, transform: [{ translateY: contentTranslateY }] }}>
-            <QuoteBubble text={QUOTES[step]} />
+            <QuoteBubble text={quoteForStep} />
             <View style={styles.headlineCard}>
               <View style={styles.speakerRow}>
                 <View style={styles.speakerDot} />
@@ -655,22 +799,13 @@ export default function PostOnboardingChatScreen({ navigation }: PostOnboardingC
         <View style={[styles.footer, { paddingBottom: insets.bottom + 20 }]}>
           <TouchableOpacity
             style={[styles.primaryBtn, (!canContinue || isTransitioning) && styles.primaryBtnDisabled]}
-            onPress={isLastStep ? handleFinish : (step === 'profession' ? handleProfessionContinue : goNext)}
+            onPress={isLastStep ? handleFinish : (step === 'profession' ? handleProfessionContinue : () => { stepCompleted(); goNext(); })}
             disabled={!canContinue || isTransitioning}
             activeOpacity={0.85}
           >
             <Text style={styles.primaryBtnText}>Continue</Text>
           </TouchableOpacity>
-          {SKIPPABLE.has(step) && (
-            <TouchableOpacity
-              onPress={isLastStep ? handleFinish : handleSkip}
-              disabled={isTransitioning}
-              activeOpacity={0.7}
-              style={styles.skipBtn}
-            >
-              <Text style={styles.skipText}>Skip</Text>
-            </TouchableOpacity>
-          )}
+          <NeedHelpButton onPress={goNeedHelp} />
         </View>
       </KeyboardAvoidingView>
     </View>
@@ -691,27 +826,39 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 14,
     paddingHorizontal: 20,
-    paddingBottom: 12,
+    paddingBottom: 10,
   },
-  backBtn: { width: 30 },
-  logo: {
-    fontFamily: CanelaText.BoldItalic,
-    fontSize: 22,
-    color: colors.paper,
+  backBtn: { width: 24 },
+  dashRow: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 5 },
+  dash: {
+    height: 3,
+    width: 14,
+    borderRadius: 2,
+    backgroundColor: colors.glassBorder,
   },
-  stepPill: {
-    backgroundColor: colors.frost,
-    borderRadius: 100,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
+  dashActive: {
+    width: 24,
+    backgroundColor: colors.paper,
   },
-  stepPillText: { color: colors.paper, fontFamily: Archivo.SemiBold, fontSize: 12 },
+  skipText: {
+    fontFamily: Archivo.Regular,
+    fontSize: 14,
+    color: colors.frostText,
+  },
+  stepLabel: {
+    fontFamily: Archivo.Bold,
+    fontSize: 11,
+    letterSpacing: 1,
+    color: colors.frostText,
+    paddingHorizontal: 22,
+    paddingBottom: 10,
+  },
 
   // Scroll body
   scroll: { flex: 1 },
-  scrollContent: { paddingHorizontal: 22, paddingTop: 12, paddingBottom: 24 },
+  scrollContent: { paddingHorizontal: 22, paddingTop: 4, paddingBottom: 24 },
 
   quoteBubble: {
     backgroundColor: CARD,
@@ -837,7 +984,7 @@ const styles = StyleSheet.create({
   cardOptionTitle: { fontFamily: Archivo.SemiBold, fontSize: 15, color: colors.paper, marginTop: 2 },
   cardOptionSubtitle: { fontFamily: Archivo.Regular, fontSize: 12, color: colors.frostText },
 
-  // List rows (heaviest, supportCircle)
+  // List rows (supportCircle)
   listGroup: { gap: 10, marginTop: 6 },
   listRow: {
     flexDirection: 'row',
@@ -857,6 +1004,8 @@ const styles = StyleSheet.create({
   },
   listCheckboxActive: { backgroundColor: colors.paper, borderColor: colors.paper },
 
+  therapistBlock: { marginTop: 22, gap: 4 },
+
   // Energy meter
   meterWrap: { alignItems: 'center', paddingVertical: 10 },
   meterValue: { fontFamily: CanelaText.Bold, fontSize: 48, lineHeight: 54 },
@@ -870,6 +1019,7 @@ const styles = StyleSheet.create({
   },
   meterEndLabels: { flexDirection: 'row', justifyContent: 'space-between', width: '100%', marginTop: 6 },
   meterEndLabel: { fontFamily: Archivo.Regular, fontSize: 12, color: colors.frostText },
+  meterHint: { fontFamily: Archivo.Regular, fontSize: 12, color: colors.frostText, fontStyle: 'italic', marginTop: 18, textAlign: 'center' },
 
   // Reach-out contact
   contactBtn: {
@@ -889,6 +1039,30 @@ const styles = StyleSheet.create({
   contactBtnPhone: { fontFamily: Archivo.Regular, fontSize: 12, color: colors.frostText, marginTop: 2 },
   contactClear: { fontFamily: Archivo.Regular, fontSize: 13, color: colors.notificationDanger, marginTop: 10 },
 
+  // Closing summary screen
+  summaryEyebrow: {
+    fontFamily: Archivo.Bold,
+    fontSize: 11,
+    letterSpacing: 1.6,
+    color: colors.frostText,
+    marginTop: 8,
+    marginBottom: 16,
+  },
+  summaryBullet: {
+    fontFamily: Archivo.Regular,
+    fontSize: 15,
+    lineHeight: 23,
+    color: colors.paper,
+    marginBottom: 12,
+  },
+  summaryFooter: {
+    fontFamily: Archivo.Regular,
+    fontSize: 13,
+    lineHeight: 20,
+    color: colors.frostText,
+    marginTop: 16,
+  },
+
   // Footer
   footer: { paddingHorizontal: 22, paddingTop: 14, gap: 14 },
   primaryBtn: {
@@ -900,6 +1074,4 @@ const styles = StyleSheet.create({
   },
   primaryBtnDisabled: { backgroundColor: colors.frost },
   primaryBtnText: { fontFamily: Archivo.Bold, fontSize: 15, color: colors.ink },
-  skipBtn: { alignItems: 'center' },
-  skipText: { color: colors.frostText, fontFamily: Archivo.Regular, fontSize: 14 },
 });

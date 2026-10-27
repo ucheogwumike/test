@@ -24,6 +24,7 @@ import { confirmAuth, markSetupComplete, syncIntegrationMeta } from '../../store
 import { redeemReferralCode } from '../../store/slices/referralSlice';
 import { takePendingDebugPlan } from '../../store/onboardingWizardData';
 import { debugForceActiveSubscription } from '../../store/slices/billingSlice';
+import { capture, captureOnboardingCompleted } from '../../lib/analytics/posthog';
 import ContactPicker from '../../components/ContactPicker';
 import type { ReachOutContact } from '../../types/api';
 import type { ConnectSourcesScreenProps } from '../../types/navigation';
@@ -109,6 +110,8 @@ export default function ConnectSourcesScreen({}: ConnectSourcesScreenProps) {
 
   useEffect(() => { refresh(); }, [refresh]);
 
+  useEffect(() => { capture('wearable_connect_offered'); }, []);
+
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active') refresh();
@@ -119,7 +122,9 @@ export default function ConnectSourcesScreen({}: ConnectSourcesScreenProps) {
   // This is the last screen of the signup funnel — connecting is optional and
   // never blocks it, so "Skip for now" is what actually drops the person into
   // the app, same as it would after connecting one or more sources.
-  const finishOnboarding = () => {
+  const finishOnboarding = (skippedWearables: boolean) => {
+    if (skippedWearables) capture('wearable_connect_skipped');
+    captureOnboardingCompleted();
     const debugPlan = __DEV__ ? takePendingDebugPlan() : null;
     if (debugPlan) dispatch(debugForceActiveSubscription(debugPlan));
     dispatch(confirmAuth());
@@ -191,7 +196,7 @@ export default function ConnectSourcesScreen({}: ConnectSourcesScreenProps) {
       subtitle: 'Let music support you',
       connected: spotify.connected || itunes.connected,
       loading: spotify.isLoading || itunes.isLoading,
-      available: true,
+      available: false,
       onConnect: () => dispatch(connectSpotify()),
     },
   ];
@@ -260,7 +265,7 @@ export default function ConnectSourcesScreen({}: ConnectSourcesScreenProps) {
         </ScrollView>
 
         <Text style={styles.note}>You can come back to this whenever it feels useful.</Text>
-        <TouchableOpacity onPress={finishOnboarding} activeOpacity={0.7} style={styles.skipBtn}>
+        <TouchableOpacity onPress={() => finishOnboarding(!allConnected)} activeOpacity={0.7} style={styles.skipBtn}>
           <Text style={styles.skipText}>{allConnected ? 'Continue' : 'Skip for now'}</Text>
         </TouchableOpacity>
       </View>

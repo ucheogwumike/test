@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { View, Text, Image, TouchableOpacity, StyleSheet, ActivityIndicator, AppState, Platform } from 'react-native';
 import { CaretDown, MusicNotes, Play, Pause, SkipBack, SkipForward } from 'phosphor-react-native';
 import { musicPlaybackService } from '../../../lib/music';
 import colors from '../../../constants/colors';
@@ -9,6 +9,7 @@ interface NowPlayingState {
   trackName: string;
   artistName: string;
   isPaused: boolean;
+  artworkBase64?: string | null;
 }
 
 interface Props {
@@ -19,6 +20,8 @@ export default function NowPlaying({ onClose }: Props) {
   const [track, setTrack] = useState<NowPlayingState | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [hasOsPermission, setHasOsPermission] = useState(musicPlaybackService.hasNowPlayingPermission());
+  const awaitingPerm = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -26,6 +29,16 @@ export default function NowPlaying({ onClose }: Props) {
 
     const sub = musicPlaybackService.onPlayerStateChanged(state => setTrack(state));
     return () => { cancelled = true; sub.remove(); };
+  }, []);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && awaitingPerm.current) {
+        awaitingPerm.current = false;
+        setHasOsPermission(musicPlaybackService.hasNowPlayingPermission());
+      }
+    });
+    return () => sub.remove();
   }, []);
 
   const withBusy = async (action: () => Promise<void>) => {
@@ -51,7 +64,11 @@ export default function NowPlaying({ onClose }: Props) {
 
       <View style={styles.body}>
         <View style={styles.artwork}>
-          <MusicNotes size={56} color={colors.paper} weight="fill" />
+          {track?.artworkBase64 ? (
+            <Image source={{ uri: track.artworkBase64 }} style={styles.artworkImage} resizeMode="cover" />
+          ) : (
+            <MusicNotes size={56} color={colors.paper} weight="fill" />
+          )}
         </View>
 
         {loading ? (
@@ -60,6 +77,17 @@ export default function NowPlaying({ onClose }: Props) {
           <>
             <Text style={styles.trackName}>Nothing is playing</Text>
             <Text style={styles.artistName}>Start a track from your library to control it here.</Text>
+            {musicPlaybackService.isNowPlayingSupported() && !hasOsPermission && (
+              <TouchableOpacity
+                style={styles.permissionBtn}
+                onPress={() => { awaitingPerm.current = true; musicPlaybackService.requestNowPlayingPermission(); }}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.permissionBtnText}>
+                  {Platform.OS === 'android' ? 'Enable Now Playing access' : 'Allow Apple Music access'}
+                </Text>
+              </TouchableOpacity>
+            )}
           </>
         ) : (
           <>
@@ -123,8 +151,9 @@ const styles = StyleSheet.create({
   body: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 },
   artwork: {
     width: 220, height: 220, borderRadius: 16, backgroundColor: colors.sea,
-    alignItems: 'center', justifyContent: 'center', marginBottom: 32,
+    alignItems: 'center', justifyContent: 'center', marginBottom: 32, overflow: 'hidden',
   },
+  artworkImage: { width: '100%', height: '100%' },
 
   trackName: {
     fontFamily: CanelaText.Medium, fontSize: 22, color: colors.paper,
@@ -133,6 +162,14 @@ const styles = StyleSheet.create({
   artistName: {
     fontFamily: Archivo.Regular, fontSize: 14, color: colors.cloud,
     textAlign: 'center', maxWidth: 280,
+  },
+
+  permissionBtn: {
+    marginTop: 16, paddingHorizontal: 18, paddingVertical: 10, borderRadius: 20,
+    backgroundColor: colors.glass, borderWidth: 1, borderColor: colors.glassBorder,
+  },
+  permissionBtnText: {
+    fontFamily: Archivo.Medium, fontSize: 13, color: colors.paper,
   },
 
   controls: {

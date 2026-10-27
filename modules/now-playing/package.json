@@ -1,0 +1,10 @@
+{
+  "name": "expo-now-playing",
+  "version": "1.0.0",
+  "description": "OS-level now-playing metadata + transport controls for Reviel — any app's active media session on Android, Apple Music only on iOS",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "peerDependencies": {
+    "expo-modules-core": "*"
+  }
+}

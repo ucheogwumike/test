@@ -148,7 +148,7 @@ export default function ConnectedServicesScreen({ navigate, goBack }: SettingsNa
       subtitle: 'Let music support you',
       connected: spotify.connected || itunes.connected,
       loading: spotify.isLoading || itunes.isLoading,
-      available: true,
+      available: false,
       service: 'music',
     },
   ];

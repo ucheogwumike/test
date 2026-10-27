@@ -17,6 +17,7 @@ import VoiceNotesScreen    from '../resources/VoiceNotesScreen';
 import MusicLibrary        from '../resources/MusicLibrary';
 import NowPlaying          from '../resources/NowPlaying';
 import NowPlayingBar       from '../resources/NowPlayingBar';
+import { BlurView } from 'expo-blur';
 import colors from '../../../constants/colors';
 import { CanelaText, Archivo } from '../../../constants/fonts';
 
@@ -132,12 +133,8 @@ export default function ResourcesTab({ initialView, initialBreathingDuration, in
           </ImageBackground>
         </TouchableOpacity>
 
-        {/* Music entry */}
-        <TouchableOpacity
-          onPress={() => setView('music')}
-          activeOpacity={0.75}
-          style={styles.musicCard}
-        >
+        {/* Music entry — coming soon */}
+        <View style={styles.musicCard}>
           <View style={styles.musicIcon}>
             <MusicNotes size={22} color={colors.paper} weight="regular" />
           </View>
@@ -146,7 +143,12 @@ export default function ResourcesTab({ initialView, initialBreathingDuration, in
             <Text style={styles.cardDesc}>Bring the music that helps you settle into one quiet place.</Text>
           </View>
           <CaretRight size={18} color={colors.frostText} weight="bold" />
-        </TouchableOpacity>
+          <BlurView intensity={40} tint="dark" style={styles.musicBlurOverlay}>
+            <View style={styles.comingSoonPill}>
+              <Text style={styles.comingSoonLabel}>Coming soon</Text>
+            </View>
+          </BlurView>
+        </View>
 
         {/* Practices */}
         <Text style={styles.sectionLabel}>PRACTICES</Text>
@@ -256,6 +258,27 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+    overflow: 'hidden',
+  },
+  musicBlurOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  comingSoonPill: {
+    paddingHorizontal: 12,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: 'rgba(18, 37, 50, 0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  comingSoonLabel: {
+    fontFamily: Archivo.SemiBold,
+    fontSize: 12,
+    color: colors.paper,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
   },
   musicIcon: {
     width: 46,

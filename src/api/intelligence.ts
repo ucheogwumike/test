@@ -104,4 +104,21 @@ export const reachoutApi = {
   // Revokes a pending link, or removes a completed one from the list (soft-delete).
   deleteVoiceNote: (utilitiesId: string) =>
     apiClient.delete<ApiEnvelope>(`/api/intelligence/v2/reachout/voice-note/${utilitiesId}`),
+
+  // "Record for future you" — uploads a self-recorded note plus its on-device
+  // transcript in one call; the backend saves it already completed (no link,
+  // no outsider). `audio` is the local recording file as RN's FormData file
+  // shape ({uri, name, type}).
+  selfRecord: (audio: { uri: string; name: string; type: string }, transcription: string, title?: string) => {
+    const form = new FormData();
+    form.append('file', audio as unknown as Blob);
+    form.append('content_type', audio.type);
+    form.append('transcription', transcription);
+    if (title) form.append('title', title);
+    return apiClient.post<ApiEnvelope<ReachoutVoiceNote>>(
+      '/api/intelligence/v2/reachout/self-record',
+      form,
+      { headers: { 'Content-Type': 'multipart/form-data' } },
+    );
+  },
 };

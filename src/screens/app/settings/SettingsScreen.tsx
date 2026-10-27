@@ -86,7 +86,7 @@ export default function SettingsScreen({ navigate, goBack }: Props) {
 
   const handlePushToggle = async (value: boolean) => {
     if (value) {
-      const token = await registerForPushNotifications(); // prompts if not yet decided
+      const token = await registerForPushNotifications('settings'); // prompts if not yet decided
       if (token) {
         setPushEnabled(true);
         applyPermissionToPrefs(true);

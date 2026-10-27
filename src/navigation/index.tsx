@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 // Platform is only needed if the commented-out native Apple revocation check below is restored.
 import { Linking } from 'react-native';
 // Only needed if the commented-out native Apple credential-revocation check below is restored.
@@ -21,15 +21,20 @@ import {
   registerForPushNotifications,
   addNotificationResponseListener,
   getLastNotificationResponse,
+  getInitialFirebaseNotification,
+  addFirebaseNotificationOpenedListener,
   NotificationTapData,
 } from '../services/notifications';
 import { registerPresenceTask, unregisterPresenceTask } from '../tasks/presenceTask';
 import { notificationsApi } from '../api/account';
 import { setPendingDeepLink } from '../store/slices/notificationsSlice';
+import { posthogClient } from '../lib/analytics/posthog';
+import type { NavigationContainerRef } from '@react-navigation/native';
 import { isWeeklyRecapNotification } from '../utils/notificationMessage';
 import type { NotificationCategory } from '../types/api';
 import AuthNavigator from './AuthNavigator';
 import AppNavigator from './AppNavigator';
+import HelpScreen from '../screens/auth/HelpScreen';
 import YoureInScreen from '../screens/auth/YoureInScreen';
 import OnboardingChatScreen from '../screens/auth/OnboardingChatScreen';
 import OnboardingLoadingScreen from '../screens/auth/OnboardingLoadingScreen';
@@ -44,7 +49,7 @@ import PaywallScreen from '../screens/auth/PaywallScreen';
 const SetupStack = createNativeStackNavigator();
 function SetupNavigator() {
   return (
-    <SetupStack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' }, gestureEnabled: false }}>
+    <SetupStack.Navigator initialRouteName="YoureIn" screenOptions={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' }, gestureEnabled: false }}>
       <SetupStack.Screen name="YoureIn"                  component={YoureInScreen as any} />
       <SetupStack.Screen name="OnboardingChat"           component={OnboardingChatScreen as any} />
       <SetupStack.Screen name="OnboardingLoading"        component={OnboardingLoadingScreen as any} />
@@ -54,6 +59,7 @@ function SetupNavigator() {
       <SetupStack.Screen name="PostOnboardingWow"         component={PostOnboardingWowScreen as any} />
       <SetupStack.Screen name="PostOnboardingWizard"      component={PostOnboardingWizardScreen as any} />
       <SetupStack.Screen name="ConnectSources"            component={ConnectSourcesScreen as any} />
+      <SetupStack.Screen name="Help"                      component={HelpScreen as any} />
     </SetupStack.Navigator>
   );
 }
@@ -108,6 +114,12 @@ export default function RootNavigator() {
   const { token, setupComplete, isHydrating } = useAppSelector((s) => s.auth);
   const { status: billingStatus, unifiedChecked } = useAppSelector((s) => s.billing);
 
+  // Manual screen tracking — autocapture's captureScreens is off (App.tsx),
+  // since PostHog's own docs say React Navigation v7 users should track
+  // screens this way instead.
+  const navigationRef = useRef<NavigationContainerRef<any>>(null);
+  const currentRouteNameRef = useRef<string | undefined>(undefined);
+
   // Silences other apps' notifications while Reviel is foregrounded (opt-in, Android).
   useFocusMode();
 
@@ -155,7 +167,7 @@ export default function RootNavigator() {
   // Register for push notifications once the user is fully authenticated
   useEffect(() => {
     if (!token || setupComplete !== true) return;
-    registerForPushNotifications().then((pushToken) => {
+    registerForPushNotifications('post_setup').then((pushToken) => {
       console.log('Push token registered:', pushToken);
       if (pushToken){
         notificationsApi.registerPushToken(pushToken).then(() => {
@@ -189,9 +201,22 @@ export default function RootNavigator() {
   // text, which is plain text for every category. It's enough on its own to catch the
   // weekly-reflection phrase, but the richer display_title/display_message/
   // context_data.question (reviel_checkin only) live in the reveal, fetched post-tap.
+  //
+  // Two sources feed the same handler because expo-notifications only has a record
+  // of a tap if IT displayed the notification — true while the app was alive when
+  // the push arrived (setNotificationHandler below ran). If the app was killed
+  // instead (the long-idle case on both iOS and Android), the OS/Firebase displays
+  // the push natively with no JS running, so expo-notifications' own cold-start poll
+  // comes back empty — but Firebase's SDK, which is what actually delivered it, has
+  // the record via getInitialNotification/onNotificationOpenedApp. lastHandledRef
+  // dedupes the (rare) case both sources report the same tap.
   useEffect(() => {
+    const lastHandledRef = { current: null as string | null };
     const handleTap = (data: NotificationTapData) => {
       if (!data.ref_id || !data.type || !NOTIFICATION_CATEGORIES.has(data.type as NotificationCategory)) return;
+      const dedupeKey = `${data.type}:${data.ref_id}`;
+      if (lastHandledRef.current === dedupeKey) return;
+      lastHandledRef.current = dedupeKey;
       const category = data.type as NotificationCategory;
 
       if (category === 'crisis') {
@@ -213,9 +238,11 @@ export default function RootNavigator() {
     };
 
     getLastNotificationResponse().then((data) => { if (data) handleTap(data); });
+    getInitialFirebaseNotification().then((data) => { if (data) handleTap(data); });
 
     const sub = addNotificationResponseListener(handleTap);
-    return () => sub.remove();
+    const firebaseSub = addFirebaseNotificationOpenedListener(handleTap);
+    return () => { sub.remove(); firebaseSub(); };
   }, []);
 
   // Handle OAuth deep links
@@ -298,7 +325,22 @@ export default function RootNavigator() {
         import('../../modules/spotify-remote/src').then(({ handleAuthRedirect }) => {
           handleAuthRedirect(url);
         }).catch(() => {});
-      } else if (url.startsWith('reviel://auth/reset-password')) {
+      } else if (
+        // The reset-password link can arrive two ways: the reviel:// custom
+        // scheme, or an https universal/app link under one of our verified
+        // domains (mail clients often prefer a real https link over a custom
+        // scheme, which some strip or refuse to render as tappable) — the
+        // backend's actual choice isn't guaranteed to match the scheme this
+        // branch originally assumed, so both are accepted here rather than
+        // only reviel://auth/reset-password. Previously only that exact
+        // prefix matched, so an https link silently fell through every
+        // branch below: the app would open (universal link claimed by the
+        // app) but nothing happened because this handler never dispatched.
+        url.includes('reset-password') &&
+        (url.startsWith('reviel://') ||
+          url.startsWith('https://server.reviel.app') ||
+          url.startsWith('https://development.reviel.app'))
+      ) {
         // Signed-out flow — AuthNavigator isn't guaranteed to be mounted yet
         // (or, if it is, we don't have a nav ref to it here), so this only
         // stashes the token; AuthNavigator's own effect does the navigating
@@ -310,8 +352,12 @@ export default function RootNavigator() {
           if (k) params[decodeURIComponent(k)] = decodeURIComponent(v ?? '');
         });
         if (params.token) {
-          dispatch(setPendingPasswordReset({ token: params.token, userId: params.user_id ?? '' }));
+          dispatch(setPendingPasswordReset({ token: params.token, userId: params.user_id ?? params.userId ?? '' }));
+        } else {
+          console.warn('[DeepLink] reset-password link matched but had no token param:', url);
         }
+      } else {
+        console.log('[DeepLink] unhandled URL:', url);
       }
     };
 
@@ -335,7 +381,21 @@ export default function RootNavigator() {
   ) return null;
 
   return (
-    <NavigationContainer theme={TransparentTheme}>
+    <NavigationContainer
+      theme={TransparentTheme}
+      ref={navigationRef}
+      onReady={() => {
+        currentRouteNameRef.current = navigationRef.current?.getCurrentRoute()?.name;
+      }}
+      onStateChange={() => {
+        const previousRouteName = currentRouteNameRef.current;
+        const currentRouteName = navigationRef.current?.getCurrentRoute()?.name;
+        if (currentRouteName && currentRouteName !== previousRouteName) {
+          posthogClient?.screen(currentRouteName);
+        }
+        currentRouteNameRef.current = currentRouteName;
+      }}
+    >
       <Root.Navigator screenOptions={SCREEN_OPTIONS}>
         {!token
           // Not logged in — auth flow (login, signup, YoureIn → OnboardingChat for new signups)

@@ -11,7 +11,7 @@ import colors from '../../constants/colors';
 import { CanelaText, Archivo } from '../../constants/fonts';
 
 export default function ResetPasswordScreen({ navigation, route }: ResetPasswordScreenProps) {
-  const { token } = route.params;
+  const { token, userId } = route.params;
   const insets = useSafeAreaInsets();
 
   const [password, setPassword] = useState('');
@@ -29,7 +29,7 @@ export default function ResetPasswordScreen({ navigation, route }: ResetPassword
     setError('');
     setLoading(true);
     try {
-      await authApi.resetPassword({ token, new_password: password });
+      await authApi.resetPassword({ token, user_id: userId, new_password: password });
       setDone(true);
     } catch (e: any) {
       setError(e?.response?.data?.message ?? 'Something went wrong. Please try again.');

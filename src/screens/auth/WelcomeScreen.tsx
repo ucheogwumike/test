@@ -15,7 +15,7 @@ import { APP_VERSION } from '../../constants';
 import { useResponsive } from '../../hooks/useResponsive';
 import colors from '../../constants/colors';
 import { CanelaText, Archivo } from '../../constants/fonts';
-import { HandHeart } from 'phosphor-react-native';
+import NeedHelpButton from '../../components/onboarding/NeedHelpButton';
 
 // Shared by the SvgText glyph and the zoom's focal point so they can't drift
 // apart — that mismatch is why the zoom used to land between 'v' and 'i'
@@ -208,14 +208,7 @@ export default function WelcomeScreen({ navigation }: WelcomeScreenProps) {
           </TouchableOpacity>
 
           {/* Need help now */}
-          <TouchableOpacity
-            style={styles.helpButton}
-            onPress={() => navigation.navigate('Help')}
-            activeOpacity={0.85}
-          >
-            <HandHeart size={18} color={colors.paper} weight="fill" />
-            <Text style={styles.helpText}>Need help now?</Text>
-          </TouchableOpacity>
+          <NeedHelpButton onPress={() => navigation.navigate('Help')} />
 
           <Text style={styles.version}>Version {APP_VERSION}</Text>
         </View>
@@ -284,25 +277,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontFamily: Archivo.Medium,
     color: colors.paper,
-  },
-  helpButton: {
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#4A2E08',
-    borderRadius: 24,
-    borderWidth: 2.5,
-    borderColor: colors.sand,
-    height: 48,
-    paddingHorizontal: 28,
-    gap: 8,
-  },
-  helpText: {
-    fontSize: 14,
-    fontFamily: Archivo.SemiBold,
-    color: colors.paper,
-    letterSpacing: 0.2,
   },
   version: {
     textAlign: 'center',

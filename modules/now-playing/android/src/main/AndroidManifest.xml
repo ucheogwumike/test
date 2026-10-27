@@ -1,0 +1,27 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+  <application>
+    <!-- Marker service: its only job is to exist, be declared here, and be
+         granted "notification access" in system Settings. The OS checks
+         "does this app have an enabled listener with this exact
+         ComponentName" — once granted, MediaSessionManager.getActiveSessions()
+         and addOnActiveSessionsChangedListener() (both called from
+         NowPlayingModule.kt, not from this class) unlock for the whole app
+         process, independent of whether this service instance is currently
+         bound or doing anything. We don't read notification content, so
+         there's no onNotificationPosted override — just the special access
+         this grants. Unlike ACCESS_NOTIFICATION_POLICY (focus-mode) or
+         PACKAGE_USAGE_STATS (screen-time), this needs NO <uses-permission>
+         here: BIND_NOTIFICATION_LISTENER_SERVICE is a signature permission
+         the SYSTEM holds to call us, not one we request. -->
+    <service
+      android:name="expo.modules.nowplaying.NowPlayingListenerService"
+      android:exported="true"
+      android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+      <intent-filter>
+        <action android:name="android.service.notification.NotificationListenerService" />
+      </intent-filter>
+    </service>
+  </application>
+
+</manifest>

@@ -16,6 +16,8 @@ import { confirmAuth, markSetupComplete } from '../../store/slices/authSlice';
 import { redeemReferralCode } from '../../store/slices/referralSlice';
 import { getOnboardingWizardData, takePendingDebugPlan } from '../../store/onboardingWizardData';
 import { debugForceActiveSubscription } from '../../store/slices/billingSlice';
+import { useOnboardingStepTracking } from '../../hooks/useOnboardingStepTracking';
+import { captureOnboardingCompleted } from '../../lib/analytics/posthog';
 import type { PostOnboardingWizardScreenProps } from '../../types/navigation';
 import { getThemeById } from '../../constants/themes';
 import EnvironmentDrawer from '../../../components/EnvironmentDrawer';
@@ -32,6 +34,10 @@ import { CanelaText, Archivo } from '../../constants/fonts';
 // from Paywall either way.
 
 const TOTAL_STEPS = 7;
+
+const STEP_NAMES = [
+  'recap', 'check_in_time', 'breathing_intro', 'first_reading', 'atmosphere', 'pattern_hub', 'connect_offer',
+];
 
 const CHECK_IN_OPTIONS = [
   { value: 'Morning', detail: 'A gentle start to the day' },
@@ -107,6 +113,8 @@ export default function PostOnboardingWizardScreen({ navigation }: PostOnboardin
   const backgroundTheme = useAppSelector(s => s.app.backgroundTheme);
 
   const [step, setStep] = useState(0);
+  const trackingStepLabel = `Q${step + 1}: ${STEP_NAMES[step]}`;
+  const { stepCompleted } = useOnboardingStepTracking('wizard', STEP_NAMES[step], step, TOTAL_STEPS, trackingStepLabel, navigation);
   const [checkInTimes, setCheckInTimes] = useState<string[]>(['Evening']);
   const [orbTouched, setOrbTouched] = useState(false);
   const [themePickerVisible, setThemePickerVisible] = useState(false);
@@ -164,9 +172,12 @@ export default function PostOnboardingWizardScreen({ navigation }: PostOnboardin
       accountApi.setup({ meta_data: { user_check_in_times: checkInTimes } }).catch(() => {});
     }
     if (step === 4) {
+      // Not a step completion yet — that fires from the theme drawer's onClose
+      // below, once a choice (or its default) actually sticks.
       setThemePickerVisible(true);
       return;
     }
+    stepCompleted();
     if (step === TOTAL_STEPS - 1) {
       navigation.navigate('ConnectSources');
       return;
@@ -178,6 +189,7 @@ export default function PostOnboardingWizardScreen({ navigation }: PostOnboardin
   // nothing left after this, so it's what actually drops the person into the
   // app (see ConnectSourcesScreen's matching skip for the other exit point).
   const finishOnboarding = () => {
+    captureOnboardingCompleted();
     const debugPlan = __DEV__ ? takePendingDebugPlan() : null;
     if (debugPlan) dispatch(debugForceActiveSubscription(debugPlan));
     dispatch(confirmAuth());
@@ -359,7 +371,7 @@ export default function PostOnboardingWizardScreen({ navigation }: PostOnboardin
         visible={themePickerVisible}
         onClose={() => {
           setThemePickerVisible(false);
-          if (step === 4) advance();
+          if (step === 4) { stepCompleted(); advance(); }
         }}
       />
     </View>

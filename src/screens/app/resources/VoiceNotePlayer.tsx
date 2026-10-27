@@ -8,11 +8,21 @@ import { CanelaText, Archivo } from '../../../constants/fonts';
 
 const LINE_HEIGHT = 46;
 
+/** A line of transcript to display. `start`/`end` are seconds into the
+ * audio — when present (and consistent across all lines) the active line
+ * is driven by real playback position; when absent it's estimated from
+ * how far through the audio we are. */
+export interface TranscriptLine {
+  text: string;
+  start?: number;
+  end?: number;
+}
+
 interface Props {
   visible: boolean;
   title: string;
   audioUrl: string;
-  lines: string[];
+  lines: TranscriptLine[];
   onClose: () => void;
 }
 
@@ -24,15 +34,35 @@ function formatTime(seconds: number) {
 }
 
 export default function VoiceNotePlayer({ visible, title, audioUrl, lines, onClose }: Props) {
-  const player = useAudioPlayer(visible ? audioUrl : null);
+  // Pin the player's source to the last non-empty audioUrl so closing (which
+  // clears audioUrl to '') never swaps the native player's source. Swapping
+  // it releases the old native player synchronously, which would crash the
+  // pause()/seekTo() cleanup below when it runs against the stale instance.
+  const sourceRef = useRef<string | null>(null);
+  if (audioUrl) sourceRef.current = audioUrl;
+
+  const player = useAudioPlayer(sourceRef.current);
   const status = useAudioPlayerStatus(player);
-  const listRef = useRef<FlatList<string>>(null);
+  const listRef = useRef<FlatList<TranscriptLine>>(null);
+
+  const hasTimestamps = lines.length > 0 && lines.every(line => typeof line.start === 'number');
 
   const activeIndex = useMemo(() => {
-    if (!status.duration || lines.length === 0) return 0;
+    if (lines.length === 0) return 0;
+
+    if (hasTimestamps) {
+      let index = 0;
+      for (let i = 0; i < lines.length; i++) {
+        if (status.currentTime >= (lines[i].start as number)) index = i;
+        else break;
+      }
+      return index;
+    }
+
+    if (!status.duration) return 0;
     const ratio = status.currentTime / status.duration;
     return Math.min(lines.length - 1, Math.max(0, Math.floor(ratio * lines.length)));
-  }, [status.currentTime, status.duration, lines.length]);
+  }, [status.currentTime, status.duration, lines, hasTimestamps]);
 
   useEffect(() => {
     listRef.current?.scrollToOffset({
@@ -92,7 +122,7 @@ export default function VoiceNotePlayer({ visible, title, audioUrl, lines, onClo
                       distance > 2 && styles.lineFar,
                     ]}
                   >
-                    {item}
+                    {item.text}
                   </Text>
                 );
               }}

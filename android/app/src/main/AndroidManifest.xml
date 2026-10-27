@@ -34,12 +34,19 @@
     <package android:name="com.android.vending"/>
   </queries>
   <queries>
+    <package android:name="com.spotify.music"/>
+  </queries>
+  <queries>
+    <package android:name="com.whatsapp"/>
+  </queries>
+  <queries>
     <package android:name="com.google.android.googlequicksearchbox"/>
     <intent>
       <action android:name="android.speech.RecognitionService"/>
     </intent>
   </queries>
-  <application android:name=".MainApplication" android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:allowBackup="true" android:theme="@style/AppTheme" android:supportsRtl="true" android:enableOnBackInvokedCallback="false" android:fullBackupContent="@xml/secure_store_backup_rules" android:dataExtractionRules="@xml/secure_store_data_extraction_rules" tools:replace="android:dataExtractionRules,android:fullBackupContent">
+  <application android:name=".MainApplication" android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:allowBackup="true" android:theme="@style/AppTheme" android:supportsRtl="true" android:enableOnBackInvokedCallback="false" android:fullBackupContent="@xml/app_backup_rules" android:dataExtractionRules="@xml/app_data_extraction_rules" tools:replace="android:dataExtractionRules,android:fullBackupContent">
+    <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="default-v2" tools:replace="android:value"/>
     <meta-data android:name="expo.modules.updates.ENABLED" android:value="false"/>
     <meta-data android:name="expo.modules.updates.EXPO_UPDATES_CHECK_ON_LAUNCH" android:value="ALWAYS"/>
     <meta-data android:name="expo.modules.updates.EXPO_UPDATES_LAUNCH_WAIT_MS" android:value="0"/>

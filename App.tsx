@@ -17,6 +17,8 @@ import RootNavigator from './src/navigation';
 import { AnimatedSplashScreen } from './components/AnimatedSplashScreen';
 import AppBackground from './components/AppBackground';
 import { initAppsFlyer } from './src/lib/appsflyer';
+import { PostHogProvider } from 'posthog-react-native';
+import { posthogClient, captureAppFirstOpened } from './src/lib/analytics/posthog';
 
 export default function App() {
   const [fontsLoaded] = useFonts({
@@ -34,11 +36,12 @@ export default function App() {
   // appsflyer.ios.ts / appsflyer.android.ts, not here.
   useEffect(() => {
     initAppsFlyer();
+    captureAppFirstOpened();
   }, []);
 
   if (!fontsLoaded) return null;
 
-  return (
+  const content = (
     <GestureHandlerRootView style={styles.root}>
       <Provider store={store}>
         <AppBackground />
@@ -48,6 +51,18 @@ export default function App() {
         </SafeAreaProvider>
       </Provider>
     </GestureHandlerRootView>
+  );
+
+  // No-ops (renders children directly) when POSTHOG_API_KEY isn't configured
+  // — posthogClient is null in that case, same pattern as lib/appsflyer.ts.
+  // captureScreens is off: screens are tracked manually from RootNavigator's
+  // NavigationContainer instead (see navigation/index.tsx), per PostHog's own
+  // guidance for React Navigation v7's state shape.
+  if (!posthogClient) return content;
+  return (
+    <PostHogProvider client={posthogClient} autocapture={{ captureScreens: false }}>
+      {content}
+    </PostHogProvider>
   );
 }
 

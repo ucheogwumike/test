@@ -713,12 +713,29 @@ export interface ReachoutLink {
   expires_at: string;
 }
 
+/**
+ * Transcription timing for one chunk of a voice note. Whisper-style output —
+ * present when the backend had timestamps to give us, absent (string instead)
+ * when it only had plain text.
+ */
+export interface TranscriptionSegment {
+  start: number;
+  end: number;
+  text: string;
+}
+
+/**
+ * The backend isn't consistent about this field: plain text, a single
+ * timestamped segment, or a full array of timestamped segments all occur.
+ */
+export type Transcription = string | TranscriptionSegment | TranscriptionSegment[] | null;
+
 export interface ReachoutVoiceNote {
   utilities_id: string;
   status: 'pending' | 'completed';
   title: string | null;
   voicenote_url: string | null;
-  transcription: string | null;
+  transcription: Transcription;
   prompt: string | null;
   created_at: string;
   expires_at: string;

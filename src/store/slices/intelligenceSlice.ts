@@ -1,7 +1,16 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { intelligenceApi } from '../../api/intelligence';
 import { chatSessionStore } from '../../lib/chatSession';
+import { captureFirstOnce } from '../../lib/analytics/posthog';
 import type { IntelligenceResponse } from '../../types/api';
+
+// Ephemeral, in-memory only — just enough to compute first_ai_response_received's
+// latency_ms and first_session_completed's message_count/duration_sec. A cold
+// relaunch mid-session simply loses these, which only makes that one session's
+// totals approximate, same tradeoff as the onboarding funnel's own module state
+// (see lib/analytics/posthog.ts).
+let activeSessionStartedAt: number | null = null;
+let activeSessionMessageCount = 0;
 
 export interface ChatMessage {
   id: string;
@@ -41,10 +50,18 @@ export const sendMessage = createAsyncThunk<
   { message: string; user_id: string; silent?: boolean; chat_session_id?: string | null }
 >(
   'intelligence/sendMessage',
-  async ({ message, user_id, chat_session_id }, { rejectWithValue }) => {
+  async ({ message, user_id, silent, chat_session_id }, { rejectWithValue }) => {
+    const startedAt = Date.now();
+    if (!silent) {
+      activeSessionMessageCount += 1;
+      captureFirstOnce('first_message_sent', user_id);
+    }
     try {
       const { data } = await intelligenceApi.sendMessage(message, user_id, chat_session_id);
       console.log('[Reviel] response:', JSON.stringify(data, null, 2));
+      if (!silent) {
+        captureFirstOnce('first_ai_response_received', user_id, { latency_ms: Date.now() - startedAt });
+      }
       return data;
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed to reach Reviel');
@@ -67,6 +84,9 @@ export const startChatSession = createAsyncThunk<string, { user_id: string }>(
     try {
       const { data } = await intelligenceApi.newSession(user_id);
       await chatSessionStore.save(data.chat_session_id);
+      activeSessionStartedAt = Date.now();
+      activeSessionMessageCount = 0;
+      captureFirstOnce('first_chat_started', user_id);
       return data.chat_session_id;
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed to start chat session');
@@ -75,9 +95,19 @@ export const startChatSession = createAsyncThunk<string, { user_id: string }>(
 );
 
 // Ends the active thread — the next message will mint a new chat_session_id.
-export const endChatSession = createAsyncThunk<void>(
+export const endChatSession = createAsyncThunk<void, void>(
   'intelligence/endChatSession',
-  async () => { await chatSessionStore.clear(); },
+  async (_, { getState }) => {
+    const user_id = (getState() as { auth: { user: { user_id: string } | null } }).auth.user?.user_id;
+    const durationSec = activeSessionStartedAt ? Math.round((Date.now() - activeSessionStartedAt) / 1000) : null;
+    captureFirstOnce('first_session_completed', user_id, {
+      message_count: activeSessionMessageCount,
+      duration_sec: durationSec,
+    });
+    activeSessionStartedAt = null;
+    activeSessionMessageCount = 0;
+    await chatSessionStore.clear();
+  },
 );
 
 // Fire-and-forget usage ping sent after a resource (breathing, grounding,

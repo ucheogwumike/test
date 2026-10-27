@@ -3,12 +3,15 @@ import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
   ActivityIndicator, Linking, Platform, Alert,
 } from 'react-native';
-import { CaretLeft, CaretRight, ChatText, ShieldCheck, Trash, Copy, Check } from 'phosphor-react-native';
+import { CaretLeft, CaretRight, ChatText, Microphone, ShieldCheck, Trash, Copy, Check } from 'phosphor-react-native';
 import * as Clipboard from 'expo-clipboard';
 import { reachoutApi } from '../../../api/intelligence';
-import type { ReachoutVoiceNote } from '../../../types/api';
+import type { ReachoutVoiceNote, Transcription, TranscriptionSegment } from '../../../types/api';
 import colors from '../../../constants/colors';
 import { CanelaText, Archivo } from '../../../constants/fonts';
+import VoiceNotePlayer, { type TranscriptLine } from './VoiceNotePlayer';
+// TODO: re-enable once backend supplies the self-record API.
+// import RecordVoiceNoteModal from './RecordVoiceNoteModal';
 
 const MOMENTS = [
   'When I need to keep going',
@@ -28,6 +31,49 @@ interface Props {
 
 function shareText(url: string) {
   return `I'd love to hear your voice. Could you leave me a short note here? ${url}`;
+}
+
+function isSegment(value: unknown): value is TranscriptionSegment {
+  return typeof value === 'object' && value !== null && 'text' in value;
+}
+
+/** Normalizes the transcription field to an array of segments regardless of
+ * which shape the backend sent: plain string, a single segment, or a full
+ * array of timestamped segments. */
+function asSegments(transcription: Transcription): TranscriptionSegment[] {
+  if (!transcription) return [];
+  if (typeof transcription === 'string') return [{ start: 0, end: 0, text: transcription }];
+  if (Array.isArray(transcription)) return transcription.filter(isSegment);
+  if (isSegment(transcription)) return [transcription];
+  return [];
+}
+
+/** Plain-text preview for the library row — just the joined words. */
+function transcriptionText(transcription: Transcription): string | null {
+  const text = asSegments(transcription).map(s => s.text).join(' ').trim();
+  return text || null;
+}
+
+/** Lines for the karaoke player. When every segment carries real timestamps
+ * (i.e. the backend transcribed with timing), use them as-is so the active
+ * line tracks actual playback position. Otherwise — plain text, or a
+ * backend response with no timing — fall back to evenly-sized word chunks
+ * that the player estimates progress through from playback ratio. */
+function transcriptionLines(transcription: Transcription): TranscriptLine[] {
+  const segments = asSegments(transcription);
+  if (segments.length === 0) return [];
+
+  const hasTimestamps = segments.every(s => s.end > s.start);
+  if (hasTimestamps) {
+    return segments.map(s => ({ text: s.text, start: s.start, end: s.end }));
+  }
+
+  const words = segments.map(s => s.text).join(' ').trim().split(/\s+/).filter(Boolean);
+  const lines: TranscriptLine[] = [];
+  for (let i = 0; i < words.length; i += 8) {
+    lines.push({ text: words.slice(i, i + 8).join(' ') });
+  }
+  return lines;
 }
 
 async function sendViaSms(url: string) {
@@ -59,6 +105,10 @@ export default function VoiceNotesScreen({ onBack, highlightNoteId }: Props) {
   const [notes, setNotes] = useState<ReachoutVoiceNote[]>([]);
   const [notesLoading, setNotesLoading] = useState(false);
   const [notesError, setNotesError] = useState<string | null>(null);
+
+  const [playerNote, setPlayerNote] = useState<ReachoutVoiceNote | null>(null);
+  const [openingNoteId, setOpeningNoteId] = useState<string | null>(null);
+  const [recordModalVisible, setRecordModalVisible] = useState(false);
 
   const loadNotes = useCallback(async () => {
     setNotesLoading(true);
@@ -108,15 +158,23 @@ export default function VoiceNotesScreen({ onBack, highlightNoteId }: Props) {
   };
 
   const openNote = async (utilitiesId: string) => {
+    setOpeningNoteId(utilitiesId);
     try {
       const { data } = await reachoutApi.getVoiceNote(utilitiesId);
-      console.log('getVoiceNote response', data);
-      const url = data?.data?.voicenote_url;
-      if (!url) throw new Error('No voicenote url returned');
-      await Linking.openURL(url);
+      const note = data?.data;
+      if (!note?.voicenote_url) throw new Error('No voicenote url returned');
+      setPlayerNote(note);
     } catch {
       Alert.alert('Could not open this voice note. Please try again.');
+    } finally {
+      setOpeningNoteId(null);
     }
+  };
+
+  const handleNoteRecorded = (note: ReachoutVoiceNote) => {
+    setRecordModalVisible(false);
+    setNotes(prev => [note, ...prev]);
+    setTab('library');
   };
 
   const removeNote = (utilitiesId: string) => {
@@ -186,10 +244,12 @@ export default function VoiceNotesScreen({ onBack, highlightNoteId }: Props) {
             ))}
           </View>
 
-          {/* Self-recording isn't wired up yet — the backend only supports the
-              invite-a-trusted-person flow below. Re-enable once a record
-              endpoint exists.
-          <TouchableOpacity style={styles.actionCard} activeOpacity={0.75}>
+          {/* TODO: re-enable once backend supplies the self-record API.
+          <TouchableOpacity
+            style={styles.actionCard}
+            onPress={() => setRecordModalVisible(true)}
+            activeOpacity={0.75}
+          >
             <View style={styles.actionIcon}>
               <Microphone size={22} color={colors.paper} weight="regular" />
             </View>
@@ -284,16 +344,17 @@ export default function VoiceNotesScreen({ onBack, highlightNoteId }: Props) {
             notes.map(note => {
               const canPlay = note.status === 'completed' && !!note.voicenote_url;
               const isHighlighted = note.utilities_id === highlightNoteId;
+              const transcription = transcriptionText(note.transcription);
               return (
                 <View key={note.utilities_id} style={[styles.noteCard, isHighlighted && styles.noteCardHighlighted]}>
                   <View style={styles.actionText}>
                     <Text style={styles.actionTitle}>
                       {note.status === 'completed' ? (note.title || 'Untitled note') : 'Awaiting a reply'}
                     </Text>
-                    {!!note.transcription && (
-                      <Text style={styles.actionSub} numberOfLines={2}>{note.transcription}</Text>
+                    {!!transcription && (
+                      <Text style={styles.actionSub} numberOfLines={2}>{transcription}</Text>
                     )}
-                    {!note.transcription && (
+                    {!transcription && (
                       <Text style={styles.actionSub}>
                         {note.status === 'pending' ? 'Not opened yet' : 'No transcription'}
                       </Text>
@@ -304,8 +365,13 @@ export default function VoiceNotesScreen({ onBack, highlightNoteId }: Props) {
                       onPress={() => void openNote(note.utilities_id)}
                       style={styles.noteIconBtn}
                       activeOpacity={0.75}
+                      disabled={openingNoteId === note.utilities_id}
                     >
-                      <CaretRight size={16} color={colors.frostText} weight="bold" />
+                      {openingNoteId === note.utilities_id ? (
+                        <ActivityIndicator size="small" color={colors.frostText} />
+                      ) : (
+                        <CaretRight size={16} color={colors.frostText} weight="bold" />
+                      )}
                     </TouchableOpacity>
                   )}
                   <TouchableOpacity
@@ -321,6 +387,22 @@ export default function VoiceNotesScreen({ onBack, highlightNoteId }: Props) {
           )}
         </ScrollView>
       )}
+
+      <VoiceNotePlayer
+        visible={!!playerNote}
+        title={(playerNote?.title || 'Voice note')}
+        audioUrl={playerNote?.voicenote_url ?? ''}
+        lines={transcriptionLines(playerNote?.transcription ?? null)}
+        onClose={() => setPlayerNote(null)}
+      />
+
+      {/* TODO: re-enable once backend supplies the self-record API.
+      <RecordVoiceNoteModal
+        visible={recordModalVisible}
+        onClose={() => setRecordModalVisible(false)}
+        onSaved={handleNoteRecorded}
+      />
+      */}
     </View>
   );
 }

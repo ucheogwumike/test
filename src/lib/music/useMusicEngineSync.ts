@@ -26,16 +26,22 @@ const RAW_EVENT_RETENTION_DAYS = 30;
  * version this was generalized from.
  */
 export function useMusicEngineSync(context: MusicContext = 'GENERAL') {
-  const integrations = useAppSelector(s => ({
-    spotify: { connected: s.integrations.spotify.connected },
-    itunes: { connected: s.integrations.itunes.connected },
-    youtubeMusic: { connected: s.integrations.youtubeMusic.connected },
-  }));
+  // Selected as three primitives, not one object literal, so useSelector's
+  // reference-equality check doesn't see a "new" result on every render —
+  // bundling them into `{ spotify: { connected }, ... }` inline previously
+  // tripped react-redux's selector-stability warning.
+  const spotifyConnected = useAppSelector(s => s.integrations.spotify.connected);
+  const itunesConnected = useAppSelector(s => s.integrations.itunes.connected);
+  const youtubeMusicConnected = useAppSelector(s => s.integrations.youtubeMusic.connected);
   const contextRef = useRef(context);
   contextRef.current = context;
 
   const sync = useCallback(async () => {
-    const provider = resolveActiveProvider(integrations);
+    const provider = resolveActiveProvider({
+      spotify: { connected: spotifyConnected },
+      itunes: { connected: itunesConnected },
+      youtubeMusic: { connected: youtubeMusicConnected },
+    });
     if (!provider) return;
 
     try {
@@ -62,7 +68,7 @@ export function useMusicEngineSync(context: MusicContext = 'GENERAL') {
     } catch (e) {
       console.log('[MusicEngine] sync failed', e);
     }
-  }, [integrations.spotify.connected, integrations.itunes.connected, integrations.youtubeMusic.connected]);
+  }, [spotifyConnected, itunesConnected, youtubeMusicConnected]);
 
   useEffect(() => {
     sync();

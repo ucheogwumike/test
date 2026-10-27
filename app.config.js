@@ -212,6 +212,17 @@ const withAndroidPermissions = (config) => {
       manifest.queries.push({ package: [{ $: { 'android:name': 'com.spotify.music' } }] });
     }
 
+    // Same story for WhatsApp: without this, canOpenURL('whatsapp://...')
+    // always returns false under Android 11+ package-visibility filtering,
+    // so the voice-note invite share sheet (VoiceNotesScreen) always falls
+    // back to the wa.me web link instead of opening the app directly.
+    const alreadyQueriedWhatsApp = manifest.queries.some(
+      (q) => q.package?.[0]?.$?.['android:name'] === 'com.whatsapp',
+    );
+    if (!alreadyQueriedWhatsApp) {
+      manifest.queries.push({ package: [{ $: { 'android:name': 'com.whatsapp' } }] });
+    }
+
     return mod;
   });
 };
@@ -366,6 +377,20 @@ const withAppsFlyerKotlinStdlibFix = (config) => {
 // — those exclude the SecureStore sharedpref domain (auth tokens) from Android's
 // cloud backup and device-transfer, so they must keep winning over AppsFlyer's,
 // not get silently dropped or fail the manifest merge.
+//
+// But tools:replace only picks a winning *attribute value* — it can't merge
+// the *contents* of the two XML resources each side points to. AppsFlyer's own
+// rules (af-android-sdk-7.0.1.aar: res/xml/appsflyer_backup_rules.xml) exclude
+// its own sharedpref file (appsflyer-data — holds uid/counter/firstLaunchDate)
+// from backup for a reason: letting secure-store's rules fully win, with their
+// blanket <include domain="sharedpref" path="."/>, means Android Auto Backup
+// now also backs up and restores AppsFlyer's attribution state. A reinstall
+// on the same device/Google account then comes back with a non-zero launch
+// counter, AppsFlyer logs "[Referrer] Referrers collection disallowed by
+// counter", and every non-organic install silently reports as organic. So we
+// write one merged resource that keeps both exclusions (SecureStore + both
+// AppsFlyer sharedprefs + its purchases db) and point both attributes at that
+// instead of either library's own file.
 const withAppsFlyerManifestConflictFix = (config) => {
   return withAndroidManifest(config, (mod) => {
     const manifest = mod.modResults.manifest;
@@ -374,6 +399,31 @@ const withAppsFlyerManifestConflictFix = (config) => {
 
     const application = manifest.application?.[0];
     if (!application?.$) return mod;
+
+    const xmlDir = path.join(mod.modRequest.platformProjectRoot, 'app/src/main/res/xml');
+    fs.mkdirSync(xmlDir, { recursive: true });
+
+    // No <include domain="database" .../> below, so the database domain
+    // (including AppsFlyer's afpurchases.db) is already excluded from backup
+    // by omission — an explicit <exclude> for it would be invalid lint
+    // (FullBackupContent: "not in an included path") since only sharedpref
+    // is in explicit-include mode here.
+    const exclusions = `  <exclude domain="sharedpref" path="SecureStore"/>
+  <exclude domain="sharedpref" path="appsflyer-data"/>
+  <exclude domain="sharedpref" path="appsflyer-purchase-data"/>`;
+
+    fs.writeFileSync(
+      path.join(xmlDir, 'app_backup_rules.xml'),
+      `<?xml version="1.0" encoding="utf-8"?>\n<full-backup-content>\n  <include domain="sharedpref" path="."/>\n${exclusions}\n</full-backup-content>\n`,
+    );
+
+    fs.writeFileSync(
+      path.join(xmlDir, 'app_data_extraction_rules.xml'),
+      `<?xml version="1.0" encoding="utf-8"?>\n<data-extraction-rules>\n  <cloud-backup>\n    <include domain="sharedpref" path="."/>\n${exclusions}\n  </cloud-backup>\n  <device-transfer>\n    <include domain="sharedpref" path="."/>\n${exclusions}\n  </device-transfer>\n</data-extraction-rules>\n`,
+    );
+
+    application.$['android:fullBackupContent'] = '@xml/app_backup_rules';
+    application.$['android:dataExtractionRules'] = '@xml/app_data_extraction_rules';
 
     const needed = ['android:dataExtractionRules', 'android:fullBackupContent'];
     const existing = application.$['tools:replace']
@@ -397,19 +447,44 @@ const withMinSdkVersion26 = (config) => {
   });
 };
 
+// @react-native-firebase/messaging's own AndroidManifest.xml declares this
+// same meta-data key with an empty placeholder value (so the manifest merger
+// has something to merge even for apps that never set a default channel).
+// expo-notifications' `defaultChannel` option writes our actual value into
+// the app module's manifest, and since both declarations now exist with
+// different values, the merger fails ("Attribute ... value=(default-v2) ...
+// is also present at [:react-native-firebase_messaging] ... value=()")
+// unless this element is explicitly marked to let ours win.
+const withFirebaseDefaultChannelManifestFix = (config) => {
+  return withAndroidManifest(config, (mod) => {
+    const manifest = mod.modResults.manifest;
+    const application = manifest.application?.[0];
+    const metaData = application?.['meta-data'] ?? [];
+
+    const entry = metaData.find(
+      (m) => m.$?.['android:name'] === 'com.google.firebase.messaging.default_notification_channel_id',
+    );
+    if (entry) {
+      entry.$['tools:replace'] = 'android:value';
+    }
+
+    return mod;
+  });
+};
+
 module.exports = {
   expo: {
     name: 'reviel',
     slug: 'reviel',
     scheme: 'reviel',
-    version: '2.0.1',
+    version: '2.0.2',
     orientation: 'default',
     icon: './assets/icon.png',
     userInterfaceStyle: 'light',
     ios: {
       supportsTablet: true,
       bundleIdentifier: 'com.reviel.ios',
-      buildNumber: '14',
+      buildNumber: '17',
       googleServicesFile: './GoogleService-Info.plist',
       usesAppleSignIn: true,
       config: {
@@ -437,8 +512,12 @@ module.exports = {
         NSAdvertisingAttributionReportEndpoint: 'https://appsflyer-skadnetwork.com/',
         // Lets canOpenURL(spotify:) succeed, so modules/spotify-remote can
         // detect whether the Spotify app is installed before attempting to
-        // connect to it (SPTAppRemote's App Remote SDK).
-        LSApplicationQueriesSchemes: ['spotify'],
+        // connect to it (SPTAppRemote's App Remote SDK). 'whatsapp' is the
+        // same story for the voice-note invite share sheet (VoiceNotesScreen) —
+        // without it canOpenURL('whatsapp://...') always returns false, even
+        // with WhatsApp installed, so sharing silently falls back to the wa.me
+        // web link instead of opening the app.
+        LSApplicationQueriesSchemes: ['spotify', 'whatsapp'],
         // Required by SKCloudServiceController.requestAuthorization()
         // (modules/apple-music) — without it the authorization prompt crashes
         // the app instead of showing, same pattern as the other usage strings here.
@@ -452,7 +531,7 @@ module.exports = {
       ],
     },
     android: {
-      versionCode: 22,
+      versionCode: 26,
       minSdkVersion: 26,
       // minSdk 26 means every device uses the adaptive icon, so this block —
       // not `icon` — is what actually shows in the launcher.
@@ -499,7 +578,17 @@ module.exports = {
     },
     plugins: [
       '@react-native-firebase/app',
-      'expo-notifications',
+      [
+        'expo-notifications',
+        {
+          sounds: ['./assets/sounds/notification_sound.wav'],
+          // Backend-sent FCM pushes carry no android notification_channel_id
+          // (see firebase.py payload discipline), so without this they land on
+          // Firebase's own fallback channel — silent, since it's not the one
+          // notifications.ts configures with our custom sound below.
+          defaultChannel: 'default-v2',
+        },
+      ],
       // Adds UIBackgroundModes:processing + the BGTaskScheduler identifier to
       // Info.plist. Required for the hourly presence check-in (see
       // src/tasks/presenceTask.ts) — without it iOS refuses to schedule it.
@@ -526,6 +615,8 @@ module.exports = {
       'expo-web-browser',
       'expo-speech-recognition',
       'expo-audio',
+      // Required by posthog-react-native (device locale for person properties).
+      'expo-localization',
       [
         'react-native-health-connect',
         {
@@ -572,6 +663,7 @@ module.exports = {
         },
       ],
       withAndroidPermissions,
+      withFirebaseDefaultChannelManifestFix,
       withSingleTaskLaunchMode,
       withOnNewIntent,
       withAppsFlyerKotlinStdlibFix,

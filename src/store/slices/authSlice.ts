@@ -7,8 +7,13 @@ import { secureStore, AuthProvider } from '../../utils/secureStore';
 import { isTokenExpired } from '../../utils/jwt';
 import { scrubDevice, type ScrubResult } from '../../lib/deviceScrub';
 import { logAppsFlyerEvent, AFInAppEventType } from '../../lib/appsflyer';
+import { capture, identifyUser, resetUser } from '../../lib/analytics/posthog';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import apiClient from '../../api/client';
+
+/** Set by register.fulfilled, read by verifyCode.fulfilled — gives
+ *  email_verified's time_to_verify_sec (register is when the code was sent). */
+let registerStartedAt: number | null = null;
 
 /** Set once the stored token has been rewritten as AFTER_FIRST_UNLOCK. */
 const TOKEN_ACCESSIBILITY_MIGRATED_KEY = 'reviel_token_accessibility_migrated';
@@ -149,6 +154,8 @@ export const hydrateAuth = createAsyncThunk(
       return null;
     }
 
+    identifyUser(user);
+
     // One-time, best-effort: re-write pre-existing tokens so the background
     // presence check-in can still read them on a locked device. See
     // secureStore.upgradeTokenAccessibility for why this is needed at all.
@@ -216,6 +223,7 @@ export const login = createAsyncThunk<
         console.log('[Auth] User profile on login:', JSON.stringify(profile, null, 2));
         setupComplete = hasRegistrationStat(profile);
       } catch {}
+      identifyUser(result.user);
       return { ...result, setupComplete };
     } catch (error: any) {
       return rejectWithValue(
@@ -236,15 +244,16 @@ export const register = createAsyncThunk<
       const verification = data.data!.verification;
       const verificationToken =
         (data.data as any)?.token ?? verification.dev_email_token;
+      registerStartedAt = Date.now();
       return {
         email: payload.email,
         verificationToken,
         devCode: verification.dev_email_token,
       };
     } catch (error: any) {
-      return rejectWithValue(
-        error.response?.data?.message ?? 'Registration failed',
-      );
+      const reason = error.response?.data?.message ?? 'Registration failed';
+      capture('signup_failed', { method: 'email', reason });
+      return rejectWithValue(reason);
     }
   },
 );
@@ -281,6 +290,12 @@ export const verifyCode = createAsyncThunk<
       // reaching here always means a brand-new signup just confirmed its
       // email code, so this is registration completing, not a login.
       logAppsFlyerEvent(AFInAppEventType.COMPLETE_REGISTRATION);
+      identifyUser(user, { signup_date: user.created_at ?? null, signup_method: 'email' });
+      capture('signup_completed', { method: 'email' });
+      capture('email_verified', {
+        time_to_verify_sec: registerStartedAt ? Math.round((Date.now() - registerStartedAt) / 1000) : null,
+      });
+      registerStartedAt = null;
       return { user, loginData };
     } catch (error: any) {
       return rejectWithValue(
@@ -313,6 +328,7 @@ export const completeResource = createAsyncThunk<string, string>(
       if (existing.includes(resourceId)) return resourceId;
       const newMeta = { ...(user?.meta_data ?? {}), completed_resources: [...existing, resourceId] };
       await accountApi.setup({ meta_data: newMeta });
+      if (user) await secureStore.saveUser({ ...user, meta_data: newMeta });
       console.log('[Auth] meta_data after resource completion:', JSON.stringify(newMeta, null, 2));
       return resourceId;
     } catch (e: any) {
@@ -338,6 +354,7 @@ export const completeTour = createAsyncThunk<void, void>(
       if (user?.meta_data?.tour_completed) return;
       const meta = { ...(user?.meta_data ?? {}), tour_completed: true };
       await accountApi.setup({ meta_data: meta });
+      if (user) await secureStore.saveUser({ ...user, meta_data: meta });
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed to save tour completion');
     }
@@ -355,6 +372,7 @@ export const saveReachOutContact = createAsyncThunk<ReachOutContact | null, Reac
       if (contact) meta.reach_out_contact = contact;
       else delete meta.reach_out_contact;
       await accountApi.setup({ meta_data: meta });
+      if (user) await secureStore.saveUser({ ...user, meta_data: meta });
       return contact;
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed to save contact');
@@ -376,6 +394,7 @@ export const syncIntegrationMeta = createAsyncThunk<ConnectedIntegrationsMeta, C
       const connected_integrations = { ...existing, ...patch };
       const meta = { ...(user?.meta_data ?? {}), connected_integrations };
       await accountApi.setup({ meta_data: meta });
+      if (user) await secureStore.saveUser({ ...user, meta_data: meta });
       return patch;
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed to sync integration status');
@@ -396,6 +415,7 @@ export const syncNotificationPrefsMeta = createAsyncThunk<NotificationPrefsMeta,
       const notification_prefs = { ...existing, ...patch };
       const meta = { ...(user?.meta_data ?? {}), notification_prefs };
       await accountApi.setup({ meta_data: meta });
+      if (user) await secureStore.saveUser({ ...user, meta_data: meta });
       return patch;
     } catch (e: any) {
       return rejectWithValue(e.response?.data?.message ?? 'Failed to save notification setting');
@@ -431,6 +451,15 @@ export const loginWithGoogle = createAsyncThunk<
         secureStore.saveAuthProvider('google'),
         ...(sessionId ? [secureStore.saveSession(sessionId)] : []),
       ]);
+      // No separate "is this a signup" flag from this OAuth flow — a missing
+      // registration stat is the same signal verifyCode uses above to mean
+      // "still mid-signup, needs onboarding", so it doubles as that here too.
+      if (!setupComplete) {
+        identifyUser(user, { signup_date: user.created_at ?? null, signup_method: 'google' });
+        capture('signup_completed', { method: 'google' });
+      } else {
+        identifyUser(user);
+      }
       return { token, session_id: sessionId ?? '', expires_in: 0, user, setupComplete };
     } catch (error: any) {
       logAuthRequestFailure('Google sign-in (getProfile)', error);
@@ -515,6 +544,13 @@ export const loginWithApple = createAsyncThunk<
         secureStore.saveAuthProvider('apple'),
         ...(sessionId ? [secureStore.saveSession(sessionId)] : []),
       ]);
+      // Same proxy as loginWithGoogle above — no explicit "is this a signup" flag.
+      if (!setupComplete) {
+        identifyUser(user, { signup_date: user.created_at ?? null, signup_method: 'apple' });
+        capture('signup_completed', { method: 'apple' });
+      } else {
+        identifyUser(user);
+      }
       return { token, session_id: sessionId ?? '', expires_in: 0, user, setupComplete };
     } catch (error: any) {
       logAuthRequestFailure('Apple sign-in (getProfile)', error);
@@ -534,6 +570,7 @@ export const logout = createAsyncThunk(
     // block it (that would leave the thunk rejected and the user still "logged in").
     clearAuthHeader();
     await secureStore.clearAuth().catch(() => {});
+    resetUser();
     // Best-effort server-side logout; don't await/block the UI on it.
     if (token) authApi.logout(token).catch(() => {});
   },
@@ -594,6 +631,7 @@ export const finalizeAccountDeletion = createAsyncThunk<ScrubResult, void>(
       console.log('[Auth] scrubDevice failed unexpectedly:', e?.message ?? e);
       result = { revoked: [], needsManual: [] };
     }
+    resetUser();
     dispatch(accountDeleted());
     return result;
   },

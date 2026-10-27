@@ -28,6 +28,7 @@ export interface RegisterPayload {
 
 export interface ResetPasswordPayload {
   token: string;
+  user_id: string;
   new_password: string;
 }
 

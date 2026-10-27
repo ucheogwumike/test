@@ -18,6 +18,7 @@ import { redeemReferralCode } from '../../store/slices/referralSlice';
 import { openBillingUrl } from '../../lib/billingCheckout';
 import { googlePlayApi } from '../../api/account';
 import { useIapSubscription } from '../../hooks/useIapSubscription';
+import { capture } from '../../lib/analytics/posthog';
 import AppModal, { ModalButton } from '../../components/AppModal';
 import PaymentSuccessScreen from './PaymentSuccessScreen';
 import type { PaywallScreenProps } from '../../types/navigation';
@@ -88,6 +89,12 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
   useEffect(() => {
     dispatch(fetchPlans());
   }, [dispatch]);
+
+  // setupComplete distinguishes a first-time signup's paywall from a lapsed
+  // subscriber's resubscribe screen — same component, two different funnels.
+  useEffect(() => {
+    capture('paywall_viewed', { setup_complete: setupComplete === true });
+  }, []);
 
   // DEBUG: log both status endpoints to compare what the unified view and the
   // raw Google Play record report for this user. Runs on load and again on
@@ -179,11 +186,13 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
   const startTrial = async (coupon?: string) => {
     if (!plan) { showAlert('Checkout', 'Plans are still loading — try again in a moment.'); return; }
     setBusy(true);
+    capture('purchase_started', { plan, method: 'stripe' });
     const res = await dispatch(startCheckout({ plan, coupon }));
     if ((res as any).meta?.requestStatus === 'rejected') {
       setBusy(false);
       const msg = (res.payload as string) ?? 'Could not start checkout';
       if (/already have an active subscription/i.test(msg)) { goToPatterns(); return; }
+      capture('purchase_failed', { plan, method: 'stripe', reason: msg });
       showAlert('Checkout', msg);
       return;
     }
@@ -198,8 +207,13 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
       confirmSubscriptionActive({ attempts: outcome === 'cancelled' ? 1 : 8 }),
     );
     setBusy(false);
-    if (confirmed.payload === true) { setPaymentSuccess(true); return; }
-    if (outcome === 'cancelled') return; // genuine cancellation — no error to show
+    if (confirmed.payload === true) {
+      capture('purchase_completed', { plan, method: 'stripe' });
+      setPaymentSuccess(true);
+      return;
+    }
+    if (outcome === 'cancelled') { capture('purchase_cancelled', { plan, method: 'stripe' }); return; }
+    capture('purchase_failed', { plan, method: 'stripe', reason: 'not_confirmed' });
     showAlert(
       'Payment not confirmed',
       "We couldn't confirm your subscription yet. If you completed checkout, give it a moment and try again.",
@@ -235,11 +249,13 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
   const subscribeWithStore = async () => {
     if (!plan) { showAlert('Subscribe', 'Plans are still loading — try again in a moment.'); return; }
     setBusy(true);
+    capture('purchase_started', { plan, method: 'store' });
     const { outcome, message } = await subscribe(plan);
     setBusy(false);
 
-    if (outcome === 'cancelled') return;
+    if (outcome === 'cancelled') { capture('purchase_cancelled', { plan, method: 'store' }); return; }
     if (outcome === 'pending') {
+      capture('purchase_pending', { plan, method: 'store' });
       showAlert(
         'Payment pending',
         "Your payment is still being processed. We'll unlock everything as soon as it clears.",
@@ -247,9 +263,11 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
       return;
     }
     if (outcome === 'failed') {
+      capture('purchase_failed', { plan, method: 'store', reason: message ?? 'unknown' });
       showAlert('Subscription failed', message ?? 'Something went wrong. Please try again.');
       return;
     }
+    capture('purchase_completed', { plan, method: 'store' });
     setPaymentSuccess(true);
   };
 
@@ -261,12 +279,24 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
   // since nothing else on this screen is watching billingStatus.
   const redeemStoreCode = async () => {
     setBusy(true);
+    capture('purchase_started', { plan, method: 'redeem_code' });
     const { outcome, message } = await redeemCode((result) => {
-      if (result.outcome === 'success') { setPaymentSuccess(true); return; }
-      if (result.outcome === 'failed') { showAlert('Redeem code', result.message ?? 'Something went wrong.'); }
+      if (result.outcome === 'success') {
+        capture('purchase_completed', { plan, method: 'redeem_code' });
+        setPaymentSuccess(true);
+        return;
+      }
+      if (result.outcome === 'failed') {
+        capture('purchase_failed', { plan, method: 'redeem_code', reason: result.message ?? 'unknown' });
+        showAlert('Redeem code', result.message ?? 'Something went wrong.');
+      }
     });
     setBusy(false);
-    if (outcome === 'failed') { showAlert('Redeem code', message ?? 'Something went wrong.'); return; }
+    if (outcome === 'failed') {
+      capture('purchase_failed', { plan, method: 'redeem_code', reason: message ?? 'unknown' });
+      showAlert('Redeem code', message ?? 'Something went wrong.');
+      return;
+    }
     showAlert('Redeem code', "If your code was valid, you'll be unlocked automatically in a moment.");
   };
 

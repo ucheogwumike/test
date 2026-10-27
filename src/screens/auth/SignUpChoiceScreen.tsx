@@ -25,6 +25,8 @@ import { oauthApi } from "../../api/auth";
 import type { SignUpChoiceScreenProps } from "../../types/navigation";
 import colors from "../../constants/colors";
 import { CanelaText, Archivo } from "../../constants/fonts";
+import { capture } from "../../lib/analytics/posthog";
+import { TERMS_VERSION } from "../../constants";
 
 const PRIVACY_URL = "https://www.reviel.app/privacy";
 const TERMS_URL = "https://www.reviel.app/terms";
@@ -58,6 +60,7 @@ export default function SignUpChoiceScreen({ navigation }: SignUpChoiceScreenPro
     dispatch(clearError());
     setOauthError("");
     setGoogleLoading(true);
+    capture("signup_started", { method: "google" });
 
     let sub: { remove: () => void } | undefined;
 
@@ -86,6 +89,7 @@ export default function SignUpChoiceScreen({ navigation }: SignUpChoiceScreenPro
 
       if (!callbackUrl) {
         setOauthError("Google sign-up was cancelled. Please try again.");
+        capture("signup_failed", { method: "google", reason: "cancelled" });
         return;
       }
 
@@ -93,12 +97,14 @@ export default function SignUpChoiceScreen({ navigation }: SignUpChoiceScreenPro
 
       if (!token) {
         setOauthError("Invalid login response. Please try again.");
+        capture("signup_failed", { method: "google", reason: "invalid_login_response" });
         return;
       }
 
       dispatch(loginWithGoogle({ token }));
     } catch {
       setOauthError("Google sign-up failed. Please try again.");
+      capture("signup_failed", { method: "google", reason: "exception" });
     } finally {
       sub?.remove();
       setGoogleLoading(false);
@@ -145,6 +151,7 @@ export default function SignUpChoiceScreen({ navigation }: SignUpChoiceScreenPro
     dispatch(clearError());
     setOauthError("");
     setAppleLoading(true);
+    capture("signup_started", { method: "apple" });
     let sub: { remove: () => void } | undefined;
 
     try {
@@ -172,6 +179,7 @@ export default function SignUpChoiceScreen({ navigation }: SignUpChoiceScreenPro
 
       if (!callbackUrl) {
         setOauthError("Apple sign-up was cancelled. Please try again.");
+        capture("signup_failed", { method: "apple", reason: "cancelled" });
         return;
       }
 
@@ -179,12 +187,14 @@ export default function SignUpChoiceScreen({ navigation }: SignUpChoiceScreenPro
 
       if (!token) {
         setOauthError("Invalid login response. Please try again.");
+        capture("signup_failed", { method: "apple", reason: "invalid_login_response" });
         return;
       }
 
       dispatch(loginWithApple({ token }));
     } catch {
       setOauthError("Apple sign-up failed. Please try again.");
+      capture("signup_failed", { method: "apple", reason: "exception" });
     } finally {
       sub?.remove();
       setAppleLoading(false);
@@ -209,7 +219,11 @@ export default function SignUpChoiceScreen({ navigation }: SignUpChoiceScreenPro
 
           <TouchableOpacity
             style={styles.termsRow}
-            onPress={() => setTermsAccepted(!termsAccepted)}
+            onPress={() => {
+              const next = !termsAccepted;
+              setTermsAccepted(next);
+              if (next) capture("terms_accepted", { terms_version: TERMS_VERSION });
+            }}
             activeOpacity={0.7}
           >
             <View style={[styles.checkbox, termsAccepted && styles.checkboxChecked]}>
@@ -278,7 +292,10 @@ export default function SignUpChoiceScreen({ navigation }: SignUpChoiceScreenPro
 
           <TouchableOpacity
             style={[styles.emailButton, !termsAccepted && styles.disabled]}
-            onPress={() => navigation.navigate("SignUp")}
+            onPress={() => {
+              capture("signup_started", { method: "email" });
+              navigation.navigate("SignUp");
+            }}
             disabled={!termsAccepted}
             activeOpacity={0.8}
           >

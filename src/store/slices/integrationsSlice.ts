@@ -18,6 +18,7 @@ import * as healthKit from '../../services/healthKit';
 import * as appleCalendar from '../../services/appleCalendar';
 import { syncIntegrationMeta } from './authSlice';
 import { addLocalDays, localDateKey } from '../../utils/dates';
+import { capture } from '../../lib/analytics/posthog';
 import {
   calendarApiFor,
   calendarAccountsApiFor,
@@ -884,20 +885,26 @@ export const connectGoogleHealth = createAsyncThunk<void, { source: HealthSource
       } else if (source === 'health_connect') {
         // Health Connect has no OAuth redirect — permissions granted here IS
         // the completed connection, so fire the confirmation immediately.
+        capture('health_permission_prompted', { provider: 'health_connect' });
         await healthConnect.requestPermissions();
         console.log('Health Connect permissions granted');
+        capture('health_permission_result', { provider: 'health_connect', granted: true });
         notificationsApi.trigger('integration_connected', 'health').catch(() => {});
         dispatch(syncIntegrationMeta({ health: { connected: true, source: 'health_connect' } }));
       } else {
         // HealthKit: same as Health Connect, no OAuth redirect — the system
         // permission sheet resolves here. Note this only tells us the user
-        // answered it, not what they chose (HealthKit never exposes read grants).
+        // answered it, not what they chose (HealthKit never exposes read grants),
+        // so granted:true below only means "the sheet was answered", not "allowed".
+        capture('health_permission_prompted', { provider: 'healthkit' });
         await healthKit.requestPermissions();
         console.log('HealthKit permissions requested');
+        capture('health_permission_result', { provider: 'healthkit', granted: true });
         notificationsApi.trigger('integration_connected', 'health').catch(() => {});
         dispatch(syncIntegrationMeta({ health: { connected: true, source: 'healthkit' } }));
       }
     } catch (e: any) {
+      if (source !== 'api') capture('health_permission_result', { provider: source, granted: false });
       return rejectWithValue(
         source === 'api'
           ? (e.response?.data?.message ?? 'Failed to open Google Health auth')

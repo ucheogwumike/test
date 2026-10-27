@@ -5,6 +5,7 @@ import messaging from '@react-native-firebase/messaging';
 import FocusMode from 'expo-focus-mode';
 
 import * as healthConnect from '../services/healthConnect';
+import { NOTIFICATION_CHANNEL_ID } from '../services/notifications';
 import { secureStore } from '../utils/secureStore';
 import { unregisterPresenceTask } from '../tasks/presenceTask';
 import { DEFAULT_FOCUS_PREFS, saveFocusPrefs } from './focusPrefs';
@@ -85,7 +86,7 @@ async function tearDownNotifications(): Promise<void> {
 
   if (Platform.OS === 'android') {
     await attempt('delete notification channel', () =>
-      Notifications.deleteNotificationChannelAsync('default'));
+      Notifications.deleteNotificationChannelAsync(NOTIFICATION_CHANNEL_ID));
   }
 
   // Invalidates the FCM registration itself, so a push aimed at the old token

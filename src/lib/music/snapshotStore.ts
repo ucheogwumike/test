@@ -10,9 +10,11 @@ const eventsKey = (date: string) => `reviel_music_events_${date}`;
 // backend's listening payload (see the v2 listening route — some fields come
 // back as names only), so keys fall back to a normalized name when no id is
 // present. Name collisions are a known limitation until the backend sends ids
-// consistently.
-function normalize(name: string): string {
-  return name.trim().toLowerCase();
+// consistently. `name` is typed as a required string, but some payload items
+// (e.g. podcast episodes with no artist) send it as null/undefined in
+// practice — normalize defensively rather than crash diffAndRecordSnapshot.
+function normalize(name: string | null | undefined): string {
+  return (name ?? '').trim().toLowerCase();
 }
 
 export function trackKeyFor(id: string | undefined, name: string): string {
