@@ -9,6 +9,8 @@ import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { useAppSelector } from '../../hooks/useAppSelector';
 import { verifyCode, clearError } from '../../store/slices/authSlice';
 import { authApi } from '../../api/auth';
+import { capture } from '../../lib/analytics/posthog';
+import { clearOnboardingSignupInProgress, isOnboardingSignupInProgress } from '../../store/onboardingWizardData';
 import type { VerifyEmailScreenProps } from '../../types/navigation';
 import colors from '../../constants/colors';
 import { CanelaText, Archivo } from '../../constants/fonts';
@@ -27,6 +29,18 @@ export default function VerifyEmailScreen({ navigation, route }: VerifyEmailScre
   const [resending, setResending] = useState(false);
   const refs = useRef<(TextInput | null)[]>([]);
 
+  // Part One (OnboardingChatScreen) already ran, unauthenticated, before
+  // anyone reaches signup now — so verification always continues toward Part
+  // Two from here, regardless of whether this screen was reached from
+  // onboarding's finish() or a generic entry point (e.g. SignIn's "create
+  // account" link).
+  const proceedAfterVerification = () => {
+    const fromOnboarding = isOnboardingSignupInProgress();
+    capture('onboarding_signup_completed', { from_onboarding: fromOnboarding });
+    if (fromOnboarding) clearOnboardingSignupInProgress();
+    navigation.navigate('OnboardingLoading');
+  };
+
   // Dev mode: auto-fill with the real OTP the server returned and auto-submit
   useEffect(() => {
     if (process.env.EXPO_PUBLIC_MODE !== 'development' || !devCode || !verificationToken) return;
@@ -37,7 +51,7 @@ export default function VerifyEmailScreen({ navigation, route }: VerifyEmailScre
       dispatch(verifyCode({ code: codeStr, verificationToken })).then((result) => {
         if (verifyCode.fulfilled.match(result)) {
           if (result.payload.loginData) {
-            navigation.navigate('YoureIn');
+            proceedAfterVerification();
           } else {
             console.warn('[VerifyEmail] dev auto-fill: verified but no token returned — staying on screen');
           }
@@ -85,7 +99,7 @@ export default function VerifyEmailScreen({ navigation, route }: VerifyEmailScre
     const result = await dispatch(verifyCode({ code, verificationToken }));
     if (verifyCode.fulfilled.match(result)) {
       if (result.payload.loginData) {
-        navigation.navigate('YoureIn');
+        proceedAfterVerification();
       } else {
         console.warn('[VerifyEmail] Verified but server returned no token — cannot proceed to onboarding');
       }

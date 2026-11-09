@@ -4,15 +4,25 @@ import type { NotificationCategory } from './api';
 export type AuthStackParamList = {
   Welcome: undefined;
   Help: undefined;
+  // Reached from WelcomeScreen's "Begin" — a pre-signup teaser (no account
+  // needed to tap through it) ported from Replit's app-root CarryWelcomeScreen.
+  // Its CTA continues straight into OnboardingChat — Part One runs fully
+  // unauthenticated; account creation happens at the end of it (see SignUp).
+  CarryWelcome: undefined;
   SignIn: undefined;
   SignUpChoice: undefined;
+  // Shows the "Keep your reading" write-up above the form when reached from
+  // OnboardingChatScreen's finish() (end of Part One) — see
+  // onboardingWizardData.ts's markFromOnboarding/takeFromOnboarding. Reached
+  // any other way (e.g. SignIn's "create account" link), it's a plain form.
   SignUp: undefined;
   VerifyEmail: { email: string };
   YoureIn: undefined;
   OnboardingChat: undefined;
-  // Runs right after OnboardingChatScreen's nine reflective questions, showing
-  // that reflection (headline + body) while the AI priming message is sent.
-  OnboardingLoading: { headline: string; reflection: string };
+  // The Part One -> Part Two transition screen. Reached unconditionally after
+  // a successful signup/verification (regardless of entry point), and from
+  // OnboardingChatScreen's finish().
+  OnboardingLoading: { headline?: string; reflection?: string } | undefined;
   // The old registration-stat questionnaire (name, profession, state, energy,
   // sleep, heaviest, hardest hours, support circle, reach-out contact), shown
   // before the paywall. Submits straight to /v2/user/setup and stashes its
@@ -43,6 +53,7 @@ export type AppStackParamList = {
 
 export type WelcomeScreenProps    = NativeStackScreenProps<AuthStackParamList, 'Welcome'>;
 export type HelpScreenProps       = NativeStackScreenProps<AuthStackParamList, 'Help'>;
+export type CarryWelcomeScreenProps = NativeStackScreenProps<AuthStackParamList, 'CarryWelcome'>;
 export type SignInScreenProps     = NativeStackScreenProps<AuthStackParamList, 'SignIn'>;
 export type SignUpChoiceScreenProps = NativeStackScreenProps<AuthStackParamList, 'SignUpChoice'>;
 export type SignUpScreenProps     = NativeStackScreenProps<AuthStackParamList, 'SignUp'>;

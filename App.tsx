@@ -8,7 +8,7 @@ import {
   Archivo_600SemiBold,
   Archivo_700Bold,
 } from '@expo-google-fonts/archivo';
-import { CANELA_FONTS } from './src/constants/fonts';
+import { CANELA_FONTS, FIGTREE_CORMORANT_FONTS, WELCOME_FONTS } from './src/constants/fonts';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Provider } from 'react-redux';
@@ -23,6 +23,8 @@ import { posthogClient, captureAppFirstOpened } from './src/lib/analytics/postho
 export default function App() {
   const [fontsLoaded] = useFonts({
     ...CANELA_FONTS,
+    ...FIGTREE_CORMORANT_FONTS,
+    ...WELCOME_FONTS,
     Archivo_400Regular,
     Archivo_500Medium,
     Archivo_600SemiBold,

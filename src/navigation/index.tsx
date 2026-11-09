@@ -36,6 +36,11 @@ import AuthNavigator from './AuthNavigator';
 import AppNavigator from './AppNavigator';
 import HelpScreen from '../screens/auth/HelpScreen';
 import YoureInScreen from '../screens/auth/YoureInScreen';
+import SignInScreen from '../screens/auth/SignInScreen';
+import SignUpChoiceScreen from '../screens/auth/SignUpChoiceScreen';
+import SignUpScreen from '../screens/auth/SignUpScreen';
+import VerifyEmailScreen from '../screens/auth/VerifyEmailScreen';
+import { takePartOneJustFinished } from '../store/onboardingWizardData';
 import OnboardingChatScreen from '../screens/auth/OnboardingChatScreen';
 import OnboardingLoadingScreen from '../screens/auth/OnboardingLoadingScreen';
 import PostOnboardingChatScreen from '../screens/auth/PostOnboardingChatScreen';
@@ -48,9 +53,25 @@ import PaywallScreen from '../screens/auth/PaywallScreen';
 // Shown when a logged-in user is missing user_registration_stat
 const SetupStack = createNativeStackNavigator();
 function SetupNavigator() {
+  // Google/Apple sign-in sets `token` the instant it succeeds (unlike email
+  // signup, which only creates a `pendingAuth` placeholder) — that flips
+  // RootNavigator straight from AuthNavigator to this one, mid-funnel, right
+  // after OnboardingChatScreen's finish(). When that's what just happened,
+  // open on the Part One -> Part Two bridge instead of the default YoureIn
+  // (which would restart onboarding from scratch). Read once, at mount.
+  const [initialRouteName] = React.useState(() => takePartOneJustFinished() ? 'OnboardingLoading' : 'YoureIn');
   return (
-    <SetupStack.Navigator initialRouteName="YoureIn" screenOptions={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' }, gestureEnabled: false }}>
+    <SetupStack.Navigator initialRouteName={initialRouteName} screenOptions={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' }, gestureEnabled: false }}>
       <SetupStack.Screen name="YoureIn"                  component={YoureInScreen as any} />
+      {/* OnboardingChatScreen's finish() now sends people to SignUpChoice
+          (account creation moved to the end of Part One), and its "Sign in"
+          link can lead to SignIn — all registered here too so they resolve
+          if those screens ever render inside this navigator rather than
+          AuthNavigator. */}
+      <SetupStack.Screen name="SignIn"                   component={SignInScreen as any} />
+      <SetupStack.Screen name="SignUpChoice"              component={SignUpChoiceScreen as any} />
+      <SetupStack.Screen name="SignUp"                   component={SignUpScreen as any} />
+      <SetupStack.Screen name="VerifyEmail"               component={VerifyEmailScreen as any} />
       <SetupStack.Screen name="OnboardingChat"           component={OnboardingChatScreen as any} />
       <SetupStack.Screen name="OnboardingLoading"        component={OnboardingLoadingScreen as any} />
       <SetupStack.Screen name="PostOnboardingChat"        component={PostOnboardingChatScreen as any} />
@@ -172,8 +193,8 @@ export default function RootNavigator() {
       if (pushToken){
         notificationsApi.registerPushToken(pushToken).then(() => {
           console.log('Push token registered successfully');
-        }).catch(() => {
-          console.error('Failed to register push token');
+        }).catch((error) => {
+          console.error('Failed to register push token:', error);
         });
       }
     }).catch((error) => {

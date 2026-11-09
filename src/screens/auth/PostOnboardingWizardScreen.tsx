@@ -1,17 +1,21 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Animated,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import * as Notifications from 'expo-notifications';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowRight, Check, LinkSimple } from 'phosphor-react-native';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { useAppSelector } from '../../hooks/useAppSelector';
-import { accountApi } from '../../api/account';
+// TODO(backend): re-enable along with the commented-out accountApi.setup
+// call below, once there's an anonymous-start API contract.
+// import { accountApi } from '../../api/account';
 import { confirmAuth, markSetupComplete } from '../../store/slices/authSlice';
 import { redeemReferralCode } from '../../store/slices/referralSlice';
 import { getOnboardingWizardData, takePendingDebugPlan } from '../../store/onboardingWizardData';
@@ -27,17 +31,41 @@ import { CanelaText, Archivo } from '../../constants/fonts';
 
 // A short, orienting wizard shown after PostOnboardingChatScreen (name +
 // profession, then /v2/reviel/wow) — right before the person is dropped into
-// the real app. Ported from the Reviel-Mobile-App-Latest reference
-// (components/PostOnboardingScreen.tsx), adapted to this app's navigation,
-// redux and design tokens. Its recap data comes from onboardingWizardData.ts
-// (stashed by PostOnboardingChatScreen), not route params, since it's reached
-// from Paywall either way.
+// the real app. Content ported from the Replit "reviel" onboarding's
+// PostOnboardingScreen.tsx, adapted to this app's navigation/redux/design
+// tokens, with two differences from the source order:
+//  - Notification permission and background-theme selection ("your
+//    atmosphere" — this app's own addition, no Replit equivalent) now come
+//    FIRST, right after the paywall, as a quick-setup pair, rather than being
+//    buried mid-wizard — see the 2026-11 flow feedback this reordering
+//    answers.
+//  - "Connect" stays the LAST step (not where the source has it) because its
+//    "Continue" button hands off to the separate ConnectSourcesScreen, this
+//    app's one true terminal screen for onboarding (confirmAuth/
+//    markSetupComplete fire there or from this step's own "Skip for now") —
+//    putting it earlier would end onboarding early and skip the rest.
+// Recap data comes from onboardingWizardData.ts (stashed by
+// PostOnboardingChatScreen), not route params, since it's reached from
+// Paywall either way.
 
-const TOTAL_STEPS = 7;
+const TOTAL_STEPS = 8;
 
 const STEP_NAMES = [
-  'recap', 'check_in_time', 'breathing_intro', 'first_reading', 'atmosphere', 'pattern_hub', 'connect_offer',
+  'notification_permission', 'atmosphere', 'recap', 'first_reading', 'pattern_hub', 'breathing_intro', 'check_in_time', 'connect_offer',
 ];
+
+/** What each step actually shows, for PostHog's step_label — see the same
+ * map in OnboardingChatScreen.tsx for why this exists. */
+const STEP_LABELS: Record<string, string> = {
+  notification_permission: 'Turn on notifications',
+  atmosphere: 'Choose your atmosphere',
+  recap: 'Your reflection recap',
+  first_reading: 'Your first pattern reading',
+  pattern_hub: 'Load vs. capacity pattern chart',
+  breathing_intro: 'Reset tool introduction',
+  check_in_time: 'When should I check in with you?',
+  connect_offer: 'Connect your sources',
+};
 
 const CHECK_IN_OPTIONS = [
   { value: 'Morning', detail: 'A gentle start to the day' },
@@ -103,25 +131,40 @@ function PatternHub() {
   );
 }
 
+/** Native permission request, matching the source's promise: optional, no silent scheduling. Skipped on web.
+ * Statically imported (not a dynamic import()) so there's no module-load delay the first time this runs —
+ * that delay was previously the gap where "Not now" could be tapped before the OS dialog even appeared. */
+async function requestNotificationPermission(): Promise<'granted' | 'denied' | 'unavailable'> {
+  if (Platform.OS === 'web') return 'unavailable';
+  try {
+    const { status } = await Notifications.requestPermissionsAsync();
+    return status === 'granted' ? 'granted' : 'denied';
+  } catch {
+    return 'unavailable';
+  }
+}
+
 export default function PostOnboardingWizardScreen({ navigation }: PostOnboardingWizardScreenProps) {
   const { wowMessage } = getOnboardingWizardData();
   const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
-
-  const authState = useAppSelector(s => s.auth);
-  const userId = authState.pendingAuth?.user?.user_id ?? authState.user?.user_id ?? '';
   const backgroundTheme = useAppSelector(s => s.app.backgroundTheme);
 
+  // const authState = useAppSelector(s => s.auth);
+  // const userId = authState.pendingAuth?.user?.user_id ?? authState.user?.user_id ?? '';
+
   const [step, setStep] = useState(0);
-  const trackingStepLabel = `Q${step + 1}: ${STEP_NAMES[step]}`;
+  const trackingStepLabel = `Q${step + 1}: ${STEP_LABELS[STEP_NAMES[step]]}`;
   const { stepCompleted } = useOnboardingStepTracking('wizard', STEP_NAMES[step], step, TOTAL_STEPS, trackingStepLabel, navigation);
   const [checkInTimes, setCheckInTimes] = useState<string[]>(['Evening']);
   const [orbTouched, setOrbTouched] = useState(false);
+  const [requestingPermission, setRequestingPermission] = useState(false);
   const [themePickerVisible, setThemePickerVisible] = useState(false);
 
   // From /v2/reviel/wow (PostOnboardingChatScreen) — falls back to generic
   // copy if that call failed or returned an unexpected shape.
   const reflection = wowMessage.trim() || FALLBACK_REFLECTION;
+  const themeCopy = getThemeById(backgroundTheme);
 
   const advance = useCallback(() => setStep(current => Math.min(current + 1, TOTAL_STEPS - 1)), []);
 
@@ -138,45 +181,56 @@ export default function PostOnboardingWizardScreen({ navigation }: PostOnboardin
   };
 
   const eyebrow = [
-    "NOW THAT I'VE HEARD YOU",
-    'ONE SMALL CHOICE',
-    "WHEN WORDS WON'T COME",
-    'YOUR FIRST READING',
+    'YOUR CHOICE, FIRST',
     'YOUR ATMOSPHERE',
+    "NOW THAT I'VE HEARD YOU",
+    'YOUR FIRST READING',
     'THE ACCUMULATED PICTURE',
+    "WHEN WORDS WON'T COME",
+    'ONE SMALL CHOICE',
     'ONLY IF IT WOULD HELP',
   ][step];
 
   const heading = [
-    'Let me say back what I understood.',
-    'When should I check in with you?',
-    'This is your quiet alternative.',
-    'The quiet days are part of the picture.',
+    'One small choice, before anything else.',
     'Make this space feel like yours.',
-    'Patterns gets clearer with time.',
+    'Let me say back what I understood.',
+    'The quiet days are part of the picture.',
+    'Patterns get clearer with time.',
+    'This is your quiet alternative.',
+    'When should I check in with you?',
     'I can notice more with a connection.',
   ][step];
 
   const primaryLabel = [
+    requestingPermission ? 'Asking…' : 'Allow notifications',
+    'Continue',
     'That sounds right',
-    'Continue',
-    'Got it',
     'Show me the picture',
-    'Continue',
     'Keep going',
+    'Got it',
+    'Continue',
     'Connect',
   ][step];
 
-  const handlePrimary = () => {
-    if (step === 1 && userId) {
-      accountApi.setup({ meta_data: { user_check_in_times: checkInTimes } }).catch(() => {});
+  const handlePrimary = async () => {
+    if (step === 0) {
+      setRequestingPermission(true);
+      await requestNotificationPermission();
+      setRequestingPermission(false);
     }
-    if (step === 4) {
-      // Not a step completion yet — that fires from the theme drawer's onClose
-      // below, once a choice (or its default) actually sticks.
+    if (step === 1) {
+      // Not a step completion yet — that fires from the theme drawer's
+      // onClose below, once a choice (or its default) actually sticks.
       setThemePickerVisible(true);
       return;
     }
+    // TODO(backend): re-enable once there's an anonymous-start API contract —
+    // this screen is now reachable before any account exists (straight from
+    // CarryWelcomeScreen).
+    // if (step === 6 && userId) {
+    //   accountApi.setup({ meta_data: { user_check_in_times: checkInTimes } }).catch(() => {});
+    // }
     stepCompleted();
     if (step === TOTAL_STEPS - 1) {
       navigation.navigate('ConnectSources');
@@ -196,8 +250,6 @@ export default function PostOnboardingWizardScreen({ navigation }: PostOnboardin
     dispatch(markSetupComplete());
     dispatch(redeemReferralCode());
   };
-
-  const themeCopy = getThemeById(backgroundTheme);
 
   return (
     <View style={styles.container}>
@@ -220,6 +272,43 @@ export default function PostOnboardingWizardScreen({ navigation }: PostOnboardin
 
           {step === 0 && (
             <>
+              <Text style={styles.body}>
+                Choices come first. A nudge only ever reflects something you've already told me —
+                never a streak, a guilt trip, or a reason to open the app. Permission is optional, and
+                saying no here changes nothing else.
+              </Text>
+              <View style={styles.readingCard}>
+                <View style={styles.readingDot} />
+                <Text style={styles.readingText}>
+                  If you allow it, I'll only ever reach out at the times you chose, about things you've
+                  told me are real.
+                </Text>
+              </View>
+            </>
+          )}
+
+          {step === 1 && (
+            <>
+              <Text style={styles.body}>
+                Your background can be a moving view, a still place, or just a quiet color. Pick what
+                makes it easier to arrive.
+              </Text>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Choose your background theme"
+                onPress={() => setThemePickerVisible(true)}
+                activeOpacity={0.85}
+                style={styles.themeChoice}
+              >
+                <Text style={styles.themeChoiceEyebrow}>CURRENT ATMOSPHERE</Text>
+                <Text style={styles.themeChoiceTitle}>{themeCopy.title}</Text>
+                <Text style={styles.themeChoiceDetail}>{themeCopy.description}</Text>
+              </TouchableOpacity>
+            </>
+          )}
+
+          {step === 2 && (
+            <>
               <View style={styles.reflectCard}>
                 <Text style={styles.reflectText}>{reflection}</Text>
               </View>
@@ -230,7 +319,40 @@ export default function PostOnboardingWizardScreen({ navigation }: PostOnboardin
             </>
           )}
 
-          {step === 1 && (
+          {step === 3 && (
+            <>
+              <View style={styles.readingCard}>
+                <View style={styles.readingDot} />
+                <Text style={styles.readingText}>
+                  I'm still learning your rhythm. I'll have something useful for you by morning.
+                </Text>
+              </View>
+              <Text style={styles.body}>
+                A reading only appears when there is enough truth to say something honest. There are
+                no locked features, missing-day counts, or setup tasks waiting for you.
+              </Text>
+            </>
+          )}
+
+          {step === 4 && <PatternHub />}
+
+          {step === 5 && (
+            <>
+              <BreathingOrb
+                style={styles.orbSection}
+                active={orbTouched}
+                onPress={() => setOrbTouched(current => !current)}
+                label="Breathe with me"
+                activeLabel="Stay here a moment"
+              />
+              <Text style={styles.body}>
+                Tap the orb whenever you need a place to begin. We start with breathing, and if it
+                does not help, I'll offer one next step instead of a menu.
+              </Text>
+            </>
+          )}
+
+          {step === 6 && (
             <>
               <Text style={styles.body}>
                 Once a day is plenty. You can move this later, or tell me to stop. Choosing not to be
@@ -262,60 +384,7 @@ export default function PostOnboardingWizardScreen({ navigation }: PostOnboardin
             </>
           )}
 
-          {step === 2 && (
-            <>
-              <BreathingOrb
-                style={styles.orbSection}
-                active={orbTouched}
-                onPress={() => setOrbTouched(current => !current)}
-                label="Breathe with me"
-                activeLabel="Stay here a moment"
-              />
-              <Text style={styles.body}>
-                Tap the orb whenever you need a place to begin. We start with breathing, and if it
-                does not help, I'll offer one next step instead of a menu.
-              </Text>
-            </>
-          )}
-
-          {step === 3 && (
-            <>
-              <View style={styles.readingCard}>
-                <View style={styles.readingDot} />
-                <Text style={styles.readingText}>
-                  I'm still learning your rhythm. I'll have something useful for you by morning.
-                </Text>
-              </View>
-              <Text style={styles.body}>
-                A reading only appears when there is enough truth to say something honest. There are
-                no locked features, missing-day counts, or setup tasks waiting for you.
-              </Text>
-            </>
-          )}
-
-          {step === 4 && (
-            <>
-              <Text style={styles.body}>
-                Your background can be a moving view, a still place, or just a quiet color. Pick what
-                makes it easier to arrive.
-              </Text>
-              <TouchableOpacity
-                accessibilityRole="button"
-                accessibilityLabel="Choose your background theme"
-                onPress={() => setThemePickerVisible(true)}
-                activeOpacity={0.85}
-                style={styles.themeChoice}
-              >
-                <Text style={styles.themeChoiceEyebrow}>CURRENT ATMOSPHERE</Text>
-                <Text style={styles.themeChoiceTitle}>{themeCopy.title}</Text>
-                <Text style={styles.themeChoiceDetail}>{themeCopy.description}</Text>
-              </TouchableOpacity>
-            </>
-          )}
-
-          {step === 5 && <PatternHub />}
-
-          {step === 6 && (
+          {step === 7 && (
             <>
               <Text style={styles.body}>
                 Right now I can learn from what you tell me. If you connect a source later, I can
@@ -338,9 +407,10 @@ export default function PostOnboardingWizardScreen({ navigation }: PostOnboardin
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityLabel={primaryLabel}
-            onPress={handlePrimary}
+            onPress={() => void handlePrimary()}
+            disabled={requestingPermission}
             activeOpacity={0.85}
-            style={styles.primaryButton}
+            style={[styles.primaryButton, requestingPermission && { opacity: 0.6 }]}
           >
             <Text style={styles.primaryLabel}>{primaryLabel}</Text>
             <ArrowRight size={18} color={colors.seaDeep} weight="regular" />
@@ -355,9 +425,20 @@ export default function PostOnboardingWizardScreen({ navigation }: PostOnboardin
             >
               <Text style={styles.secondaryLabel}>Skip for now</Text>
             </TouchableOpacity>
+          ) : step === 0 ? (
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Not now"
+              onPress={() => { stepCompleted(); advance(); }}
+              disabled={requestingPermission}
+              activeOpacity={0.7}
+              style={[styles.secondaryButton, requestingPermission && { opacity: 0.4 }]}
+            >
+              <Text style={styles.secondaryLabel}>Not now</Text>
+            </TouchableOpacity>
           ) : (
             <Text style={styles.dockHint}>
-              {step === 1
+              {step === 6
                 ? checkInTimes.length > 0
                   ? `Selected: ${checkInTimes.join(', ')}`
                   : 'No check-in time selected.'
@@ -371,7 +452,7 @@ export default function PostOnboardingWizardScreen({ navigation }: PostOnboardin
         visible={themePickerVisible}
         onClose={() => {
           setThemePickerVisible(false);
-          if (step === 4) { stepCompleted(); advance(); }
+          if (step === 1) { stepCompleted(); advance(); }
         }}
       />
     </View>

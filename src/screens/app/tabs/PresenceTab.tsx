@@ -48,6 +48,8 @@ import {
 } from "../../../store/slices/intelligenceSlice";
 import type { ChatMessage } from "../../../store/slices/intelligenceSlice";
 import BroadcastingOrb from "../../../components/BroadcastingOrb";
+import NowPlaying from "../resources/NowPlaying";
+import NowPlayingBar from "../resources/NowPlayingBar";
 import { speakText, stopSpeaking } from "../../../utils/speech";
 import { useResponsive } from "../../../hooks/useResponsive";
 import { useThemeGlassSurface } from "../../../hooks/useThemeGlassSurface";
@@ -394,6 +396,7 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
   // Live transcript shown under the GIF while listening
   const [liveTranscript, setLiveTranscript] = useState("");
   const [regulationPickerOpen, setRegulationPickerOpen] = useState(false);
+  const [showNowPlaying, setShowNowPlaying] = useState(false);
 
   const recognitionRef    = useRef<any>(null);
   const silenceTimerRef   = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -763,8 +766,14 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
   }, [hasMessages]);
 
   // ── Render ────────────────────────────────────────────────────────────────
+  if (showNowPlaying) return <NowPlaying onClose={() => setShowNowPlaying(false)} />;
+
   return (
     <View style={[styles.container, {opacity: 1}]}>
+      <View style={styles.nowPlayingWrap}>
+        <NowPlayingBar onPress={() => setShowNowPlaying(true)} />
+      </View>
+
       <View style={styles.mainContent}>
 
         {/* ── Empty state orb ────────────────────────────────────────────── */}
@@ -927,6 +936,7 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  nowPlayingWrap: { marginHorizontal: 22, marginTop: 8 },
   mainContent: { flex: 1 },
 
   // ── Empty state ──────────────────────────────────────────────────────────────

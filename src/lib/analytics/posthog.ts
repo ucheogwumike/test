@@ -51,6 +51,16 @@ export function identifyUser(user: User | null | undefined, setOnce?: PostHogEve
 /** Call right after logout/account deletion clears the local session. */
 export function resetUser() {
   posthogClient?.reset();
+  // Belt-and-suspenders alongside reset() above — a quit mid-onboarding must
+  // not leave onboarding_version tagging every event for the rest of this
+  // person's time in the app. See the comment on register() in
+  // markOnboardingStarted().
+  posthogClient?.unregister('onboarding_version');
+  // A quit/logout mid-onboarding should let a later attempt start its own
+  // fresh onboarding_started/total_duration_sec rather than inheriting this
+  // one's clock — see markOnboardingStarted()'s idempotency guard below.
+  onboardingStartedAt = null;
+  onboardingStepsSkipped = 0;
 }
 
 const FIRST_EVENT_PREFIX = 'ph_first_';
@@ -95,7 +105,27 @@ let onboardingStepsSkipped = 0;
 export function markOnboardingStarted() {
   onboardingStartedAt = Date.now();
   onboardingStepsSkipped = 0;
+  // Registers onboarding_version as a "super property" — PostHog attaches it
+  // to every event for the rest of the session (not just this one), so any
+  // insight on ANY onboarding_* event (onboarding_abandoned, onboarding_quit,
+  // signup_started, …) can filter/breakdown by it directly, not just the
+  // first step of a funnel. Cleared once onboarding finishes (see
+  // captureOnboardingCompleted) or on logout (see resetUser) so it doesn't
+  // keep tagging unrelated events for the rest of the person's time in the app.
+  posthogClient?.register({ onboarding_version: ONBOARDING_VERSION });
   capture('onboarding_started', { onboarding_version: ONBOARDING_VERSION });
+}
+
+/** Same as markOnboardingStarted(), but a no-op if an attempt is already in
+ * progress — call this (not markOnboardingStarted directly) from any screen
+ * that ISN'T guaranteed to be the funnel's true first screen, so it doesn't
+ * reset total_duration_sec/steps_skipped_count out from under an attempt
+ * that actually started earlier (e.g. CarryWelcomeScreen). Currently that's
+ * every path except CarryWelcomeScreen itself — e.g. a returning incomplete-
+ * setup account that reaches OnboardingChatScreen via YoureInScreen instead. */
+export function markOnboardingStartedIfNeeded() {
+  if (onboardingStartedAt !== null) return;
+  markOnboardingStarted();
 }
 
 export function noteOnboardingStepSkipped() {
@@ -111,4 +141,7 @@ export function captureOnboardingCompleted() {
     steps_skipped_count: onboardingStepsSkipped,
     $set_once: { onboarding_completed_at: new Date().toISOString() },
   });
+  // Stop tagging events with onboarding_version now that onboarding is over
+  // — see the comment on register() in markOnboardingStarted().
+  posthogClient?.unregister('onboarding_version');
 }

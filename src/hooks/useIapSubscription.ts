@@ -8,6 +8,7 @@ import {
   presentCodeRedemptionSheetIOS,
   ErrorCode,
   type Purchase,
+  type PurchaseIOS,
   type ProductSubscription,
 } from 'expo-iap';
 import { useAppDispatch } from './useAppDispatch';
@@ -21,6 +22,12 @@ import { logAppsFlyerEvent, AFInAppEventType, AF_START_TRIAL, AF_SUBSCRIBE } fro
  *  the Purchase object handed back on success doesn't carry price/offer
  *  details, so this is resolved from the catalogue before requestPurchase()
  *  fires, then read back once the purchase actually completes. */
+/**
+ * `isTrial` here is only Android's authoritative signal (it's derived from the
+ * exact offer token requested, which is exactly what gets bought). For iOS,
+ * finalise() ignores this and re-derives isTrial from the completed purchase
+ * instead — see the comment there.
+ */
 interface PendingPurchaseEventInfo {
   isTrial: boolean;
   productId: string;
@@ -160,16 +167,36 @@ export function useIapSubscription() {
     const eventInfo = pendingEventInfo.current;
     pendingEventInfo.current = null;
     if (opts?.fireEvents && eventInfo) {
-      if (eventInfo.isTrial) {
+      // Android's isTrial guess (above) is authoritative: it's read off the
+      // exact offer token requested, so what was asked for is what was bought.
+      // iOS can't use the same guess at request time — product.introductoryPricePaymentModeIOS
+      // only says the *product* has a configured trial offer, not that *this*
+      // transaction actually used it, so it was true for virtually every
+      // purchase (including renewals and repeat buyers), which is why iOS has
+      // only ever fired AF_START_TRIAL and never a revenue event. The completed
+      // purchase's offerIOS is the real per-transaction signal: it's only
+      // populated when a trial/intro/win-back offer was actually applied.
+      const isTrial = Platform.OS === 'ios'
+        ? (purchase as PurchaseIOS).offerIOS?.paymentMode === 'free-trial'
+        : eventInfo.isTrial;
+
+      if (isTrial) {
         logAppsFlyerEvent(AF_START_TRIAL, { af_content_id: eventInfo.productId });
       } else {
-        const values = {
+        const orderId = purchase.transactionId ?? purchase.id;
+        // af_revenue must go on exactly one event — AppsFlyer counts af_subscribe
+        // and af_purchase independently, so carrying revenue on both doubles the
+        // reported revenue for the same transaction.
+        logAppsFlyerEvent(AF_SUBSCRIBE, {
           af_content_id: eventInfo.productId,
           af_currency: eventInfo.currency,
           af_revenue: eventInfo.revenue,
-        };
-        logAppsFlyerEvent(AF_SUBSCRIBE, values);
-        logAppsFlyerEvent(AFInAppEventType.PURCHASE, values);
+          af_order_id: orderId,
+        });
+        logAppsFlyerEvent(AFInAppEventType.PURCHASE, {
+          af_content_id: eventInfo.productId,
+          af_order_id: orderId,
+        });
       }
     }
 
@@ -254,12 +281,13 @@ export function useIapSubscription() {
         currency: paidPhase?.priceCurrencyCode ?? '',
       };
     } else if (product.platform === 'ios') {
-      // iOS prices the product directly rather than a per-offer price list —
-      // introductoryPricePaymentModeIOS reflects the product's configured
-      // intro offer, not this specific user's real-time eligibility for it,
-      // but that's the same precision the Android base-plan check above relies on.
+      // iOS prices the product directly rather than a per-offer price list.
+      // isTrial is left false here (unlike Android) — finalise() re-derives it
+      // from the completed purchase's offerIOS instead, since the product-level
+      // introductoryPricePaymentModeIOS only says the product *has* a configured
+      // trial, not that this transaction actually used it.
       pendingEventInfo.current = {
-        isTrial: product.introductoryPricePaymentModeIOS === 'free-trial',
+        isTrial: false,
         productId,
         revenue: product.price ?? 0,
         currency: product.currency,

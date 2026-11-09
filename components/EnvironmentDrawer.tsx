@@ -147,7 +147,6 @@ export default function EnvironmentDrawer({ visible, onClose }: Props) {
                   onPress={() => handleSelect(option.id)}
                   style={[styles.optionCard, selected && styles.optionCardSelected]}
                   activeOpacity={0.85}
-                  disabled={backgroundLoading}
                 >
                   <ThemePreview option={option} selected={selected} />
                   <View style={styles.optionCopy}>

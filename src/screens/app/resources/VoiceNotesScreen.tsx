@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
-  ActivityIndicator, Linking, Platform, Alert,
+  ActivityIndicator, Linking, Platform,
 } from 'react-native';
 import { CaretLeft, CaretRight, ChatText, Microphone, ShieldCheck, Trash, Copy, Check } from 'phosphor-react-native';
 import * as Clipboard from 'expo-clipboard';
@@ -10,8 +10,8 @@ import type { ReachoutVoiceNote, Transcription, TranscriptionSegment } from '../
 import colors from '../../../constants/colors';
 import { CanelaText, Archivo } from '../../../constants/fonts';
 import VoiceNotePlayer, { type TranscriptLine } from './VoiceNotePlayer';
-// TODO: re-enable once backend supplies the self-record API.
-// import RecordVoiceNoteModal from './RecordVoiceNoteModal';
+import RecordVoiceNoteModal from './RecordVoiceNoteModal';
+import ConfirmModal from '../../../components/ConfirmModal';
 
 const MOMENTS = [
   'When I need to keep going',
@@ -109,6 +109,9 @@ export default function VoiceNotesScreen({ onBack, highlightNoteId }: Props) {
   const [playerNote, setPlayerNote] = useState<ReachoutVoiceNote | null>(null);
   const [openingNoteId, setOpeningNoteId] = useState<string | null>(null);
   const [recordModalVisible, setRecordModalVisible] = useState(false);
+  const [openNoteErrorVisible, setOpenNoteErrorVisible] = useState(false);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [deleteErrorVisible, setDeleteErrorVisible] = useState(false);
 
   const loadNotes = useCallback(async () => {
     setNotesLoading(true);
@@ -165,7 +168,7 @@ export default function VoiceNotesScreen({ onBack, highlightNoteId }: Props) {
       if (!note?.voicenote_url) throw new Error('No voicenote url returned');
       setPlayerNote(note);
     } catch {
-      Alert.alert('Could not open this voice note. Please try again.');
+      setOpenNoteErrorVisible(true);
     } finally {
       setOpeningNoteId(null);
     }
@@ -177,22 +180,17 @@ export default function VoiceNotesScreen({ onBack, highlightNoteId }: Props) {
     setTab('library');
   };
 
-  const removeNote = (utilitiesId: string) => {
-    Alert.alert('Delete this reach-out?', 'This cannot be undone.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await reachoutApi.deleteVoiceNote(utilitiesId);
-            setNotes(prev => prev.filter(n => n.utilities_id !== utilitiesId));
-          } catch {
-            Alert.alert('Could not delete this reach-out. Please try again.');
-          }
-        },
-      },
-    ]);
+  const removeNote = (utilitiesId: string) => setPendingDeleteId(utilitiesId);
+
+  const confirmRemoveNote = async () => {
+    const utilitiesId = pendingDeleteId;
+    if (!utilitiesId) return;
+    try {
+      await reachoutApi.deleteVoiceNote(utilitiesId);
+      setNotes(prev => prev.filter(n => n.utilities_id !== utilitiesId));
+    } catch {
+      setDeleteErrorVisible(true);
+    }
   };
 
   return (
@@ -244,9 +242,8 @@ export default function VoiceNotesScreen({ onBack, highlightNoteId }: Props) {
             ))}
           </View>
 
-          {/* TODO: re-enable once backend supplies the self-record API.
           <TouchableOpacity
-            style={styles.actionCard}
+            style={[styles.actionCard, styles.actionCardSpacing]}
             onPress={() => setRecordModalVisible(true)}
             activeOpacity={0.75}
           >
@@ -259,7 +256,6 @@ export default function VoiceNotesScreen({ onBack, highlightNoteId }: Props) {
             </View>
             <CaretRight size={16} color={colors.frostText} weight="bold" />
           </TouchableOpacity>
-          */}
 
           {inviteStep === 'idle' && (
             <TouchableOpacity style={styles.actionCard} onPress={startInvite} activeOpacity={0.75}>
@@ -396,13 +392,36 @@ export default function VoiceNotesScreen({ onBack, highlightNoteId }: Props) {
         onClose={() => setPlayerNote(null)}
       />
 
-      {/* TODO: re-enable once backend supplies the self-record API.
       <RecordVoiceNoteModal
         visible={recordModalVisible}
         onClose={() => setRecordModalVisible(false)}
         onSaved={handleNoteRecorded}
       />
-      */}
+
+      <ConfirmModal
+        visible={openNoteErrorVisible}
+        title="Could not open this voice note"
+        message="Please try again."
+        buttons={[{ label: 'OK' }]}
+        onRequestClose={() => setOpenNoteErrorVisible(false)}
+      />
+      <ConfirmModal
+        visible={!!pendingDeleteId}
+        title="Delete this reach-out?"
+        message="This cannot be undone."
+        buttons={[
+          { label: 'Cancel', variant: 'cancel' },
+          { label: 'Delete', variant: 'destructive', onPress: () => void confirmRemoveNote() },
+        ]}
+        onRequestClose={() => setPendingDeleteId(null)}
+      />
+      <ConfirmModal
+        visible={deleteErrorVisible}
+        title="Could not delete this reach-out"
+        message="Please try again."
+        buttons={[{ label: 'OK' }]}
+        onRequestClose={() => setDeleteErrorVisible(false)}
+      />
     </View>
   );
 }
@@ -521,6 +540,9 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     paddingHorizontal: 16,
     paddingVertical: 14,
+  },
+  actionCardSpacing: {
+    marginBottom: 12,
   },
   actionIcon: {
     width: 46,

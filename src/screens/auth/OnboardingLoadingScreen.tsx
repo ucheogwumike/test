@@ -1,227 +1,106 @@
 import React, { useEffect, useRef, useCallback } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Animated, Easing } from 'react-native';
+import { ScrollView, View, StyleSheet, Animated, Easing } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Clock, MoonStars, WaveSine } from 'phosphor-react-native';
-import { useAppDispatch } from '../../hooks/useAppDispatch';
-import { useAppSelector } from '../../hooks/useAppSelector';
-import { seedWelcomeMessage } from '../../store/slices/intelligenceSlice';
-import { intelligenceApi } from '../../api/intelligence';
+// TODO(backend): re-enable once there's an anonymous-start API contract —
+// this screen can now be reached before any account exists (straight from
+// CarryWelcomeScreen), so the AI priming call below is commented out.
+// import { useAppDispatch } from '../../hooks/useAppDispatch';
+// import { useAppSelector } from '../../hooks/useAppSelector';
+// import { seedWelcomeMessage } from '../../store/slices/intelligenceSlice';
+// import { intelligenceApi } from '../../api/intelligence';
 import NeedHelpButton from '../../components/onboarding/NeedHelpButton';
+import { WeekCalendar } from '../../components/onboarding/WeekCalendar';
+import { Cta, Rise, s as k, T } from '../../components/onboarding/kit';
+import { useOnboardingStepTracking } from '../../hooks/useOnboardingStepTracking';
 import type { OnboardingLoadingScreenProps } from '../../types/navigation';
 import colors from '../../constants/colors';
-import { CanelaText, Archivo } from '../../constants/fonts';
 
-// Transition screen shown right after Part One (OnboardingChatScreen) —
-// "Part One complete, now let's learn your week" framing, while an AI
-// priming message is sent in the background using the reflection Part One
-// just generated (consumed by HomeScreen once the person actually reaches
-// it, several screens later). Name/profession and the rest of the practical
-// questionnaire happen next (Part Two, PostOnboardingChatScreen).
+// Transition screen shown right after Part One (OnboardingChatScreen) — reskinned
+// to match the Replit onboarding's "bridge" chapter-transition (same copy/visuals:
+// WeekCalendar, "Let's learn about your week."), while keeping this screen's own
+// side effect: an AI priming message sent in the background using the reflection
+// Part One just generated (consumed by HomeScreen once the person reaches it,
+// several screens later). Part Two (PostOnboardingChatScreen) is next.
 
-export default function OnboardingLoadingScreen({ navigation, route }: OnboardingLoadingScreenProps) {
-  const { headline, reflection } = route.params;
-  const dispatch = useAppDispatch();
-  const insets   = useSafeAreaInsets();
+export default function OnboardingLoadingScreen({ navigation, route: _route }: OnboardingLoadingScreenProps) {
+  // route.params (headline/reflection) fed the AI priming call below — unused
+  // for now while that call is commented out. See TODO(backend) at the top.
+  const insets = useSafeAreaInsets();
 
-  const authState = useAppSelector(s => s.auth);
-  const pendingUser = authState.pendingAuth?.user ?? authState.user;
-  const userId = pendingUser?.user_id ?? '';
-
-  // ── Entrance fade ──────────────────────────────────────────────────────────
+  const { stepCompleted } = useOnboardingStepTracking(
+    'bridge', 'part_one_to_two_bridge', 0, 1,
+    "Q1: Let's learn about your week", navigation,
+  );
 
   const containerOpacity = useRef(new Animated.Value(0)).current;
-
   useEffect(() => {
-    Animated.timing(containerOpacity, {
-      toValue: 1, duration: 900,
-      easing: Easing.out(Easing.quad),
-      useNativeDriver: true,
-    }).start();
+    Animated.timing(containerOpacity, { toValue: 1, duration: 900, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
   }, []);
 
-  // ── Kick off AI priming request as soon as the screen mounts ────────────────
   // Fire-and-forget: the welcome message just needs to land before the user
   // reaches the home screen, which is now several screens away (paywall flow).
   // We don't know their name yet here (collected in Part One, not surfaced on
   // this screen), so this leans on what was just reflected back to them.
+  //
+  // TODO(backend): re-enable once this screen's reachable-pre-signup state has
+  // a real API contract.
+  // useEffect(() => {
+  //   // "[System] " tag keeps this internal priming turn out of the user-facing
+  //   // chat history — see HistoryTab's isSystemQuery()/SYSTEM_QUERY_PATTERN.
+  //   const { headline, reflection } = route.params;
+  //   const prompt =
+  //     `[System] The user has just finished a short reflective check-in. Here's what was ` +
+  //     `reflected back to them: "${headline} ${reflection}". Write a warm, brief personalised ` +
+  //     `first message from Reviel acknowledging this, without using their name (not known yet). ` +
+  //     `Keep it to 2-3 sentences. Be caring and present — no lists, no headers, no sign-off.`;
+  //
+  //   intelligenceApi.sendMessage(prompt, userId)
+  //     .then(({ data }) => { dispatch(seedWelcomeMessage(data)); })
+  //     .catch((err) => { console.warn('[OnboardingLoading] AI priming request failed:', err); });
+  // }, []);
 
-  useEffect(() => {
-    // "[System] " tag keeps this internal priming turn out of the user-facing
-    // chat history — see HistoryTab's isSystemQuery()/SYSTEM_QUERY_PATTERN.
-    const prompt =
-      `[System] The user has just finished a short reflective check-in. Here's what was ` +
-      `reflected back to them: "${headline} ${reflection}". Write a warm, brief personalised ` +
-      `first message from Reviel acknowledging this, without using their name (not known yet). ` +
-      `Keep it to 2-3 sentences. Be caring and present — no lists, no headers, no sign-off.`;
-
-    intelligenceApi.sendMessage(prompt, userId)
-      .then(({ data }) => { dispatch(seedWelcomeMessage(data)); })
-      .catch((err) => { console.warn('[OnboardingLoading] AI priming request failed:', err); });
-  }, []);
-
-  const handleStart = useCallback(() => {
-    navigation.navigate('PostOnboardingChat');
-  }, [navigation]);
-
-  // ── Render ─────────────────────────────────────────────────────────────────
+  const handleStart = useCallback(() => { stepCompleted(); navigation.navigate('PostOnboardingChat'); }, [navigation, stepCompleted]);
+  const goNeedHelp = useCallback(() => navigation.navigate('Help'), [navigation]);
 
   return (
-    <View style={styles.container}>
-      <View style={styles.overlay} pointerEvents="none" />
-
-      <Animated.View
-        style={[
-          styles.content,
-          { opacity: containerOpacity, paddingTop: insets.top + 20, paddingBottom: insets.bottom + 24 },
-        ]}
-      >
-        <View style={styles.body}>
-          <View style={styles.quoteBubble}>
-            <Text style={styles.quoteText}>&ldquo;I have what I need to begin.&rdquo;</Text>
-          </View>
-
-          <View style={styles.chip}>
-            <Text style={styles.chipText}>PART ONE COMPLETE</Text>
-          </View>
-
-          <Text style={styles.upNext}>UP NEXT · PART TWO</Text>
-          <Text style={styles.headline}>Now I need to{'\n'}know your week.</Text>
-          <Text style={styles.bodyText}>
-            The next part is practical. Where your time goes, how you sleep, when the hard hours land.
-          </Text>
-
-          <View style={styles.iconRow}>
-            <View style={styles.iconItem}>
-              <Clock size={22} color={colors.sand} weight="regular" />
-              <Text style={styles.iconLabel}>Your time</Text>
-            </View>
-            <View style={styles.iconDivider} />
-            <View style={styles.iconItem}>
-              <MoonStars size={22} color={colors.sand} weight="regular" />
-              <Text style={styles.iconLabel}>Your sleep</Text>
-            </View>
-            <View style={styles.iconDivider} />
-            <View style={styles.iconItem}>
-              <WaveSine size={22} color={colors.sand} weight="regular" />
-              <Text style={styles.iconLabel}>Your rhythm</Text>
-            </View>
-          </View>
-
-          <Text style={styles.bodyText}>
-            It's how I learn to reach you at the right moment, instead of a generic one.
-          </Text>
-          <Text style={styles.smallText}>
-            Five more questions. You can skip any of them and come back later.
-          </Text>
-        </View>
-
-        <View style={{ gap: 14 }}>
-          <TouchableOpacity style={styles.startBtn} onPress={handleStart} activeOpacity={0.85}>
-            <Text style={styles.startBtnText}>Begin Part Two</Text>
-          </TouchableOpacity>
-          <NeedHelpButton onPress={() => navigation.navigate('Help')} />
+    <View style={st.screen}>
+      {/* Opaque — this transition screen always looks the same, regardless
+          of whichever background video/theme is active behind the rest of
+          the app (unlike QuestionnaireAtmosphere, which only tints and lets
+          the chosen theme show through). */}
+      <View pointerEvents="none" style={st.backdrop} />
+      <StatusBar style="light" />
+      <Animated.View style={{ flex: 1, opacity: containerOpacity }}>
+        <ScrollView contentContainerStyle={{ flexGrow: 1, paddingTop: insets.top + 8, paddingBottom: Math.max(insets.bottom, 12) + 14 }} showsVerticalScrollIndicator={false}>
+          <Rise d={0.2}><Animated.Text style={[k.eyebrow, { marginTop: 34, marginHorizontal: 26 }]}>Part two</Animated.Text></Rise>
+          <Rise d={0.3}>
+            <Animated.Text accessibilityRole="header" style={st.headline}>
+              Let&rsquo;s learn about <Animated.Text style={{ color: T.gold }}>your week.</Animated.Text>
+            </Animated.Text>
+          </Rise>
+          <Rise d={0.5} style={{ marginBottom: 4 }}><WeekCalendar /></Rise>
+          <Rise d={0.6}><Animated.Text style={[k.pp, { opacity: 0.9, marginTop: 18 }]}>The next part is practical. Where your time goes, how you sleep, when the hard hours land.</Animated.Text></Rise>
+          <Rise d={0.7}><Animated.Text style={[k.pp, { opacity: 0.9, marginTop: 12 }]}>It&rsquo;s how I learn to reach you at the right moment, instead of a generic one.</Animated.Text></Rise>
+          <Rise d={0.9} style={[k.card, { marginTop: 26, marginHorizontal: 26 }]}>
+            <Animated.Text style={[k.cardText, { textAlign: 'left', fontSize: 14.5 }]}>Five more questions. You can skip any of them and come back later.</Animated.Text>
+          </Rise>
+        </ScrollView>
+        <View style={[k.foot, { paddingTop: 16 }]}>
+          <Cta label="Begin Part Two" onPress={handleStart} />
+          <NeedHelpButton onPress={goNeedHelp} />
         </View>
       </Animated.View>
     </View>
   );
 }
 
-const CARD = 'rgba(255,255,255,0.07)';
-const CARD_B = 'rgba(255,255,255,0.13)';
-
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-  overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: colors.seaDeep, opacity: 0.45 },
-  content: {
-    flex: 1,
-    paddingHorizontal: 22,
-    justifyContent: 'space-between',
-  },
-
-  body: { flex: 1, justifyContent: 'center' },
-
-  quoteBubble: {
-    backgroundColor: CARD,
-    borderWidth: 0.5,
-    borderColor: CARD_B,
-    borderRadius: 8,
-    padding: 16,
-    marginBottom: 22,
-  },
-  quoteText: {
-    fontFamily: CanelaText.RegularItalic,
-    fontSize: 14,
-    lineHeight: 21,
-    color: colors.cloud,
-  },
-
-  chip: {
-    alignSelf: 'flex-start',
-    borderWidth: 1,
-    borderColor: colors.sand,
-    borderRadius: 100,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    marginBottom: 18,
-  },
-  chipText: {
-    fontFamily: Archivo.Bold,
-    fontSize: 11,
-    letterSpacing: 1.2,
-    color: colors.sand,
-  },
-
-  upNext: {
-    fontFamily: Archivo.Bold,
-    fontSize: 11,
-    letterSpacing: 1.8,
-    color: colors.frostText,
-    marginBottom: 10,
-  },
+const st = StyleSheet.create({
+  screen: { flex: 1 },
+  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: colors.seaDeep },
   headline: {
-    fontFamily: CanelaText.Bold,
-    fontSize: 32,
-    lineHeight: 38,
-    color: colors.paper,
-    letterSpacing: -0.3,
-    marginBottom: 16,
+    fontFamily: T.sansBold, fontSize: 34, lineHeight: 41, letterSpacing: -0.4,
+    marginTop: 12, marginHorizontal: 26, color: '#fff',
+    textShadowColor: 'rgba(6,18,26,0.45)', textShadowRadius: 10, textShadowOffset: { width: 0, height: 2 },
   },
-  bodyText: {
-    fontFamily: Archivo.Regular,
-    fontSize: 15,
-    lineHeight: 22,
-    color: colors.cloud,
-    marginBottom: 20,
-  },
-  smallText: {
-    fontFamily: Archivo.Regular,
-    fontSize: 13,
-    lineHeight: 19,
-    color: colors.frostText,
-  },
-
-  iconRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderWidth: 0.5,
-    borderColor: CARD_B,
-    backgroundColor: CARD,
-    borderRadius: 14,
-    paddingVertical: 18,
-    paddingHorizontal: 12,
-    marginBottom: 20,
-  },
-  iconItem: { flex: 1, alignItems: 'center', gap: 8 },
-  iconDivider: { width: 0.5, height: 36, backgroundColor: CARD_B },
-  iconLabel: { fontFamily: Archivo.Regular, fontSize: 12, color: colors.frostText },
-
-  startBtn: {
-    backgroundColor: colors.paper,
-    borderRadius: 24,
-    height: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  startBtnText: { fontFamily: Archivo.Bold, fontSize: 14, color: colors.sea },
 });

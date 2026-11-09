@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView, ActivityIndicator, Modal, Platform } from 'react-native';
 import { X, Microphone, Stop, Play, Pause } from 'phosphor-react-native';
 import {
-  useAudioRecorder, useAudioRecorderState, useAudioPlayer, useAudioPlayerStatus,
+  useAudioRecorder, useAudioPlayer, useAudioPlayerStatus,
   RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync,
 } from 'expo-audio';
 import AppBackground from '../../../../components/AppBackground';
@@ -12,24 +12,22 @@ import { reachoutApi } from '../../../api/intelligence';
 import type { ReachoutVoiceNote } from '../../../types/api';
 
 const MAX_DURATION_MS = 30000;
+// Non-"no-speech" recognition errors (e.g. Android's generic ERROR_CLIENT) that
+// repeat this many times in one recording give up on the live transcript —
+// recording itself is unaffected either way, see below.
+const MAX_TRANSCRIPTION_RESTARTS = 3;
 
-// expo-speech-recognition requires a native build. Fall back to no live
-// transcript (the recording still saves fine) when the native module, or the
-// web SpeechRecognition constructor, isn't available.
+// expo-speech-recognition requires a native build. When it's unavailable, or
+// it errors out on-device, we still have a full recording — the transcript
+// is best-effort on top of it, never a precondition for it.
+let SpeechRecognitionModule: any = null;
 let ExpoWebSpeechRecognition: any = null;
 try {
   const mod = require('expo-speech-recognition');
+  SpeechRecognitionModule = mod.ExpoSpeechRecognitionModule ?? null;
   ExpoWebSpeechRecognition = mod.ExpoWebSpeechRecognition ?? null;
 } catch {
   // native module not linked yet
-}
-
-function getSpeechRecognition(): any {
-  if (ExpoWebSpeechRecognition) return ExpoWebSpeechRecognition;
-  if (typeof window !== 'undefined') {
-    return (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition ?? null;
-  }
-  return null;
 }
 
 type Phase = 'idle' | 'recording' | 'review' | 'saving';
@@ -47,6 +45,12 @@ function formatTime(ms: number) {
   return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
+function defaultTitle(recordedAt: Date) {
+  const date = recordedAt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const time = recordedAt.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  return `Voice note — ${date}, ${time}`;
+}
+
 export default function RecordVoiceNoteModal({ visible, onClose, onSaved }: Props) {
   const [phase, setPhase] = useState<Phase>('idle');
   const [liveTranscript, setLiveTranscript] = useState('');
@@ -55,8 +59,15 @@ export default function RecordVoiceNoteModal({ visible, onClose, onSaved }: Prop
   const [reviewUri, setReviewUri] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  // The one, always-used source of the saved audio file. Earlier attempts
+  // tried to get the file from expo-speech-recognition's own recording
+  // feature so a single native session handled both capture and transcript —
+  // but that session is unreliable on-device (silently breaks on iOS when
+  // run alongside this recorder's audio session; on Android it can spin
+  // through repeated errors and never flush a file at all). Keeping the file
+  // capture here, entirely independent of speech recognition, means a
+  // recording always saves even when the transcript doesn't come through.
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
-  const recorderState = useAudioRecorderState(recorder, 200);
 
   // Same "pin to the last non-empty source" trick as VoiceNotePlayer — avoids
   // swapping the native player's source out from under its own cleanup.
@@ -68,33 +79,45 @@ export default function RecordVoiceNoteModal({ visible, onClose, onSaved }: Prop
   const recognitionRef = useRef<any>(null);
   const finalTranscriptRef = useRef('');
   const capturingRef = useRef(false);
+  const transcriptionErrorsRef = useRef(0);
+  const recordStartRef = useRef(0);
 
-  const stopSpeechCapture = useCallback(() => {
+  const resetState = useCallback(() => {
+    setPhase('idle');
+    setLiveTranscript('');
+    setFinalTranscript('');
+    setElapsedMs(0);
+    setReviewUri(null);
+    setErrorMsg(null);
+  }, []);
+
+  const stopTranscription = useCallback((mode: 'abort' | 'stop') => {
     capturingRef.current = false;
     const rec = recognitionRef.current;
     recognitionRef.current = null;
-    if (rec) {
-      rec.onresult = null;
-      rec.onerror = null;
-      rec.onend = null;
-      try { rec.stop(); } catch { /* already stopped */ }
-    }
+    if (!rec) return;
+    rec.onresult = null;
+    rec.onerror = null;
+    rec.onend = null;
+    try { mode === 'abort' ? rec.abort() : rec.stop(); } catch { /* already stopped */ }
   }, []);
 
-  const startSpeechCapture = useCallback(async () => {
-    const SpeechRecognitionClass = getSpeechRecognition();
-    if (!SpeechRecognitionClass) return;
+  // Best-effort live transcript. Failures here are never fatal to the
+  // recording itself, which `startRecording` already has underway via
+  // `recorder` by the time this is called.
+  const startTranscription = useCallback(async () => {
+    if (!SpeechRecognitionModule || !ExpoWebSpeechRecognition) return;
     try {
-      const mod = require('expo-speech-recognition');
-      if (mod?.ExpoSpeechRecognitionModule?.requestPermissionsAsync) {
-        const { status } = await mod.ExpoSpeechRecognitionModule.requestPermissionsAsync();
-        if (status !== 'granted') return;
-      }
+      const permission = await SpeechRecognitionModule.requestPermissionsAsync();
+      if (!permission?.granted) return;
     } catch {
-      // native module not available — fall through to the web constructor, if any
+      return;
     }
 
-    const rec = new SpeechRecognitionClass();
+    transcriptionErrorsRef.current = 0;
+    finalTranscriptRef.current = '';
+
+    const rec = new ExpoWebSpeechRecognition();
     rec.continuous = true;
     rec.interimResults = true;
     rec.lang = 'en-US';
@@ -111,9 +134,19 @@ export default function RecordVoiceNoteModal({ visible, onClose, onSaved }: Prop
       setLiveTranscript((final + interim).trim());
     };
     rec.onerror = (event: any) => {
-      if (capturingRef.current && event?.error === 'no-speech') {
-        try { rec.start(); } catch { /* ignore */ }
+      const code = event?.error ?? '';
+      console.warn('[RecordVoiceNote] transcription error (non-fatal):', code);
+      if (!capturingRef.current) return;
+      if (code !== 'no-speech') {
+        transcriptionErrorsRef.current += 1;
+        if (transcriptionErrorsRef.current > MAX_TRANSCRIPTION_RESTARTS) {
+          console.warn('[RecordVoiceNote] giving up on live transcript after repeated errors');
+          capturingRef.current = false;
+          recognitionRef.current = null;
+          return;
+        }
       }
+      try { rec.start(); } catch { /* ignore */ }
     };
     rec.onend = () => {
       if (capturingRef.current) {
@@ -123,20 +156,20 @@ export default function RecordVoiceNoteModal({ visible, onClose, onSaved }: Prop
 
     recognitionRef.current = rec;
     capturingRef.current = true;
-    rec.start();
-  }, []);
-
-  const resetState = useCallback(() => {
-    setPhase('idle');
-    setLiveTranscript('');
-    setFinalTranscript('');
-    setElapsedMs(0);
-    setReviewUri(null);
-    setErrorMsg(null);
+    try {
+      rec.start();
+    } catch {
+      capturingRef.current = false;
+      recognitionRef.current = null;
+    }
   }, []);
 
   const startRecording = useCallback(async () => {
     setErrorMsg(null);
+    setLiveTranscript('');
+    setFinalTranscript('');
+    setElapsedMs(0);
+
     try {
       const permission = await requestRecordingPermissionsAsync();
       if (!permission.granted) {
@@ -146,18 +179,18 @@ export default function RecordVoiceNoteModal({ visible, onClose, onSaved }: Prop
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
       await recorder.prepareToRecordAsync();
       recorder.record();
-      finalTranscriptRef.current = '';
-      setLiveTranscript('');
-      setElapsedMs(0);
-      setPhase('recording');
-      void startSpeechCapture();
     } catch {
       setErrorMsg('Could not start recording. Please try again.');
+      return;
     }
-  }, [recorder, startSpeechCapture]);
+
+    recordStartRef.current = Date.now();
+    setPhase('recording');
+    void startTranscription();
+  }, [recorder, startTranscription]);
 
   const stopRecording = useCallback(async () => {
-    stopSpeechCapture();
+    stopTranscription('stop');
     try {
       await recorder.stop();
     } catch {
@@ -166,23 +199,27 @@ export default function RecordVoiceNoteModal({ visible, onClose, onSaved }: Prop
     setFinalTranscript(finalTranscriptRef.current.trim());
     setReviewUri(recorder.uri);
     setPhase('review');
-  }, [recorder, stopSpeechCapture]);
+  }, [recorder, stopTranscription]);
 
   // Auto-stop at the 30-second cap.
   useEffect(() => {
     if (phase !== 'recording') return;
-    setElapsedMs(recorderState.durationMillis ?? 0);
-    if ((recorderState.durationMillis ?? 0) >= MAX_DURATION_MS) {
-      void stopRecording();
-    }
-  }, [phase, recorderState.durationMillis, stopRecording]);
+    const id = setInterval(() => {
+      const elapsed = Date.now() - recordStartRef.current;
+      setElapsedMs(elapsed);
+      if (elapsed >= MAX_DURATION_MS) void stopRecording();
+    }, 200);
+    return () => clearInterval(id);
+  }, [phase, stopRecording]);
 
   useEffect(() => {
     if (!visible) {
-      stopSpeechCapture();
+      stopTranscription('abort');
+      if (phase === 'recording') void recorder.stop().catch(() => {});
       player.pause();
     }
-  }, [visible, stopSpeechCapture, player]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible]);
 
   const togglePlay = () => {
     if (playerStatus.playing) player.pause();
@@ -190,12 +227,12 @@ export default function RecordVoiceNoteModal({ visible, onClose, onSaved }: Prop
   };
 
   const handleClose = useCallback(() => {
-    stopSpeechCapture();
+    stopTranscription('abort');
     if (phase === 'recording') void recorder.stop().catch(() => {});
     player.pause();
     resetState();
     onClose();
-  }, [phase, recorder, player, stopSpeechCapture, resetState, onClose]);
+  }, [phase, recorder, player, stopTranscription, resetState, onClose]);
 
   const recordAgain = useCallback(() => {
     player.pause();
@@ -207,20 +244,29 @@ export default function RecordVoiceNoteModal({ visible, onClose, onSaved }: Prop
   }, [player]);
 
   const handleSave = async () => {
-    if (!reviewUri) return;
+    if (!reviewUri) {
+      console.warn('[RecordVoiceNote] save tapped with no reviewUri — nothing to upload');
+      setErrorMsg('Nothing to save — please record again.');
+      setPhase('review');
+      return;
+    }
     setPhase('saving');
     setErrorMsg(null);
     try {
       const { data } = await reachoutApi.selfRecord(
         { uri: reviewUri, name: `voice-note-${Date.now()}.m4a`, type: 'audio/m4a' },
         finalTranscript,
+        defaultTitle(new Date(recordStartRef.current || Date.now())),
       );
       const note = data?.data;
-      if (!note) throw new Error('No note returned');
+      if (!note) throw new Error('No note returned in response');
       onSaved(note);
       resetState();
-    } catch {
-      setErrorMsg('Could not save your voice note. Please try again.');
+    } catch (err: any) {
+      const status = err?.response?.status;
+      const serverMessage = err?.response?.data?.message;
+      console.warn('[RecordVoiceNote] save failed:', status, serverMessage || err?.message, err?.toJSON?.());
+      setErrorMsg(serverMessage || 'Could not save your voice note. Please try again.');
       setPhase('review');
     }
   };
@@ -255,7 +301,7 @@ export default function RecordVoiceNoteModal({ visible, onClose, onSaved }: Prop
                 down what you say so you can read it back too.
               </Text>
               {errorMsg && <Text style={styles.errorText}>{errorMsg}</Text>}
-              <TouchableOpacity style={styles.primaryBtn} onPress={startRecording} activeOpacity={0.85}>
+              <TouchableOpacity style={styles.primaryBtn} onPress={() => void startRecording()} activeOpacity={0.85}>
                 <Microphone size={18} color={colors.seaDeep} weight="fill" />
                 <Text style={styles.primaryBtnText}>Start recording</Text>
               </TouchableOpacity>
@@ -276,7 +322,7 @@ export default function RecordVoiceNoteModal({ visible, onClose, onSaved }: Prop
                 </Text>
               </ScrollView>
               <TouchableOpacity style={styles.stopBtn} onPress={() => void stopRecording()} activeOpacity={0.85}>
-                <Stop size={22} color={colors.paper} weight="fill" />
+                <Stop size={22} color={colors.seaDeep} weight="fill" />
               </TouchableOpacity>
             </View>
           )}

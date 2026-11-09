@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   View,
   Text,
@@ -22,6 +22,8 @@ import { useAppDispatch } from "../../hooks/useAppDispatch";
 import { useAppSelector } from "../../hooks/useAppSelector";
 import { clearError, loginWithGoogle, loginWithApple } from "../../store/slices/authSlice";
 import { oauthApi } from "../../api/auth";
+import { getOnboardingWizardData, takeFromOnboarding } from "../../store/onboardingWizardData";
+import { readingLines } from "./OnboardingChatScreen";
 import type { SignUpChoiceScreenProps } from "../../types/navigation";
 import colors from "../../constants/colors";
 import { CanelaText, Archivo } from "../../constants/fonts";
@@ -52,6 +54,22 @@ export default function SignUpChoiceScreen({ navigation }: SignUpChoiceScreenPro
   const [oauthError, setOauthError] = useState("");
   const [termsAccepted, setTermsAccepted] = useState(false);
 
+  // Reached from OnboardingChatScreen's finish() (end of Part One) — read
+  // once so a later re-render doesn't lose it. Reached any other way (e.g.
+  // SignIn's "create account" link), this stays false and the screen below
+  // renders its plain "Create your Reviel account" copy.
+  const [fromOnboarding] = useState(() => takeFromOnboarding());
+  const wizardData = fromOnboarding ? getOnboardingWizardData() : null;
+  const readingLine = wizardData
+    ? readingLines({
+        name: wizardData.preferredName, cope: wizardData.cope, copeTxt: wizardData.copeTxt,
+        trig: wizardData.trig, trigTxt: wizardData.trigTxt, wish: wizardData.wish, show: wizardData.show,
+        notice: wizardData.notice, noticeTxt: wizardData.noticeTxt, become: wizardData.become,
+      })[0]
+    : '';
+
+  useEffect(() => { capture('onboarding_signup_gate_viewed', { from_onboarding: fromOnboarding }); }, []);
+
   const openLink = (url: string) => {
     Linking.openURL(url).catch(() => {});
   };
@@ -60,7 +78,7 @@ export default function SignUpChoiceScreen({ navigation }: SignUpChoiceScreenPro
     dispatch(clearError());
     setOauthError("");
     setGoogleLoading(true);
-    capture("signup_started", { method: "google" });
+    capture("signup_started", { method: "google", from_onboarding: fromOnboarding });
 
     let sub: { remove: () => void } | undefined;
 
@@ -89,7 +107,7 @@ export default function SignUpChoiceScreen({ navigation }: SignUpChoiceScreenPro
 
       if (!callbackUrl) {
         setOauthError("Google sign-up was cancelled. Please try again.");
-        capture("signup_failed", { method: "google", reason: "cancelled" });
+        capture("signup_failed", { method: "google", reason: "cancelled", from_onboarding: fromOnboarding });
         return;
       }
 
@@ -97,14 +115,14 @@ export default function SignUpChoiceScreen({ navigation }: SignUpChoiceScreenPro
 
       if (!token) {
         setOauthError("Invalid login response. Please try again.");
-        capture("signup_failed", { method: "google", reason: "invalid_login_response" });
+        capture("signup_failed", { method: "google", reason: "invalid_login_response", from_onboarding: fromOnboarding });
         return;
       }
 
       dispatch(loginWithGoogle({ token }));
     } catch {
       setOauthError("Google sign-up failed. Please try again.");
-      capture("signup_failed", { method: "google", reason: "exception" });
+      capture("signup_failed", { method: "google", reason: "exception", from_onboarding: fromOnboarding });
     } finally {
       sub?.remove();
       setGoogleLoading(false);
@@ -151,7 +169,7 @@ export default function SignUpChoiceScreen({ navigation }: SignUpChoiceScreenPro
     dispatch(clearError());
     setOauthError("");
     setAppleLoading(true);
-    capture("signup_started", { method: "apple" });
+    capture("signup_started", { method: "apple", from_onboarding: fromOnboarding });
     let sub: { remove: () => void } | undefined;
 
     try {
@@ -179,7 +197,7 @@ export default function SignUpChoiceScreen({ navigation }: SignUpChoiceScreenPro
 
       if (!callbackUrl) {
         setOauthError("Apple sign-up was cancelled. Please try again.");
-        capture("signup_failed", { method: "apple", reason: "cancelled" });
+        capture("signup_failed", { method: "apple", reason: "cancelled", from_onboarding: fromOnboarding });
         return;
       }
 
@@ -187,14 +205,14 @@ export default function SignUpChoiceScreen({ navigation }: SignUpChoiceScreenPro
 
       if (!token) {
         setOauthError("Invalid login response. Please try again.");
-        capture("signup_failed", { method: "apple", reason: "invalid_login_response" });
+        capture("signup_failed", { method: "apple", reason: "invalid_login_response", from_onboarding: fromOnboarding });
         return;
       }
 
       dispatch(loginWithApple({ token }));
     } catch {
       setOauthError("Apple sign-up failed. Please try again.");
-      capture("signup_failed", { method: "apple", reason: "exception" });
+      capture("signup_failed", { method: "apple", reason: "exception", from_onboarding: fromOnboarding });
     } finally {
       sub?.remove();
       setAppleLoading(false);
@@ -214,15 +232,36 @@ export default function SignUpChoiceScreen({ navigation }: SignUpChoiceScreenPro
             resizeMode="contain"
           />
 
-          <Text style={styles.title}>Create your Reviel account</Text>
-          <Text style={styles.subtitle}>Choose how you'd like to create your account.</Text>
+          {fromOnboarding ? (
+            <>
+              <View style={styles.quoteBubble}>
+                <Text style={styles.quoteText}>
+                  &ldquo;Let&rsquo;s keep this{wizardData?.preferredName ? `, ${wizardData.preferredName.trim()}` : ''}. Everything I learn about your week builds on it.&rdquo;
+                </Text>
+              </View>
+              <Text style={styles.title}>Keep your reading</Text>
+              <Text style={styles.subtitle}>Create your account so it stays with you. Then we'll carry on with your week.</Text>
+              {readingLine ? (
+                <View style={styles.readingCard}>
+                  <Text style={styles.readingEyebrow}>YOUR REVIEL PROFILE</Text>
+                  <Text style={styles.readingLine}>{readingLine}</Text>
+                  <Text style={styles.readingNote}>and two more things from your answers</Text>
+                </View>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <Text style={styles.title}>Create your Reviel account</Text>
+              <Text style={styles.subtitle}>Choose how you'd like to create your account.</Text>
+            </>
+          )}
 
           <TouchableOpacity
             style={styles.termsRow}
             onPress={() => {
               const next = !termsAccepted;
               setTermsAccepted(next);
-              if (next) capture("terms_accepted", { terms_version: TERMS_VERSION });
+              if (next) capture("terms_accepted", { terms_version: TERMS_VERSION, from_onboarding: fromOnboarding });
             }}
             activeOpacity={0.7}
           >
@@ -293,7 +332,7 @@ export default function SignUpChoiceScreen({ navigation }: SignUpChoiceScreenPro
           <TouchableOpacity
             style={[styles.emailButton, !termsAccepted && styles.disabled]}
             onPress={() => {
-              capture("signup_started", { method: "email" });
+              capture("signup_started", { method: "email", from_onboarding: fromOnboarding });
               navigation.navigate("SignUp");
             }}
             disabled={!termsAccepted}
@@ -323,7 +362,6 @@ const styles = StyleSheet.create({
   overlay: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: colors.seaDeep,
-    opacity: 0.3,
   },
   inner: {
     flex: 1,
@@ -350,6 +388,28 @@ const styles = StyleSheet.create({
     lineHeight: 24,
     color: colors.paper,
   },
+
+  quoteBubble: {
+    backgroundColor: "rgba(255,255,255,0.07)",
+    borderWidth: 0.5,
+    borderColor: "rgba(255,255,255,0.13)",
+    borderRadius: 8,
+    padding: 16,
+    marginBottom: 18,
+  },
+  quoteText: { fontFamily: CanelaText.RegularItalic, fontSize: 14, lineHeight: 21, color: colors.cloud },
+  readingCard: {
+    marginTop: 12,
+    paddingVertical: 16,
+    paddingHorizontal: 18,
+    backgroundColor: "rgba(255,255,255,0.1)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.2)",
+    borderRadius: 18,
+  },
+  readingEyebrow: { fontFamily: Archivo.Bold, fontSize: 11, letterSpacing: 1.8, color: colors.cloud },
+  readingLine: { marginTop: 8, fontFamily: Archivo.Regular, fontSize: 16, color: colors.paper },
+  readingNote: { marginTop: 4, fontFamily: Archivo.Regular, fontSize: 13, color: colors.cloud, opacity: 0.7 },
 
   errorBox: {
     backgroundColor: colors.notificationDangerSurface,

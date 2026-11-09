@@ -65,6 +65,18 @@ const colors = {
   glassNavigationDark: 'rgba(12, 19, 25, 0.68)',
   glassNavigationBorder: 'rgba(255, 255, 255, 0.24)',
   frostHistory: 'rgba(0, 0, 0, 0.34)',
+
+  // Onboarding answer "carry" tones — visual associations, not scores
+  carryWork: '#D9AA67',
+  carryMoney: '#92B7A9',
+  carryFamily: '#DEA397',
+  carrySleep: '#8EABC4',
+  carryDeadlines: '#C39CCB',
+  carryHealth: '#8FC1AF',
+  carryCare: '#D3A78E',
+  carryRelationship: '#B3A2D0',
+  carryResponsibility: '#CDB96D',
+  carryEverything: '#9FB5C3',
   modalBackdrop: 'rgba(0, 0, 0, 0.56)',
   dangerAction: '#F24141',
   notificationPanel: 'rgba(0, 0, 0, 0.40)',

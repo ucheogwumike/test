@@ -92,7 +92,7 @@ android {
         applicationId 'com.reviel.android'
         minSdkVersion 26
         targetSdk = rootProject.ext.targetSdkVersion
-        versionCode 26
+        versionCode 28
         versionName "2.0.2"
 
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""

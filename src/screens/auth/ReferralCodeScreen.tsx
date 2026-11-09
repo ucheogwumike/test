@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { useAppSelector } from '../../hooks/useAppSelector';
 import { validateReferralCode, clearReferralCode } from '../../store/slices/referralSlice';
+import { useOnboardingStepTracking } from '../../hooks/useOnboardingStepTracking';
 import type { ReferralCodeScreenProps } from '../../types/navigation';
 import colors from '../../constants/colors';
 import { CanelaText, Archivo } from '../../constants/fonts';
@@ -19,15 +20,22 @@ export default function ReferralCodeScreen({ navigation }: ReferralCodeScreenPro
   const validateError = useAppSelector(s => s.referral.validateError);
   const confirmedPartner = useAppSelector(s => s.referral.partnerName);
 
+  const { stepCompleted, stepSkipped } = useOnboardingStepTracking(
+    'referral', 'referral_code', 0, 1,
+    'Q1: Have a referral code?', navigation,
+  );
+
   const handleContinue = async () => {
     const code = input.trim();
-    if (!code) { navigation.navigate('Paywall'); return; }
+    if (!code) { stepCompleted(); navigation.navigate('Paywall'); return; }
     const res = await dispatch(validateReferralCode(code));
     if ((res as any).meta?.requestStatus === 'rejected') return;
+    stepCompleted();
     navigation.navigate('Paywall');
   };
 
   const handleSkip = () => {
+    stepSkipped();
     dispatch(clearReferralCode());
     navigation.navigate('Paywall');
   };

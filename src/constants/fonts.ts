@@ -1,3 +1,33 @@
+export const Figtree = {
+  Regular:  'Figtree_400Regular',
+  Medium:   'Figtree_500Medium',
+  SemiBold: 'Figtree_600SemiBold',
+  Bold:     'Figtree_700Bold',
+} as const;
+
+export const CormorantGaramond = {
+  MediumItalic:    'CormorantGaramond_500MediumItalic',
+  SemiBoldItalic:  'CormorantGaramond_600SemiBoldItalic',
+  Bold:            'CormorantGaramond_700Bold',
+} as const;
+
+export const FIGTREE_CORMORANT_FONTS = {
+  [Figtree.Regular]:  require('../../assets/fonts/Figtree-400.ttf'),
+  [Figtree.Medium]:   require('../../assets/fonts/Figtree-500.ttf'),
+  [Figtree.SemiBold]: require('../../assets/fonts/Figtree-600.ttf'),
+  [Figtree.Bold]:     require('../../assets/fonts/Figtree-700.ttf'),
+  [CormorantGaramond.MediumItalic]:   require('../../assets/fonts/CormorantGaramond-500-italic.ttf'),
+  [CormorantGaramond.SemiBoldItalic]: require('../../assets/fonts/CormorantGaramond-600-italic.ttf'),
+  [CormorantGaramond.Bold]:           require('../../assets/fonts/CormorantGaramond-700.ttf'),
+};
+
+// Welcome/intro screens (ported verbatim from Replit) reference this single
+// unweighted key directly as a literal font family string, rather than going
+// through the CanelaText.* family — same underlying file as CanelaText.Medium.
+export const WELCOME_FONTS = {
+  CanelaTextMedium: require('../../assets/fonts/CanelaText-Medium-Trial.otf'),
+};
+
 export const Archivo = {
   Regular:  'Archivo_400Regular',
   Medium:   'Archivo_500Medium',

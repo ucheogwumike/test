@@ -3,8 +3,13 @@ import { AppState } from 'react-native';
 import { capture, noteOnboardingStepSkipped } from '../lib/analytics/posthog';
 
 /** Which onboarding screen a step belongs to — lets PostHog filter/group the
- * step_name taxonomy (unique across screens) by section of the funnel. */
-export type OnboardingFlow = 'part_one' | 'part_two' | 'wizard';
+ * step_name taxonomy (unique across screens) by section of the funnel.
+ * 'bridge'/'referral'/'wow' are single-screen stops between the three
+ * multi-step flows (OnboardingLoadingScreen, ReferralCodeScreen,
+ * PostOnboardingWowScreen) — kept distinct from part_one/part_two/wizard so a
+ * stray stepIndex 0/totalSteps 1 record doesn't get mixed into those flows'
+ * step counts. */
+export type OnboardingFlow = 'part_one' | 'part_two' | 'wizard' | 'bridge' | 'referral' | 'wow';
 
 /** Minimal shape used from the screen's navigation prop — typed loosely so
  * this hook doesn't have to know each screen's own param list. */

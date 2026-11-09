@@ -1,271 +1,110 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  TextInput,
-  TouchableOpacity,
-  ScrollView,
-  KeyboardAvoidingView,
-  Platform,
-  Animated,
-  Easing,
-} from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, BackHandler, Keyboard, KeyboardAvoidingView, LayoutChangeEvent, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CaretLeft, Check } from 'phosphor-react-native';
+import ConfirmModal from '../../components/ConfirmModal';
+import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { useAppSelector } from '../../hooks/useAppSelector';
-import { intelligenceApi } from '../../api/intelligence';
-import { setOnboardingWizardData } from '../../store/onboardingWizardData';
+import { logout } from '../../store/slices/authSlice';
+import { markFromOnboarding, markOnboardingSignupInProgress, markPartOneJustFinished, setOnboardingWizardData } from '../../store/onboardingWizardData';
 import { useOnboardingStepTracking } from '../../hooks/useOnboardingStepTracking';
-import { markOnboardingStarted } from '../../lib/analytics/posthog';
-import ResearchStatScreen, { ResearchStat } from '../../components/onboarding/ResearchStatScreen';
-import TestimonialScreen from '../../components/onboarding/TestimonialScreen';
+import { capture, markOnboardingStartedIfNeeded } from '../../lib/analytics/posthog';
 import NeedHelpButton from '../../components/onboarding/NeedHelpButton';
+import { BreathingPause } from '../../components/onboarding/BreathingPause';
+import { ReadingStory } from '../../components/onboarding/ReadingStory';
+import { Member, MemberPhotoStory, TestimonialBackdrop } from '../../components/onboarding/MemberPhotoStory';
+import { SHOW_UP_CHOICES } from '../../components/onboarding/storyData';
+import { isQuestionAnswered } from '../../components/onboarding/answerGates';
+import {
+  Area, Bubble, buzz, Chip, Cta, EASE_SRC, FadeTo, Logo, Opt, Rise, s as k, SceneBackground, SceneTone, Skip, T, TypeText, useFit, useLater, useReduce, Scene, qz,
+} from '../../components/onboarding/kit';
+import { CountUp, StatOrb, StressWave, Threads, Track } from '../../components/onboarding/visuals';
+import { QuestionnaireAtmosphere } from '../../components/onboarding/QuestionnaireAtmosphere';
+import { preloadTestimonialPortraits, testimonialsReady, TESTIMONIAL_PHOTOS } from '../../components/onboarding/testimonialPortraits';
 import type { OnboardingChatScreenProps } from '../../types/navigation';
 import type { OnboardingReflection } from '../../types/api';
-import colors from '../../constants/colors';
-import { CanelaText, Archivo } from '../../constants/fonts';
-import { WORK_COLOR, hexAlpha } from '../../constants/accentColors';
 
-// ─── Step config ────────────────────────────────────────────────────────────
-// "Part One" — a short reflective pass shown right after signup, before the
-// practical profile interview (Part Two, PostOnboardingChatScreen). Six
-// questions, two "what the research says" stat interludes, then a
-// profile-reveal screen built from the person's own answers and a member
-// testimonial, before handing off to OnboardingLoading (the Part One → Part
-// Two transition).
-//
-// TODO: backend contract for these six questions is not finalized yet — the
-// payload below is a best-effort reshape of the old q1–q9 letter contract and
-// should be revisited once real routes are supplied.
+/* Part One — ported from the Replit "reviel" onboarding (questions, order, copy,
+ * visuals and animations adopted as-is). Content/flow and the animation kit live
+ * in src/components/onboarding/{kit,visuals,...}. This screen keeps the app's own
+ * React Navigation + auth wiring: it does not call any backend API — answers are
+ * kept in memory. Runs fully unauthenticated, start to finish (through
+ * proof-one) — account creation happens afterward, at SignUpScreen (see
+ * finish() below), not mid-questionnaire. */
 
-type RowStyle = 'indicator' | 'card' | 'checkbox';
-type SelectType = 'single' | 'multi';
-
-interface QuestionOption {
-  key: string;
-  label: string;
-}
-
-interface QuestionStep {
-  key: string;
-  kind: 'text' | 'options';
-  headline: string;
-  subheading?: string;
-  quote: string;
-  // kind === 'text'
-  textPlaceholder?: string;
-  helper?: string;
-  // kind === 'options'
-  selectType?: SelectType;
-  rowStyle?: RowStyle;
-  options?: QuestionOption[];
-}
-
-const QUESTIONS: QuestionStep[] = [
-  {
-    key: 'name',
-    kind: 'text',
-    headline: 'What should I call you?',
-    quote: "I'll speak to you like a person, by name, not like an app. Let's start there.",
-    textPlaceholder: 'Your name',
-    helper: "This is the name I'll use when it's just us.",
-  },
-  {
-    key: 'move',
-    kind: 'options',
-    headline: "When there's too much going on, what's your move?",
-    subheading: 'Be honest. Everyone has one.',
-    quote: "Everyone has a pattern when things pile up. Let's find yours.",
-    selectType: 'single',
-    rowStyle: 'card',
-    options: [
-      { key: 'talk',  label: 'Talk it out' },
-      { key: 'quiet', label: 'Go quiet for a while' },
-      { key: 'busy',  label: 'Stay busy' },
-      { key: 'sleep', label: 'Sleep on it' },
-      { key: 'fine',  label: "Act like it's fine" },
-      { key: 'else',  label: 'Something else' },
-    ],
-  },
-  {
-    key: 'getsThere',
-    kind: 'options',
-    headline: 'What usually gets you there?',
-    subheading: 'Pick as many as you like',
-    quote: 'This helps me tell the difference between a hard day and a hard pattern.',
-    selectType: 'multi',
-    rowStyle: 'checkbox',
-    options: [
-      { key: 'work',          label: 'Work or school' },
-      { key: 'relationships', label: 'Relationships' },
-      { key: 'money',         label: 'Money' },
-      { key: 'family',        label: 'Family' },
-      { key: 'people',        label: 'Not enough time with people' },
-      { key: 'unknown',       label: "Not knowing what's next" },
-    ],
-  },
-  {
-    key: 'resetHelps',
-    kind: 'options',
-    headline: 'When it all piles up, what actually helps you reset?',
-    subheading: 'No wrong answers. It just tells me what to suggest later.',
-    quote: "Noted. I'll come back to this when it matters.",
-    selectType: 'single',
-    rowStyle: 'card',
-    options: [
-      { key: 'quiet',        label: 'Some quiet' },
-      { key: 'outside',      label: 'Getting outside or moving' },
-      { key: 'talking',      label: 'Talking it through' },
-      { key: 'sleep',        label: "A proper night's sleep" },
-      { key: 'switchingOff', label: 'Switching off for a bit' },
-    ],
-  },
-  {
-    key: 'wantFromReviel',
-    kind: 'options',
-    headline: 'What do you want Reviel to do for you?',
-    quote: 'Getting a sense of you already.',
-    selectType: 'single',
-    rowStyle: 'indicator',
-    options: [
-      { key: 'notice',     label: "Let me know when it's piling up" },
-      { key: 'showBehind', label: 'Show me what’s behind it' },
-      { key: 'reset',      label: 'Help me reset' },
-      { key: 'nudge',      label: 'Nudge me toward people I trust' },
-      { key: 'all',        label: 'All of the above' },
-    ],
-  },
-  {
-    key: 'slipsFirst',
-    kind: 'options',
-    headline: "When you're stretched thin, what slips first?",
-    subheading: "Last one for now. Then I'll show you what I've picked up.",
-    quote: "Almost there. One more, and I'll show you what I've picked up.",
-    selectType: 'single',
-    rowStyle: 'indicator',
-    options: [
-      { key: 'sleep',    label: 'Sleep' },
-      { key: 'patience', label: 'Patience' },
-      { key: 'focus',    label: 'Focus' },
-      { key: 'eating',   label: 'Eating' },
-      { key: 'plans',    label: 'Plans with people' },
-      { key: 'nothing',  label: 'Nothing, until everything goes at once' },
-    ],
-  },
-];
-
-const TOTAL_STEPS = QUESTIONS.length;
-
-// Shown as a "what the research says" interstitial right after a question is
-// answered, keyed by that question's 0-based index within QUESTIONS.
-const STAT_AFTER_STEP: Record<number, { stats: ResearchStat[]; insight: string; citation: string }> = {
-  2: {
-    stats: [{ value: '76%', caption: 'of U.S. adults had at least one physical symptom of stress in the past month.' }],
-    insight: 'Stress arrives in the body first. Usually before anyone names it.',
-    citation: 'American Psychological Association, Stress in America, 2022. 3,192 U.S. adults.',
-  },
-  4: {
-    stats: [
-      { value: '27%', caption: 'of people who use AI have already discussed their mental health with it.' },
-      { value: '40%', caption: "would like to, but haven't yet." },
-    ],
-    insight: "Most of that happens in a blank chat that starts over every time. You've been telling me who you are. I don't start over.",
-    citation: '',
-  },
+export type A = {
+  name: string; cope: string[]; copeTxt: string; trig: string[]; trigTxt: string; wish: string[]; show: string[];
+  notice: string; noticeTxt: string; become: string;
+};
+const EMPTY: A = {
+  name: '', cope: [], copeTxt: '', trig: [], trigTxt: '', wish: [], show: [], notice: '', noticeTxt: '', become: '',
 };
 
-/** A/B/C/… letters for a question's options, by array position (index 0 → 'A'). */
-function letterForOptionIndex(index: number): string {
-  return String.fromCharCode(65 + index);
-}
+// 'corner' (who to reach out to) was dropped — Part Two's reachOutContact
+// step already lets people add a real contact via the device picker, so
+// asking again here with a manual name/phone form was redundant.
+const STEP_IDS = ['name', 'cope', 'trigger', 'stat-76', 'wish', 'show-up', 'stat-ai', 'notice', 'become', 'breathing', 'reading', 'proof-one'] as const;
+type StepId = typeof STEP_IDS[number];
+const TONE: Partial<Record<StepId, SceneTone>> = { 'stat-76': 'stat', 'stat-ai': 'statb', 'proof-one': 'proof' };
 
-/** Builds the { q1: "Khalid", q2: "B", q3: ["A","C"], … } payload POST
- * /v2/reviel/onboarding and /v2/reviel/onboarding/answers expect — q1 is the
- * free-text name, q2–q6 are option letters (arrays for multi-select),
- * positional to QUESTIONS (q{N} = QUESTIONS[N-1]). Don't reorder QUESTIONS
- * without updating this mapping. */
-function buildAnswersPayload(answers: Record<string, string[]>, name: string): Record<string, string | string[]> {
-  const payload: Record<string, string | string[]> = {};
-  QUESTIONS.forEach((q, qi) => {
-    const qKey = `q${qi + 1}`;
-    if (q.kind === 'text') {
-      payload[qKey] = name.trim();
-      return;
-    }
-    const selectedKeys = answers[q.key] ?? [];
-    const letters = selectedKeys.map(key => {
-      const optIndex = q.options?.findIndex(o => o.key === key) ?? -1;
-      return letterForOptionIndex(optIndex);
-    });
-    payload[qKey] = q.selectType === 'multi' ? letters : (letters[0] ?? '');
-  });
-  return payload;
-}
-
-/** Human-readable "field: value; field: value…" summary — /v2/reviel/wow only
- * accepts free text, so this is what PostOnboardingChatScreen folds into its
- * request message downstream. */
-function buildReflectiveAnswersSummary(answers: Record<string, string[]>, name: string): string {
-  const parts: string[] = [];
-  if (name.trim()) parts.push(`preferred_name: ${name.trim()}`);
-  QUESTIONS.forEach(q => {
-    if (q.kind !== 'options') return;
-    const selectedKeys = answers[q.key] ?? [];
-    const labels = selectedKeys.map(key => q.options?.find(o => o.key === key)?.label ?? key);
-    const value = labels.join(', ');
-    if (!value) return;
-    parts.push(`${q.key}: ${q.selectType === 'multi' ? `[${value}]` : value}`);
-  });
-  return parts.join('; ');
-}
-
-function accentForIndex(index: number): string {
-  return WORK_COLOR[index % WORK_COLOR.length];
-}
-
-// ─── Profile reveal copy ────────────────────────────────────────────────────
-// Three short declarative lines built from the person's own answers to
-// getsThere, slipsFirst and resetHelps — in that order, matching the
-// reference design's "Work takes the most. / Patience goes first. / Talking
-// it through helps you reset." example.
-
-const GETS_THERE_PHRASES: Record<string, string> = {
-  work: 'Work takes the most.',
-  relationships: 'Relationships take the most.',
-  money: 'Money takes the most.',
-  family: 'Family takes the most.',
-  people: "Not having enough time with people takes the most.",
-  unknown: "Not knowing what's next takes the most.",
+/** What each step actually shows, for PostHog's step_label — the engineering
+ * step_name/step_index above stay the stable identifiers; this just makes a
+ * dashboard readable without a lookup table. */
+const STEP_LABELS: Record<StepId, string> = {
+  name: "What should I call you?",
+  cope: 'When life gets too much, what do you usually do?',
+  trigger: 'What usually gets you here?',
+  'stat-76': 'Research stat: 76% had a physical symptom of stress in the past month',
+  wish: "When you're stressed, what do you wish someone would do for you?",
+  'show-up': 'How do you want me to show up for you?',
+  'stat-ai': 'Research stat: AI and mental health',
+  notice: "How good are you at noticing when you're not okay?",
+  become: "Who do you become when you're overwhelmed?",
+  breathing: 'Breathing pause',
+  reading: 'Your Reviel profile reading',
+  'proof-one': 'Testimonial proof',
 };
 
-const SLIPS_FIRST_PHRASES: Record<string, string> = {
-  sleep: 'Sleep goes first.',
-  patience: 'Patience goes first.',
-  focus: 'Focus goes first.',
-  eating: 'Eating goes first.',
-  plans: 'Plans with people go first.',
-  nothing: 'Nothing slips, until everything goes at once.',
+const COPE = ['Talk to someone', 'Disappear for a while', 'Keep myself busy', 'Sleep it off', "Pretend I'm fine", 'Something else'];
+const TRIG = ['Work or school', 'Relationships', 'Money', 'Family', 'Loneliness', 'Uncertainty about my future', "Honestly, I don't know"];
+const WISH = ['Listen without judging me', 'Help me settle', 'Give me space', 'Distract me', 'Just check on me', 'Help me figure things out'];
+const SAY: Record<string, string> = {
+  'Listen without judging me': 'Listen first. No judgement. Noted.', 'Help me settle': 'Help you settle, before anything else. Noted.',
+  'Give me space': 'Give you room, and wait until you come back. Noted.', 'Distract me': 'Take your mind somewhere else for a while. Noted.',
+  'Just check on me': 'Check on you, without making a thing of it. Noted.', 'Help me figure things out': 'Think it through with you, step by step. Noted.',
 };
+const SHOW = [...SHOW_UP_CHOICES, 'All of these'];
+const NOTICE = ['I notice immediately', "Usually, but sometimes it's too late", "I don't notice until I crash", "I'm honestly not sure"];
+const BECOME = ['I shut everyone out', 'I overthink everything', 'I get irritated easily', "I keep pretending I'm okay", 'I need constant reassurance', "I don't know, I just feel different"];
 
-const RESET_HELPS_PHRASES: Record<string, string> = {
-  quiet: 'Some quiet helps you reset.',
-  outside: 'Getting outside helps you reset.',
-  talking: 'Talking it through helps you reset.',
-  sleep: "A proper night's sleep helps you reset.",
-  switchingOff: 'Switching off for a bit helps you reset.',
-};
+const q = (t: string) => `“${t}”`;
 
-function buildProfileLines(answers: Record<string, string[]>): string[] {
-  const lines: string[] = [];
-  const getsThere = (answers.getsThere ?? [])[0];
-  if (getsThere && GETS_THERE_PHRASES[getsThere]) lines.push(GETS_THERE_PHRASES[getsThere]);
-  const slipsFirst = (answers.slipsFirst ?? [])[0];
-  if (slipsFirst && SLIPS_FIRST_PHRASES[slipsFirst]) lines.push(SLIPS_FIRST_PHRASES[slipsFirst]);
-  const resetHelps = (answers.resetHelps ?? [])[0];
-  if (resetHelps && RESET_HELPS_PHRASES[resetHelps]) lines.push(RESET_HELPS_PHRASES[resetHelps]);
-  if (lines.length === 0) lines.push("I'm still getting a sense of your pattern.");
-  return lines;
+/** Three reading sentences from actual answers — same matching as the source. */
+export function readingLines(a: A): string[] {
+  const has = (arr: string[], v: string) => arr.includes(v);
+  const s1 = a.become === 'I shut everyone out' || a.become === "I keep pretending I'm okay" || has(a.cope, 'Disappear for a while') || has(a.cope, "Pretend I'm fine")
+    ? 'It sounds like you often keep things to yourself.'
+    : has(a.cope, 'Talk to someone') ? 'It sounds like talking things through with someone matters to you.'
+      : a.become === 'I overthink everything' ? 'Your mind may keep going when things pile up.'
+        : a.become === 'I get irritated easily' ? 'Stress may come out as a shorter fuse sometimes.'
+          : a.become === 'I need constant reassurance' ? 'Reassurance may matter more when things get heavy.'
+            : "How stress shows up in you is still taking shape, and that's okay.";
+  const s2 = has(a.cope, 'Keep myself busy') || has(a.cope, "Pretend I'm fine") || a.notice === "I don't notice until I crash"
+    ? 'You may push through before letting yourself slow down.'
+    : has(a.cope, 'Sleep it off') ? 'Sleep seems to be where you go when it gets to be too much.'
+      : a.notice === 'I notice immediately' ? "You seem to notice fairly early when you're not okay."
+        : a.notice === "Usually, but sometimes it's too late" ? 'You often notice, though sometimes later than you would like.'
+          : "It may not always be easy to see it coming.";
+  const connect = has(a.show, 'Keep me connected to people I care about') || has(a.show, 'All of these') || has(a.wish, 'Just check on me') || has(a.wish, 'Listen without judging me');
+  const s3 = connect
+    ? (has(a.cope, 'Talk to someone') ? 'Connection seems to help, and you already reach for it.' : "Connection may help, even when reaching out feels hard.")
+    : has(a.wish, 'Give me space') ? 'Space may help, as long as someone is still there after.'
+      : has(a.wish, 'Help me settle') ? 'Settling first may help before anything else.'
+        : has(a.wish, 'Help me figure things out') ? 'Thinking it through, step by step, may help most.'
+          : has(a.wish, 'Distract me') ? 'A change of focus may help more than talking about it.'
+            : "What helps you most is something we'll find together.";
+  return [s1, s2, s3];
 }
 
 function buildPlaceholderReflection(): OnboardingReflection {
@@ -280,582 +119,563 @@ function buildPlaceholderReflection(): OnboardingReflection {
   };
 }
 
-// ─── Shared atoms ─────────────────────────────────────────────────────────────
-
-function ProgressDashes({ total, current }: { total: number; current: number }) {
-  return (
-    <View style={styles.dashRow}>
-      {Array.from({ length: total }).map((_, i) => (
-        <View key={i} style={[styles.dash, i === current && styles.dashActive]} />
-      ))}
-    </View>
-  );
+/** Readable "field: value; field: value…" summary for PostOnboardingWowScreen's free-text request. */
+function buildReflectiveAnswersSummary(a: A): string {
+  const parts: string[] = [];
+  if (a.name.trim()) parts.push(`preferred_name: ${a.name.trim()}`);
+  if (a.cope.length || a.copeTxt.trim()) parts.push(`cope: [${a.cope.join(', ')}]${a.copeTxt.trim() ? ` (${a.copeTxt.trim()})` : ''}`);
+  if (a.trig.length || a.trigTxt.trim()) parts.push(`trigger: [${a.trig.join(', ')}]${a.trigTxt.trim() ? ` (${a.trigTxt.trim()})` : ''}`);
+  if (a.wish.length) parts.push(`wish: [${a.wish.join(', ')}]`);
+  if (a.show.length) parts.push(`show_up: [${a.show.join(', ')}]`);
+  if (a.notice || a.noticeTxt.trim()) parts.push(`notice: ${a.notice}${a.noticeTxt.trim() ? ` (${a.noticeTxt.trim()})` : ''}`);
+  if (a.become) parts.push(`become: ${a.become}`);
+  return parts.join('; ');
 }
 
-function QuoteBubble({ text }: { text: string }) {
-  return (
-    <View style={styles.quoteBubble}>
-      <Text style={styles.quoteText}>&ldquo;{text}&rdquo;</Text>
-    </View>
-  );
-}
+/* multi-toggle helper */
+const toggle = (arr: string[], v: string) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
 
-function IndicatorRow({ label, active, color, onPress }: { label: string; active: boolean; color: string; onPress: () => void }) {
+/* ── scene shell ───────────────────────────────────────────────────────── */
+type Ctx = {
+  stepId: StepId; a: A; set: <K extends keyof A>(key: K, v: A[K]) => void; setA: React.Dispatch<React.SetStateAction<A>>;
+  next: () => void; skip: () => void; back: () => void; goNeedHelp: () => void; goQuit: () => void; fit: ReturnType<typeof useFit>; busy: boolean;
+  scrollTo?: (y: number) => void;
+  readTouched?: boolean;
+  onReadDone?: () => void;
+};
+
+function TopBar({ count, back, busy }: { count?: string; back?: () => void; busy?: boolean }) {
   return (
-    <TouchableOpacity
-      style={[styles.indicatorRow, active && { borderColor: color, backgroundColor: hexAlpha(color, 0.16) }]}
-      activeOpacity={0.75}
-      onPress={onPress}
-    >
-      <View style={styles.indicatorBullet}><View style={styles.indicatorBulletDot} /></View>
-      <Text style={[styles.indicatorLabel, active && styles.indicatorLabelActive]}>{label}</Text>
-      <View style={[styles.indicatorCheck, active && { backgroundColor: color, borderColor: color }]}>
-        {active && <Check size={13} color={colors.paper} weight="bold" />}
+    <Rise d={0} style={k.bar}>
+      <View style={st.barSide}>
+        <Pressable testID="onboarding-back-button" accessibilityRole="button" accessibilityLabel="Go back" onPress={back} hitSlop={12} style={k.backBtn} disabled={!back}>
+          {back ? <Text style={k.backText}>{'←'}</Text> : null}
+        </Pressable>
       </View>
-    </TouchableOpacity>
-  );
-}
-
-function CardRow({ label, active, color, onPress }: { label: string; active: boolean; color: string; onPress: () => void }) {
-  return (
-    <TouchableOpacity
-      style={[styles.cardRow, active && { borderColor: color, backgroundColor: hexAlpha(color, 0.14) }]}
-      activeOpacity={0.8}
-      onPress={onPress}
-    >
-      <Text style={[styles.cardRowText, active && styles.cardRowTextActive]}>{label}</Text>
-    </TouchableOpacity>
-  );
-}
-
-function CheckboxRow({ label, active, color, onPress }: { label: string; active: boolean; color: string; onPress: () => void }) {
-  return (
-    <TouchableOpacity
-      style={[styles.checkboxRow, active && { borderColor: color, backgroundColor: hexAlpha(color, 0.14) }]}
-      activeOpacity={0.75}
-      onPress={onPress}
-    >
-      <View style={[styles.checkboxSquare, active && { backgroundColor: color, borderColor: color }]}>
-        {active && <Check size={13} color={colors.paper} weight="bold" />}
+      <View style={st.barCenter}><Logo /></View>
+      <View style={[st.barSide, { alignItems: 'flex-end' }]}>
+        <Text numberOfLines={1} maxFontSizeMultiplier={1.4} accessibilityLabel={count ? `Question ${count}` : undefined} style={st.count}>{count ?? ''}</Text>
       </View>
-      <Text style={[styles.checkboxLabel, active && styles.checkboxLabelActive]}>{label}</Text>
-    </TouchableOpacity>
+    </Rise>
+  );
+}
+function Foot({ c, label = 'Continue', skip = true, d = 0.6, wait }: { c: Ctx; label?: string; skip?: boolean; d?: number; wait?: boolean }) {
+  return (
+    <Rise d={d} style={[k.foot, { paddingTop: c.fit.v(16) }]}>
+      <Cta label={label} onPress={c.next} wait={wait || c.busy || !isQuestionAnswered(c.stepId, c.a as unknown as Parameters<typeof isQuestionAnswered>[1])} />
+      {skip ? <Skip onPress={c.skip} /> : null}
+      <NeedHelpButton onPress={c.goNeedHelp} />
+      <Pressable testID="onboarding-quit-button" accessibilityRole="button" accessibilityLabel="Exit onboarding" hitSlop={8} onPress={c.goQuit} style={{ minHeight: 40, alignItems: 'center', justifyContent: 'center' }}>
+        <Text style={{ color: '#fff', opacity: 0.5, fontFamily: T.sans, fontSize: 13, textDecorationLine: 'underline' }}>Exit onboarding</Text>
+      </Pressable>
+    </Rise>
   );
 }
 
-// ─── OnboardingChatScreen (Part One) ───────────────────────────────────────
+/* ── 01 name ───────────────────────────────────────────────────────────── */
+function NameStep({ c }: { c: Ctx }) {
+  const reduce = useReduce();
+  const { later } = useLater();
+  const ref = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const v = c.a.name.trim();
+  const w = useRef(new Animated.Value(Math.min(318, v.length * 22))).current;
+  useEffect(() => { later(() => ref.current?.focus(), reduce ? 0 : 900); }, [later, reduce]);
+  useEffect(() => {
+    const to = Math.min(318, v.length * 22);
+    if (reduce) { w.setValue(to); return; }
+    Animated.timing(w, { toValue: to, duration: 350, easing: EASE_SRC, useNativeDriver: false }).start();
+  }, [v.length, reduce, w]);
+  return (
+    <>
+      <TopBar count="1 of 7" back={c.back} />
+      <Bubble text={q('I’ll speak to you like a person, by name, not like an app. Let’s start there.')} />
+      <Rise d={0.35}><Text accessibilityRole="header" style={[k.q, qz(c.fit.k), { marginTop: 8 }]}>What should I call you?</Text></Rise>
+      <Rise d={0.45}><Text style={k.label}>Your name</Text></Rise>
+      <Rise d={0.45}>
+        <TextInput ref={ref} testID="onboarding-name-input" accessibilityLabel="Your name" value={c.a.name} autoComplete="given-name" textContentType="givenName"
+          onChangeText={(t) => { c.set('name', t); buzz('select'); }} placeholder="Your name" placeholderTextColor="rgba(255,255,255,0.4)"
+          selectionColor={T.gold} autoCapitalize="words" returnKeyType="done" onSubmitEditing={() => v && c.next()} style={k.input} />
+        <Animated.View pointerEvents="none" testID="onboarding-name-underline" style={{ position: 'absolute', left: 36, bottom: -1, height: 2, borderRadius: 1, backgroundColor: T.gold, width: w }} />
+      </Rise>
+      <Rise d={0.5}><Text style={[k.hint, { marginTop: 12 }]}>This is the name I'll use when it's just us.</Text></Rise>
+      <FadeTo on={!!v} duration={500} style={{ marginTop: c.fit.v(44), marginHorizontal: 22, minHeight: 56 }}>
+        <Text testID="onboarding-name-greeting" accessibilityLiveRegion="polite" style={st.hello}>{v ? `Hello, ${v}.` : ''}</Text>
+      </FadeTo>
+      <Foot c={c} skip={false} wait={!v} />
+    </>
+  );
+}
 
-type Phase = 'question' | 'stat' | 'profile' | 'testimonial';
+/* ── 02 cope ───────────────────────────────────────────────────────────── */
+function CopeStep({ c }: { c: Ctx }) {
+  return (
+    <>
+      <TopBar count="2 of 7" back={c.back} />
+      <Bubble text={q('Hey. Before we get started, I want to understand you. Not just your stress level. So let’s go.')} />
+      <Rise d={0.3}><Text accessibilityRole="header" style={[k.q, qz(c.fit.k), { marginTop: c.fit.v(22) }]}>When life gets too much, what do you usually do?</Text></Rise>
+      <Rise d={0.35}><Text style={k.hint}>In your own words, or pick what fits.</Text></Rise>
+      <Rise d={0.45} style={[k.chips, { marginTop: c.fit.v(16) }]}>
+        {COPE.map((o, i) => <Chip key={o} label={o} index={i} bob on={c.a.cope.includes(o)} compact={c.fit.k < 0.9} onPress={() => c.setA((x) => ({ ...x, cope: toggle(x.cope, o) }))} />)}
+      </Rise>
+      <Rise d={0.55}><Text style={[k.label, { marginTop: c.fit.v(18) }]}>In your own words</Text></Rise>
+      <Rise d={0.55}><Area testID="onboarding-cope-text" label="In your own words" value={c.a.copeTxt} onChangeText={(t) => c.set('copeTxt', t)} placeholder="Whatever comes to mind is enough" /></Rise>
+      <Foot c={c} />
+    </>
+  );
+}
 
+/* ── 03 trigger ────────────────────────────────────────────────────────── */
+const TRIG_ROWS: string[][] = [['Work or school', 'Relationships'], ['Money', 'Family', 'Loneliness'], ['Uncertainty about my future'], ["Honestly, I don't know"]];
+type Box = { x: number; y: number; width: number; height: number };
+function TriggerStep({ c }: { c: Ctx }) {
+  const [chipLay, setChipLay] = useState<Record<string, Box>>({});
+  const [rowLay, setRowLay] = useState<Record<number, Box>>({});
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  const on = c.a.trig;
+  const rowOf = (o: string) => TRIG_ROWS.findIndex((r) => r.includes(o));
+  const pts = on.map((o) => {
+    const l = chipLay[o]; const r = rowLay[rowOf(o)];
+    return l && r ? [r.x + l.x + l.width / 2, r.y + l.y + l.height / 2] as [number, number] : null;
+  }).filter((p): p is [number, number] => !!p);
+  let idx = 0;
+  return (
+    <>
+      <TopBar count="3 of 7" back={c.back} />
+      <Rise d={0.2}><Text accessibilityRole="header" style={[k.q, qz(c.fit.k), { marginTop: c.fit.v(22) }]}>What usually gets you here?</Text></Rise>
+      <Rise d={0.25}><Text style={k.hint}>Choose anything that fits.</Text></Rise>
+      <Rise d={0.35} style={{ marginTop: c.fit.v(20), marginHorizontal: 22 }}>
+        <View onLayout={(e: LayoutChangeEvent) => setBox({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })} style={{ gap: 10 }}>
+          <Threads points={pts} w={box.w} h={box.h} />
+          {TRIG_ROWS.map((row, ri) => (
+            <View key={ri} onLayout={(e: LayoutChangeEvent) => { const l = e.nativeEvent.layout; setRowLay((m) => ({ ...m, [ri]: l })); }}
+              style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, zIndex: 2 }}>
+              {row.map((o) => {
+                const i = idx++;
+                return (
+                  <Chip key={o} label={o} index={i} on={on.includes(o)} compact={c.fit.k < 0.9}
+                    onLayout={(e) => { const l = e.nativeEvent.layout; setChipLay((m) => ({ ...m, [o]: l })); }}
+                    onPress={() => c.setA((x) => ({ ...x, trig: toggle(x.trig, o) }))} />
+                );
+              })}
+            </View>
+          ))}
+        </View>
+      </Rise>
+      <FadeTo on={on.length > 1} duration={500} style={{ marginTop: 14, minHeight: 20, marginHorizontal: 22 }}>
+        <Text accessibilityLiveRegion="polite" style={{ color: T.gold, fontFamily: T.sans, fontSize: 13 }}>{on.length > 1 ? `${on.length} things. They often feed each other.` : ''}</Text>
+      </FadeTo>
+      <Rise d={0.45}><Text style={k.label}>Your feeling</Text></Rise>
+      <Rise d={0.45}><Area testID="onboarding-trigger-text" label="Your feeling" value={c.a.trigTxt} onChangeText={(t) => c.set('trigTxt', t)} placeholder="You can also describe how you're feeling in your own words" /></Rise>
+      <Foot c={c} />
+    </>
+  );
+}
+
+/* ── 04 stat 76 ────────────────────────────────────────────────────────── */
+function Stat76({ c }: { c: Ctx }) {
+  const reduce = useReduce();
+  const { later } = useLater();
+  const [run, setRun] = useState(0);
+  useEffect(() => { if (!reduce) later(() => setRun(1), 700); }, [later, reduce]);
+  return (
+    <>
+      <TopBar back={c.back} />
+      <Rise d={0.2} style={st.statEb}><Text style={[k.eyebrow, { opacity: 1, color: T.gold }]}>What the research says</Text></Rise>
+      <Rise d={0.35} style={{ marginTop: c.fit.v(14) }}><StatOrb size={Math.round(150 * Math.max(0.72, c.fit.k))} label="76 percent"><CountUp key={run} to={76} ms={1500} start={run > 0 || reduce} style={[st.orbNum, { fontSize: 46 * Math.max(0.75, c.fit.k) }]} /></StatOrb></Rise>
+      <Rise d={0.5}><Text style={k.statT}>of U.S. adults had at least one physical symptom of stress in the past month.</Text></Rise>
+      <Rise d={0.7}><Text style={k.statS}>The most common were headache, fatigue, and changes in how they slept.</Text></Rise>
+      <Rise d={1.6} style={[k.card, { marginTop: c.fit.v(22), backgroundColor: 'rgba(233,174,92,0.08)', borderColor: 'rgba(233,174,92,0.35)' }]}><Text style={k.cardText}>Stress arrives in the body first. Usually before anyone names it.</Text></Rise>
+      <Rise d={1.8}><Text style={k.cite}>American Psychological Association, <Text style={{ fontStyle: 'italic' }}>Stress in America</Text>, 2022. 3,192 U.S. adults.</Text></Rise>
+      <Foot c={c} skip={false} d={1.9} />
+    </>
+  );
+}
+
+/* ── 05 wish ───────────────────────────────────────────────────────────── */
+function WishStep({ c }: { c: Ctx }) {
+  const [last, setLast] = useState<string>(c.a.wish[c.a.wish.length - 1] ?? '');
+  const show = c.a.wish.length > 0 && !!last;
+  return (
+    <>
+      <TopBar count="4 of 7" back={c.back} />
+      <Rise d={0.2}><Text accessibilityRole="header" style={[k.q, qz(c.fit.k), { marginTop: c.fit.v(22) }]}>When you're stressed, what do you wish someone would do for you?</Text></Rise>
+      <Rise d={0.35} style={[k.chips, { marginTop: c.fit.v(20), rowGap: 16, columnGap: 14 }]}>
+        {WISH.map((o, i) => <Chip key={o} label={o} index={i} on={c.a.wish.includes(o)} onPress={() => {
+          const nextArr = toggle(c.a.wish, o);
+          c.set('wish', nextArr);
+          setLast(nextArr.includes(o) ? o : nextArr[nextArr.length - 1] ?? '');
+        }} />)}
+      </Rise>
+      <Rise d={0.45}><Text style={[k.hint, { marginTop: c.fit.v(22), fontSize: 14 }]}>There's no right answer here. I'm asking so I don't do the wrong thing later.</Text></Rise>
+      <FadeTo on={show} duration={500} style={[k.bubble, { marginTop: c.fit.v(22) }]}>
+        {show ? <TypeText key={last} text={q(SAY[last])} delay={0} style={k.bubbleText} /> : <Text style={k.bubbleText}> </Text>}
+      </FadeTo>
+      <Foot c={c} />
+    </>
+  );
+}
+
+/* ── 06 show up (All of these cascades 90ms) ───────────────────────────── */
+function ShowUpStep({ c }: { c: Ctx }) {
+  const { later } = useLater();
+  const press = (o: string) => {
+    const on = !c.a.show.includes(o);
+    if (o === 'All of these' && on) {
+      SHOW.forEach((x, i) => later(() => { c.setA((p) => ({ ...p, show: p.show.includes(x) ? p.show : [...p.show, x] })); buzz('select'); }, i * 90));
+      return;
+    }
+    c.setA((p) => ({ ...p, show: toggle(p.show.filter((x) => o === 'All of these' || x !== 'All of these'), o) }));
+  };
+  return (
+    <>
+      <TopBar count="5 of 7" back={c.back} />
+      <Bubble text={q('I’m starting to get a sense of you.')} />
+      <Rise d={0.3}><Text accessibilityRole="header" style={[k.q, qz(c.fit.k), { marginTop: c.fit.v(22) }]}>How do you want me to show up for you?</Text></Rise>
+      <Rise d={0.4} style={[k.opts, { marginTop: c.fit.v(16), gap: c.fit.v(10) }]}>
+        {SHOW.map((o) => <Opt key={o} label={o} square on={c.a.show.includes(o)} compact={c.fit.k < 0.9} onPress={() => press(o)} />)}
+      </Rise>
+      <Foot c={c} />
+    </>
+  );
+}
+
+/* ── 07 stat AI ────────────────────────────────────────────────────────── */
+function StatAI({ c }: { c: Ctx }) {
+  const reduce = useReduce();
+  const { later } = useLater();
+  const [s1, setS1] = useState(reduce); const [s2, setS2] = useState(reduce);
+  useEffect(() => { later(() => setS1(true), 600); later(() => setS2(true), 1500); }, [later]);
+  const sz = Math.max(0.8, c.fit.k);
+  return (
+    <>
+      <TopBar back={c.back} />
+      <Rise d={0.25} style={{ marginTop: c.fit.v(20) }}><StatOrb size={Math.round(132 * Math.max(0.72, c.fit.k))} label="27 percent"><CountUp to={27} start={s1} style={[st.orbNum, { fontSize: 42 * sz }]} /></StatOrb></Rise>
+      <Rise d={0.4}><Text style={k.statT}>of people who use AI have already brought something about their mental health to it.</Text></Rise>
+      <Rise d={0.5}><Track pct={27} color={T.gold} start={s1} /></Rise>
+      <Rise d={0.6}><View style={[k.divider, { marginTop: c.fit.v(26) }]} /></Rise>
+      <Rise d={1.2} style={{ marginTop: c.fit.v(16) }}><StatOrb size={Math.round(112 * Math.max(0.72, c.fit.k))} color="#d8e6ec" label="40 percent"><CountUp to={40} start={s2} style={[st.orbNum, { fontSize: 36 * sz }]} /></StatOrb></Rise>
+      <Rise d={1.3}><Text style={k.statT}>would, but haven't yet.</Text></Rise>
+      <Rise d={1.3}><Track pct={40} color="rgba(255,255,255,0.7)" start={s2} /></Rise>
+      <Rise d={2.2} style={[k.card, { marginTop: c.fit.v(22) }]}><TypeText text="Most of that happens in a blank chat that starts over every time. You've been telling me who you are. I don't start over." delay={2500} style={k.cardText} /></Rise>
+      <Rise d={2.3}><Text style={k.cite}>Bodner, Lim, Siddals, Goldberg & Torous, <Text style={{ fontStyle: 'italic' }}>npj Digital Public Health</Text>, 2026. Estimate across 19 surveys of AI users.</Text></Rise>
+      <Foot c={c} skip={false} d={2.4} />
+    </>
+  );
+}
+
+/* ── 08 notice ─────────────────────────────────────────────────────────── */
+function NoticeStep({ c }: { c: Ctx }) {
+  const waveW = Math.min(c.fit.width - 44, 346 * (0.55 + 0.45 * c.fit.k));
+  return (
+    <>
+      <TopBar count="6 of 7" back={c.back} />
+      <Rise d={0.2}><Text accessibilityRole="header" style={[k.q, qz(c.fit.k), { marginTop: c.fit.v(22) }]}>How good are you at noticing when you're not okay?</Text></Rise>
+      <Rise d={0.35} style={[k.opts, { marginTop: c.fit.v(16), gap: c.fit.v(10) }]}>
+        {NOTICE.map((o) => <Opt key={o} label={o} on={c.a.notice === o} compact={c.fit.k < 0.9} onPress={() => c.set('notice', c.a.notice === o ? '' : o)} />)}
+      </Rise>
+      <Rise d={0.45}><Text style={[k.label, { marginTop: c.fit.v(18) }]}>Describe it if you can</Text></Rise>
+      <Rise d={0.45}><Area label="Describe it if you can" value={c.a.noticeTxt} onChangeText={(t) => c.set('noticeTxt', t)} placeholder="Whatever comes to mind is enough" /></Rise>
+      <Rise d={0.6} style={{ marginTop: c.fit.v(18), alignItems: 'center' }}><StressWave value={c.a.notice} width={waveW} /></Rise>
+      <Foot c={c} />
+    </>
+  );
+}
+
+/* ── 09 become ─────────────────────────────────────────────────────────── */
+function BecomeStep({ c }: { c: Ctx }) {
+  return (
+    <>
+      <TopBar count="7 of 7" back={c.back} />
+      <Rise d={0.2}><Text accessibilityRole="header" style={[k.q, qz(c.fit.k), { marginTop: c.fit.v(22) }]}>Who do you become when you're overwhelmed?</Text></Rise>
+      <Rise d={0.35} style={[k.opts, { marginTop: c.fit.v(16), gap: c.fit.v(10) }]}>
+        {BECOME.map((o) => <Opt key={o} label={o} on={c.a.become === o} compact={c.fit.k < 0.9} onPress={() => c.set('become', c.a.become === o ? '' : o)} />)}
+      </Rise>
+      <Rise d={0.45}><Text style={[k.hint, { marginTop: c.fit.v(16), fontSize: 14 }]}>That's the last one for now — I'll bring your reflection together.</Text></Rise>
+      <Foot c={c} />
+    </>
+  );
+}
+
+/* ── 11 breathing (optional, unnumbered) ──────────────────────────────── */
+function BreathingStep({ c, active }: { c: Ctx; active: boolean }) {
+  const size = Math.round(Math.min(c.fit.width * 0.56, 230) * (0.78 + 0.22 * c.fit.k));
+  return (
+    <>
+      <TopBar back={c.back} />
+      <BreathingPause active={active} size={size} onDone={c.next} />
+    </>
+  );
+}
+
+/* ── 12 reading ────────────────────────────────────────────────────────── */
+function ReadingStep({ c }: { c: Ctx }) {
+  const reduce = useReduce();
+  const lines = useMemo(() => readingLines(c.a), [c.a]);
+  const name = c.a.name.trim();
+  const storyY = useRef(0);
+  return (
+    <>
+      <Rise d={0.15}><Text style={[k.eyebrow, { marginTop: c.fit.v(26), marginHorizontal: 26, color: T.gold, opacity: 1 }]}>Your Reviel profile</Text></Rise>
+      <Rise d={0.3}>
+        <Text accessibilityRole="header" style={[st.readHead, c.fit.k < 0.85 && { fontSize: 32, lineHeight: 37 }]}>
+          {name ? `${name}, here’s what I’ve understood.` : 'Here’s what I’ve understood.'}
+        </Text>
+      </Rise>
+      <Rise d={0.45}><Text style={[st.readNote, { marginTop: 10, marginHorizontal: 26 }]}>Three glimpses of what matters to you. Tap See more whenever you'd like a closer look.</Text></Rise>
+      <View onLayout={(e) => { storyY.current = e.nativeEvent.layout.y; }}>
+        <Rise d={0.55}><ReadingStory answers={c.a} lines={lines} interrupted={!!c.readTouched} onComplete={() => c.onReadDone?.()}
+          onFocus={(y) => c.scrollTo?.(y === 'top' ? 0 : storyY.current + y - c.fit.v(32))} /></Rise>
+      </View>
+      <Text style={[st.readNote, { marginTop: c.fit.v(16), marginHorizontal: 26, opacity: reduce ? 0.72 : 0.6 }]}>This comes only from what you've told me so far. It is not a diagnosis, and it gets more specific once I can see your week.</Text>
+    </>
+  );
+}
+
+/* ── 13 proof-one: two-person portrait collage ──────────────────────────── */
+const MAYA: Member = { key: 'maya', name: 'Maya', age: 34, role: 'Hospital administrator', photo: TESTIMONIAL_PHOTOS.maya,
+  quote: "I thought I was tired because of work. Reviel showed me it was the two nights a week I wasn't sleeping after my late shifts. I had never put those together." };
+const DANIEL: Member = { key: 'daniel', name: 'Daniel', age: 41, role: 'Shift supervisor', photo: TESTIMONIAL_PHOTOS.daniel,
+  quote: 'I used to find out I was burnt out on the Friday. Now I see it coming on the Tuesday.' };
+function ProofOne({ c }: { c: Ctx }) {
+  const fs = c.fit.k < 0.85 ? 32 : 38;
+  return (
+    <>
+      <TopBar back={c.back} />
+      <View style={{ marginTop: c.fit.v(10), marginBottom: c.fit.v(16), paddingHorizontal: 24 }}>
+        <Text accessibilityRole="header" maxFontSizeMultiplier={1.2} style={[st.proofH, { fontSize: fs, lineHeight: fs * 1.06 }]}>
+          You don&rsquo;t have to{'\n'}<Text style={st.proofHi}>carry it alone</Text>
+        </Text>
+      </View>
+      <MemberPhotoStory members={[MAYA, DANIEL]} width={c.fit.width} />
+    </>
+  );
+}
+
+/* ── screen ────────────────────────────────────────────────────────────── */
 export default function OnboardingChatScreen({ navigation }: OnboardingChatScreenProps) {
   const insets = useSafeAreaInsets();
+  const dispatch = useAppDispatch();
+  // Part One now runs unauthenticated first (straight from CarryWelcomeScreen,
+  // no token yet) — dispatch(logout()) alone only forces RootNavigator to swap
+  // back to AuthNavigator when a token actually exists (the returning
+  // incomplete-setup path, via SetupNavigator). With no token, we're already
+  // on AuthNavigator and nothing would change, so the button would silently
+  // do nothing — see the explicit navigation.reset() below for that case.
+  const token = useAppSelector((s) => s.auth.token);
+  const readingScroll = useRef<ScrollView>(null);
+  const fit = useFit();
+  const reduce = useReduce();
 
-  const authState = useAppSelector(s => s.auth);
-  const rawUser = authState.pendingAuth?.user ?? authState.user;
-  const userId = rawUser?.user_id ?? '';
+  const [idx, setIdx] = useState(0);
+  const [a, setA] = useState<A>(EMPTY);
+  const [scenes, setScenes] = useState<{ idx: number; dir: 1 | -1; leaving: boolean }[]>([{ idx: 0, dir: 1, leaving: false }]);
+  const [busy, setBusy] = useState(false);
+  const [portraitsReady, setPortraitsReady] = useState(testimonialsReady);
+  const [portraitError, setPortraitError] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void preloadTestimonialPortraits().then(() => { if (active) setPortraitsReady(true); }).catch(() => { if (active) setPortraitError(true); });
+    return () => { active = false; };
+  }, []);
+  const busyRef = useRef(false);
+  const [readTouched, setReadTouched] = useState(false);
+  const [readDone, setReadDone] = useState(false);
+  const [quitModalVisible, setQuitModalVisible] = useState(false);
+  const [portraitLoadErrorVisible, setPortraitLoadErrorVisible] = useState(false);
+  const id = STEP_IDS[idx];
 
-  const [phase, setPhase] = useState<Phase>('question');
-  const [stepIndex, setStepIndex] = useState(0);
-  const step = QUESTIONS[stepIndex];
+  const trackingLabel = `Q${idx + 1}: ${STEP_LABELS[id]}`;
+  const { stepCompleted, backPressed, stepSkipped } = useOnboardingStepTracking('part_one', id, idx, STEP_IDS.length, trackingLabel, navigation);
 
-  // phase cycles through 'stat'/'profile'/'testimonial' interstitials without
-  // ever changing stepIndex — tag those distinctly so an abandon/back event
-  // fired while looking at one of them isn't misreported as the question
-  // that precedes it.
-  const trackingStepName = phase === 'question' ? step.key : phase === 'stat' ? `${step.key}_stat` : phase;
-  // Plain-English label for non-engineers reading PostHog charts — "Q3:
-  // <the actual question text>" rather than a bare taxonomy key.
-  const trackingStepLabel = phase === 'question' ? `Q${stepIndex + 1}: ${step.headline}`
-    : phase === 'stat' ? `Q${stepIndex + 1} stat: research interlude`
-    : phase === 'profile' ? 'Profile reveal'
-    : 'Member testimonial';
-  const { stepCompleted, backPressed } = useOnboardingStepTracking('part_one', trackingStepName, stepIndex, TOTAL_STEPS, trackingStepLabel, navigation);
-
-  // This is the first screen of the onboarding funnel (reached only from
-  // YoureInScreen) — marks the start of the whole flow for onboarding_completed's
-  // total_duration_sec, not just this screen's own steps.
-  useEffect(() => { markOnboardingStarted(); }, []);
-
-  const [name, setName] = useState('');
-  const [answers, setAnswers] = useState<Record<string, string[]>>({});
-  const [reflectionData, setReflectionData] = useState<OnboardingReflection | null>(null);
-
-  const [isTransitioning, setIsTransitioning] = useState(false);
-  const contentOpacity    = useRef(new Animated.Value(1)).current;
-  const contentTranslateY = useRef(new Animated.Value(0)).current;
-
-  const transition = useCallback((mutate: () => void) => {
-    if (isTransitioning) return;
-    setIsTransitioning(true);
-    Animated.parallel([
-      Animated.timing(contentOpacity, {
-        toValue: 0, duration: 180,
-        easing: Easing.out(Easing.quad), useNativeDriver: true,
-      }),
-      Animated.timing(contentTranslateY, {
-        toValue: -8, duration: 180,
-        easing: Easing.out(Easing.quad), useNativeDriver: true,
-      }),
-    ]).start(({ finished }) => {
-      if (!finished) return;
-      mutate();
-      contentTranslateY.setValue(10);
-      Animated.parallel([
-        Animated.timing(contentOpacity, {
-          toValue: 1, duration: 340,
-          easing: Easing.out(Easing.cubic), useNativeDriver: true,
-        }),
-        Animated.timing(contentTranslateY, {
-          toValue: 0, duration: 340,
-          easing: Easing.out(Easing.cubic), useNativeDriver: true,
-        }),
-      ]).start(() => {
-        // Unconditional: the 'stat'/'testimonial' phases this can land on
-        // render their own screens with no Animated.View bound to
-        // contentOpacity/contentTranslateY, so their native animation node
-        // gets detached mid-flight and reports finished:false (or never
-        // calls back) — gating the reset on `finished` left isTransitioning
-        // stuck true forever, silently no-op'ing every later Continue/Back
-        // tap via the early-return at the top of transition().
-        setIsTransitioning(false);
-      });
-    });
-  }, [isTransitioning, contentOpacity, contentTranslateY]);
-
-  const toggleOption = (opt: QuestionOption) => {
-    setAnswers(prev => {
-      const current = prev[step.key] ?? [];
-      if (step.selectType === 'single') {
-        return { ...prev, [step.key]: [opt.key] };
-      }
-      const next = current.includes(opt.key)
-        ? current.filter(k => k !== opt.key)
-        : [...current, opt.key];
-      return { ...prev, [step.key]: next };
-    });
-  };
-
-  const canContinue = step.kind === 'text'
-    ? name.trim().length > 0
-    : (answers[step.key]?.length ?? 0) > 0;
+  // Usually reached via CarryWelcomeScreen, which already marked the funnel
+  // started — this is a no-op then. Only actually fires onboarding_started
+  // for the YoureInScreen fallback path (a returning incomplete-setup
+  // account), which skips CarryWelcome entirely.
+  useEffect(() => { markOnboardingStartedIfNeeded(); }, []);
 
   const goNeedHelp = useCallback(() => navigation.navigate('Help'), [navigation]);
+  const goQuit = useCallback(() => setQuitModalVisible(true), []);
+  const confirmQuit = useCallback(() => {
+    capture('onboarding_quit', { flow: 'part_one', step_name: id, step_index: idx });
+    void dispatch(logout());
+    if (!token) navigation.reset({ index: 0, routes: [{ name: 'Welcome' }] });
+  }, [dispatch, id, idx, navigation, token]);
 
-  // Fires the reflection request in the background — the profile/testimonial
-  // screens use locally-built copy, not this response, so nothing blocks on it.
-  // It only feeds OnboardingLoading's AI priming prompt once the person
-  // actually leaves this screen.
-  const submitReflection = useCallback(() => {
-    setOnboardingWizardData({ reflectiveAnswersSummary: buildReflectiveAnswersSummary(answers, name) });
-    const payload = buildAnswersPayload(answers, name);
-    intelligenceApi.submitOnboardingAnswers(payload)
-      .then(({ data }) => setReflectionData(data.data))
-      .catch((err) => {
-        console.log('[onboarding] /v2/reviel/onboarding error:', err);
-        setReflectionData(null);
-      });
-    if (userId) {
-      intelligenceApi.saveOnboardingAnswers(userId, payload).catch(() => {});
-    }
-  }, [answers, name, userId]);
-
-  const goNextQuestion = useCallback(() => {
-    stepCompleted();
-    if (STAT_AFTER_STEP[stepIndex]) {
-      transition(() => setPhase('stat'));
+  const go = (n: number, d: 1 | -1) => {
+    if (STEP_IDS[n] === 'proof-one' && !testimonialsReady()) {
+      busyRef.current = true; setBusy(true);
+      void preloadTestimonialPortraits().then(() => { setPortraitsReady(true); go(n, d); })
+        .catch(() => setPortraitLoadErrorVisible(true))
+        .finally(() => { busyRef.current = false; setBusy(false); });
       return;
     }
-    if (stepIndex >= QUESTIONS.length - 1) {
-      submitReflection();
-      transition(() => setPhase('profile'));
-      return;
-    }
-    transition(() => setStepIndex(i => i + 1));
-  }, [transition, stepIndex, submitReflection, stepCompleted]);
+    Keyboard.dismiss();
+    setScenes((list) => [...list.filter((x) => !x.leaving && x.idx !== n).map((x) => ({ ...x, leaving: true, dir: d })), { idx: n, dir: d, leaving: false }]);
+    if (STEP_IDS[n] === 'reading') { setReadTouched(false); setReadDone(false); }
+    setIdx(n);
+  };
 
-  const continueFromStat = useCallback(() => {
-    if (stepIndex >= QUESTIONS.length - 1) {
-      submitReflection();
-      transition(() => setPhase('profile'));
-      return;
-    }
-    transition(() => {
-      setStepIndex(i => i + 1);
-      setPhase('question');
+  // End of Part One: stash answers so SignUpScreen can show the "Keep your
+  // reading" write-up and so later screens (PostOnboardingWowScreen) can read
+  // them, then hand off to account creation — the one hard gate in this funnel.
+  const finish = useCallback(() => {
+    setOnboardingWizardData({
+      preferredName: a.name.trim(),
+      reflectiveAnswersSummary: buildReflectiveAnswersSummary(a),
+      cope: a.cope, copeTxt: a.copeTxt, trig: a.trig, trigTxt: a.trigTxt, wish: a.wish, show: a.show,
+      notice: a.notice, noticeTxt: a.noticeTxt, become: a.become,
     });
-  }, [transition, stepIndex, submitReflection]);
+    markFromOnboarding();
+    markPartOneJustFinished();
+    markOnboardingSignupInProgress();
+    navigation.navigate('SignUpChoice');
+  }, [a, navigation]);
 
-  const continueFromProfile = useCallback(() => {
-    transition(() => setPhase('testimonial'));
-  }, [transition]);
-
-  const handleBack = () => {
+  const next = () => {
+    if (busyRef.current || !isQuestionAnswered(id, a as unknown as Parameters<typeof isQuestionAnswered>[1])) return;
+    stepCompleted();
+    if (idx === STEP_IDS.length - 1) { finish(); return; }
+    go(idx + 1, 1);
+  };
+  const SKIP_CLEAR: Partial<Record<StepId, Partial<A>>> = {
+    cope: { cope: [], copeTxt: '' }, trigger: { trig: [], trigTxt: '' }, wish: { wish: [] }, 'show-up': { show: [] }, notice: { notice: '', noticeTxt: '' }, become: { become: '' },
+  };
+  const skip = () => { stepSkipped(); setA((x) => ({ ...x, ...(SKIP_CLEAR[id] ?? {}) })); go(idx + 1, 1); };
+  const back = () => {
     backPressed();
-    if (phase === 'testimonial') { transition(() => setPhase('profile')); return; }
-    if (phase === 'profile')     { transition(() => setPhase('question')); return; }
-    if (phase === 'stat')        { transition(() => setPhase('question')); return; }
-    if (stepIndex === 0) { navigation.goBack(); return; }
-    transition(() => setStepIndex(i => Math.max(0, i - 1)));
+    // The breathing pause is transient loading, never a back destination: it returns to the last question.
+    if (id === 'reading' || id === 'breathing') { go(STEP_IDS.indexOf('become'), -1); return; }
+    if (idx > 0) { go(idx - 1, -1); return; }
+    navigation.goBack();
   };
 
-  const handleLetsBegin = () => {
-    // PostOnboardingWowScreen (after the paywall) reads this — name now
-    // lives here in Part One rather than Part Two.
-    setOnboardingWizardData({ preferredName: name.trim() });
-    // Answers are already persisted via saveOnboardingAnswers (called from
-    // submitReflection, below) — no separate accountApi.setup stash needed
-    // now that /v2/reviel/onboarding/answers is the real endpoint for this.
-    const reflection = reflectionData ?? buildPlaceholderReflection();
-    navigation.navigate('OnboardingLoading', { headline: reflection.headline, reflection: reflection.reflection });
+  const backRef = useRef(back); backRef.current = back;
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { if (busyRef.current) return true; backRef.current(); return true; });
+    return () => sub.remove();
+  }, []);
+
+  const set = <K extends keyof A>(key: K, v: A[K]) => setA((x) => ({ ...x, [key]: v }));
+  const c: Ctx = { stepId: id, a, set, setA, next, skip, back, goNeedHelp, goQuit, fit, busy, readTouched, onReadDone: () => setReadDone(true), scrollTo: (y) => readingScroll.current?.scrollTo({ y: Math.max(0, y), animated: !reduce }) };
+
+  const render = (sid: StepId, leaving: boolean) => {
+    switch (sid) {
+      case 'name': return <NameStep c={c} />;
+      case 'cope': return <CopeStep c={c} />;
+      case 'trigger': return <TriggerStep c={c} />;
+      case 'stat-76': return <Stat76 c={c} />;
+      case 'wish': return <WishStep c={c} />;
+      case 'show-up': return <ShowUpStep c={c} />;
+      case 'stat-ai': return <StatAI c={c} />;
+      case 'notice': return <NoticeStep c={c} />;
+      case 'become': return <BecomeStep c={c} />;
+      case 'breathing': return <BreathingStep c={c} active={!leaving && id === 'breathing'} />;
+      case 'reading': return <ReadingStep c={c} />;
+      case 'proof-one': return <ProofOne c={c} />;
+    }
   };
 
-  // ── Render ───────────────────────────────────────────────────────────────────
-
-  if (phase === 'stat') {
-    const stat = STAT_AFTER_STEP[stepIndex];
+  if (id === 'proof-one' && !portraitsReady) {
     return (
-      <ResearchStatScreen
-        stats={stat.stats}
-        insight={stat.insight}
-        citation={stat.citation}
-        onContinue={continueFromStat}
-        onBack={handleBack}
-        onNeedHelp={goNeedHelp}
-      />
-    );
-  }
-
-  if (phase === 'testimonial') {
-    return (
-      <TestimonialScreen
-        eyebrow="FROM A MEMBER"
-        primary={{
-          quote: "I've filled in a hundred of these things. This was the first one that told me something I hadn't already told it.",
-          name: 'Maya, 34',
-          role: 'Hospital administrator · six weeks with Reviel',
-        }}
-        onContinue={handleLetsBegin}
-        onBack={handleBack}
-        onNeedHelp={goNeedHelp}
-      />
-    );
-  }
-
-  if (phase === 'profile') {
-    const profileLines = buildProfileLines(answers);
-    return (
-      <View style={styles.container}>
-        <View style={styles.overlay} pointerEvents="none" />
-        <View style={[styles.qHeader, { paddingTop: insets.top + 10 }]}>
-          <TouchableOpacity onPress={handleBack} hitSlop={12} style={styles.backBtn}>
-            <CaretLeft size={24} color={colors.paper} weight="regular" />
-          </TouchableOpacity>
-        </View>
-
-        <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-          <Animated.View style={{ opacity: contentOpacity, transform: [{ translateY: contentTranslateY }] }}>
-            <QuoteBubble text={`That's everything, ${(name.trim() || 'friend').toLowerCase()}. Okay. I think I know how to show up for you.`} />
-
-            <Text style={styles.profileEyebrow}>YOUR REVIEL PROFILE</Text>
-            {profileLines.map((line, i) => (
-              <Text key={i} style={styles.profileLine}>{line}</Text>
-            ))}
-            <Text style={styles.profileFooter}>
-              This is from what you've told me. It gets specific once I can see your week.
-            </Text>
-          </Animated.View>
-        </ScrollView>
-
-        <View style={[styles.footer, { paddingBottom: insets.bottom + 20 }]}>
-          <TouchableOpacity style={styles.primaryBtn} onPress={continueFromProfile} activeOpacity={0.85}>
-            <Text style={styles.primaryBtnText}>Keep going</Text>
-          </TouchableOpacity>
-          <NeedHelpButton onPress={goNeedHelp} />
-        </View>
+      <View style={[st.screen, { alignItems: 'center', justifyContent: 'center', gap: 18 }]}>
+        <Text style={k.cardText}>{portraitError ? 'The portraits could not load.' : 'Preparing your stories…'}</Text>
+        {portraitError ? (
+          <Pressable accessibilityRole="button" style={k.skip} onPress={() => {
+            setPortraitError(false);
+            void preloadTestimonialPortraits().then(() => setPortraitsReady(true)).catch(() => setPortraitError(true));
+          }}>
+            <Text style={k.skipText}>Try again</Text>
+          </Pressable>
+        ) : null}
+        <ConfirmModal
+          visible={quitModalVisible}
+          title="Exit onboarding?"
+          message="What you've answered so far won't be saved."
+          buttons={[
+            { label: 'Keep going', variant: 'cancel' },
+            { label: 'Exit', variant: 'destructive', onPress: confirmQuit },
+          ]}
+          onRequestClose={() => setQuitModalVisible(false)}
+        />
       </View>
     );
   }
 
-  // phase === 'question'
   return (
-    <View style={styles.container}>
-      <View style={styles.overlay} pointerEvents="none" />
-
-      <KeyboardAvoidingView style={styles.kav} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        <View style={[styles.qHeader, { paddingTop: insets.top + 10 }]}>
-          <TouchableOpacity onPress={handleBack} hitSlop={12} style={styles.backBtn}>
-            <CaretLeft size={24} color={colors.paper} weight="regular" />
-          </TouchableOpacity>
-          <ProgressDashes total={TOTAL_STEPS} current={stepIndex} />
-        </View>
-        <Text style={styles.stepLabel}>{stepIndex + 1} OF {TOTAL_STEPS}</Text>
-
-        <ScrollView
-          style={styles.scroll}
-          contentContainerStyle={styles.scrollContent}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          <Animated.View style={{ opacity: contentOpacity, transform: [{ translateY: contentTranslateY }] }}>
-            <QuoteBubble text={step.quote} />
-            <Text style={styles.headline}>{step.headline}</Text>
-            {!!step.subheading && <Text style={styles.subheading}>{step.subheading}</Text>}
-
-            {step.kind === 'text' ? (
-              <View style={styles.fieldBlock}>
-                <TextInput
-                  style={styles.underlineInput}
-                  placeholder={step.textPlaceholder}
-                  placeholderTextColor={colors.muted}
-                  value={name}
-                  onChangeText={setName}
-                  returnKeyType="done"
-                  onSubmitEditing={() => canContinue && goNextQuestion()}
-                />
-                <View style={styles.underline} />
-                {!!step.helper && <Text style={styles.helperText}>{step.helper}</Text>}
-              </View>
+    <View style={st.screen}>
+      <QuestionnaireAtmosphere step={STEP_IDS[idx]} />
+      <StatusBar style="light" />
+      {scenes.map((sc) => (
+        <Scene key={sc.idx} leaving={sc.leaving} dir={sc.dir} onGone={() => setScenes((l) => l.filter((x) => x !== sc && !(x.idx === sc.idx && x.leaving)))}>
+          <View testID={sc.leaving ? undefined : 'onboarding-step'} style={{ flex: 1 }}>
+            <SceneBackground tone={TONE[STEP_IDS[sc.idx]] ?? 'base'} />
+            {STEP_IDS[sc.idx] === 'proof-one' ? <TestimonialBackdrop /> : null}
+            {STEP_IDS[sc.idx] === 'reading' ? <View style={{ paddingTop: insets.top + fit.v(8) }}><TopBar back={c.back} busy={busy} /></View> : null}
+            {STEP_IDS[sc.idx] === 'proof-one' ? (
+              <>
+                <View testID="onboarding-testimonial-fixed-content" style={{ flex: 1, minHeight: 0, paddingTop: insets.top + fit.v(8) }}>
+                  {render(STEP_IDS[sc.idx], sc.leaving)}
+                </View>
+                <View testID="onboarding-testimonial-sticky-cta" style={[st.sticky, { overflow: 'hidden', paddingBottom: Math.max(insets.bottom, 12) + 6 }]}>
+                  <BlurView pointerEvents="none" intensity={30} tint="dark" style={StyleSheet.absoluteFill} />
+                  <Cta label="Continue" onPress={c.next} wait={c.busy} />
+                </View>
+              </>
             ) : (
-              <View style={styles.optionList}>
-                {(step.options ?? []).map((opt, i) => {
-                  const active = (answers[step.key] ?? []).includes(opt.key);
-                  const color = accentForIndex(i);
-                  const onPress = () => toggleOption(opt);
-                  if (step.rowStyle === 'indicator') {
-                    return <IndicatorRow key={opt.key} label={opt.label} active={active} color={color} onPress={onPress} />;
-                  }
-                  if (step.rowStyle === 'checkbox') {
-                    return <CheckboxRow key={opt.key} label={opt.label} active={active} color={color} onPress={onPress} />;
-                  }
-                  return <CardRow key={opt.key} label={opt.label} active={active} color={color} onPress={onPress} />;
-                })}
-              </View>
+              <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+                <ScrollView ref={STEP_IDS[sc.idx] === 'reading' && !sc.leaving ? readingScroll : undefined} style={{ flex: 1 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
+                  onTouchStart={STEP_IDS[sc.idx] === 'reading' && !sc.leaving && !readTouched ? () => setReadTouched(true) : undefined}
+                  onScrollBeginDrag={STEP_IDS[sc.idx] === 'reading' && !sc.leaving && !readTouched ? () => setReadTouched(true) : undefined}
+                  contentContainerStyle={{ flexGrow: 1, paddingTop: STEP_IDS[sc.idx] === 'reading' ? fit.v(8) : insets.top + fit.v(8), paddingBottom: Math.max(insets.bottom, 12) + fit.v(14) }}>
+                  {render(STEP_IDS[sc.idx], sc.leaving)}
+                </ScrollView>
+              </KeyboardAvoidingView>
             )}
-          </Animated.View>
-        </ScrollView>
-
-        <View style={[styles.footer, { paddingBottom: insets.bottom + 20 }]}>
-          <TouchableOpacity
-            style={[styles.primaryBtn, (!canContinue || isTransitioning) && styles.primaryBtnDisabled]}
-            onPress={goNextQuestion}
-            disabled={!canContinue || isTransitioning}
-            activeOpacity={0.85}
-          >
-            <Text style={styles.primaryBtnText}>Continue</Text>
-          </TouchableOpacity>
-          <NeedHelpButton onPress={goNeedHelp} />
-        </View>
-      </KeyboardAvoidingView>
+            {STEP_IDS[sc.idx] === 'reading' && !sc.leaving ? (
+              <FadeTo on={readDone} duration={250} pointerEvents={readDone ? 'auto' : 'none'}
+                style={[st.sticky, { paddingBottom: Math.max(insets.bottom, 12) + 6, display: readDone ? 'flex' : 'none' }]}>
+                <View testID="onboarding-profile-sticky-cta">
+                  <Text testID="onboarding-profile-bridge" style={[k.fine, { fontFamily: T.sansSemi, fontSize: 17, lineHeight: 23, opacity: 1, marginBottom: 10 }]}>Let's learn about your week.</Text>
+                  <Cta label="Keep going" onPress={c.next} wait={busy || !readDone} />
+                </View>
+              </FadeTo>
+            ) : null}
+          </View>
+        </Scene>
+      ))}
+      <ConfirmModal
+        visible={quitModalVisible}
+        title="Exit onboarding?"
+        message="What you've answered so far won't be saved."
+        buttons={[
+          { label: 'Keep going', variant: 'cancel' },
+          { label: 'Exit', variant: 'destructive', onPress: confirmQuit },
+        ]}
+        onRequestClose={() => setQuitModalVisible(false)}
+      />
+      <ConfirmModal
+        visible={portraitLoadErrorVisible}
+        title="The portraits could not load"
+        message="Please try again."
+        buttons={[{ label: 'OK' }]}
+        onRequestClose={() => setPortraitLoadErrorVisible(false)}
+      />
     </View>
   );
 }
 
-// ─── Styles ───────────────────────────────────────────────────────────────────
-
-const CARD = 'rgba(255,255,255,0.07)';
-const CARD_B = 'rgba(255,255,255,0.13)';
-
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-  overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: colors.seaDeep, opacity: 0.55 },
-  kav: { flex: 1 },
-
-  // Question header
-  qHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    paddingHorizontal: 20,
-    paddingBottom: 10,
-  },
-  backBtn: { width: 24 },
-  dashRow: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 5 },
-  dash: {
-    height: 3,
-    width: 14,
-    borderRadius: 2,
-    backgroundColor: colors.glassBorder,
-  },
-  dashActive: {
-    width: 24,
-    backgroundColor: colors.paper,
-  },
-  stepLabel: {
-    fontFamily: Archivo.Bold,
-    fontSize: 11,
-    letterSpacing: 1,
-    color: colors.frostText,
-    paddingHorizontal: 22,
-    paddingBottom: 10,
-  },
-
-  // Scroll body
-  scroll: { flex: 1 },
-  scrollContent: { paddingHorizontal: 22, paddingTop: 4, paddingBottom: 24 },
-
-  quoteBubble: {
-    backgroundColor: CARD,
-    borderWidth: 0.5,
-    borderColor: CARD_B,
-    borderRadius: 8,
-    padding: 16,
-    marginBottom: 18,
-  },
-  quoteText: {
-    fontFamily: CanelaText.RegularItalic,
-    fontSize: 14,
-    lineHeight: 21,
-    color: colors.cloud,
-  },
-
-  headline: {
-    fontFamily: CanelaText.Bold,
-    fontSize: 28,
-    color: colors.paper,
-    lineHeight: 34,
-    letterSpacing: -0.3,
-    marginBottom: 10,
-  },
-  subheading: {
-    fontFamily: Archivo.Regular,
-    fontSize: 13,
-    color: colors.frostText,
-    marginBottom: 18,
-  },
-
-  optionList: { gap: 10, marginTop: 6 },
-
-  // Indicator row (bullet + check-circle)
-  indicatorRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    padding: 14,
-    borderRadius: 12,
-    borderWidth: 0.5,
-    borderColor: CARD_B,
-    backgroundColor: CARD,
-  },
-  indicatorBullet: {
-    width: 30, height: 30, borderRadius: 8,
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    alignItems: 'center', justifyContent: 'center',
-  },
-  indicatorBulletDot: {
-    width: 5, height: 5, borderRadius: 2.5,
-    backgroundColor: colors.frostText,
-  },
-  indicatorLabel: {
-    flex: 1,
-    fontFamily: Archivo.Regular,
-    fontSize: 15,
-    lineHeight: 21,
-    color: colors.paper,
-  },
-  indicatorLabelActive: { fontFamily: Archivo.SemiBold },
-  indicatorCheck: {
-    width: 24, height: 24, borderRadius: 12,
-    borderWidth: 1.5, borderColor: colors.glassBorder,
-    alignItems: 'center', justifyContent: 'center',
-  },
-
-  // Card row (whole-row highlight, no icon)
-  cardRow: {
-    padding: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: CARD_B,
-    backgroundColor: CARD,
-  },
-  cardRowText: {
-    fontFamily: Archivo.Regular,
-    fontSize: 15,
-    lineHeight: 21,
-    color: colors.paper,
-  },
-  cardRowTextActive: { fontFamily: Archivo.SemiBold },
-
-  // Checkbox row (left square)
-  checkboxRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: CARD_B,
-    backgroundColor: CARD,
-  },
-  checkboxSquare: {
-    width: 22, height: 22, borderRadius: 5,
-    borderWidth: 1.5, borderColor: colors.glassBorder,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  checkboxLabel: {
-    flex: 1,
-    fontFamily: Archivo.Regular,
-    fontSize: 15,
-    lineHeight: 21,
-    color: colors.paper,
-  },
-  checkboxLabelActive: { fontFamily: Archivo.SemiBold },
-
-  // Text step (name)
-  fieldBlock: { gap: 4, marginTop: 4 },
-  underlineInput: {
-    fontFamily: Archivo.Regular,
-    fontSize: 18,
-    color: colors.paper,
-    paddingVertical: 8,
-  },
-  underline: {
-    height: 1,
-    backgroundColor: colors.glassBorder,
-    marginBottom: 10,
-  },
-  helperText: {
-    fontFamily: Archivo.Regular,
-    fontSize: 13,
-    color: colors.frostText,
-  },
-
-  // Profile reveal
-  profileEyebrow: {
-    fontFamily: Archivo.Bold,
-    fontSize: 11,
-    letterSpacing: 1.8,
-    color: colors.frostText,
-    marginTop: 8,
-    marginBottom: 16,
-  },
-  profileLine: {
-    fontFamily: CanelaText.Bold,
-    fontSize: 26,
-    lineHeight: 32,
-    color: colors.paper,
-    letterSpacing: -0.3,
-    marginBottom: 10,
-  },
-  profileFooter: {
-    fontFamily: Archivo.Regular,
-    fontSize: 13,
-    lineHeight: 19,
-    color: colors.frostText,
-    marginTop: 18,
-  },
-
-  // Footer
-  footer: { paddingHorizontal: 22, paddingTop: 14, gap: 14 },
-  primaryBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: colors.paper,
-    borderRadius: 26,
-    height: 52,
-    width: '100%',
-  },
-  primaryBtnDisabled: { backgroundColor: colors.frost },
-  primaryBtnText: { fontFamily: Archivo.Bold, fontSize: 15, color: colors.ink },
+const st = StyleSheet.create({
+  screen: { flex: 1 },
+  barSide: { width: 76, justifyContent: 'center' },
+  barCenter: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  count: { color: '#fff', opacity: 0.85, fontSize: 13, fontFamily: T.sans, fontVariant: ['tabular-nums'], textAlign: 'right' },
+  orbNum: { color: '#fff', fontFamily: T.sansSemi, textAlign: 'center', includeFontPadding: false, fontVariant: ['tabular-nums'] },
+  readHead: { marginTop: 10, marginHorizontal: 26, color: '#fff', fontFamily: T.serifBold, fontSize: 36, lineHeight: 41 },
+  readNote: { color: '#fff', opacity: 0.72, fontFamily: T.sans, fontSize: 14, lineHeight: 21 },
+  hello: { textAlign: 'center', fontFamily: T.serifItalic, fontSize: 44, lineHeight: 54, color: T.gold },
+  statEb: { flexDirection: 'row', alignItems: 'center', gap: 12, justifyContent: 'center', marginTop: 40 },
+  proofH: { color: '#fff', fontFamily: T.serifBold, textAlign: 'center' },
+  proofHi: { fontFamily: T.serifItalicSemi, color: T.gold },
+  sticky: { paddingTop: 12, paddingHorizontal: 16, backgroundColor: 'rgba(13,23,30,0.46)', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.28)' },
 });

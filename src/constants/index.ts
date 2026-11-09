@@ -34,7 +34,7 @@ export const POSTHOG_HOST    = process.env.EXPO_PUBLIC_POSTHOG_HOST ?? 'https://
 // Bump whenever the onboarding question set/flow changes materially, so
 // PostHog funnels can compare one version against another instead of
 // silently blending them.
-export const ONBOARDING_VERSION = 'v2-wizard';
+export const ONBOARDING_VERSION = 'v3-replit';
 // Terms of Use / Privacy Policy version shown on SignUpChoiceScreen's consent
 // checkbox — bump when that copy changes.
 export const TERMS_VERSION = '1';

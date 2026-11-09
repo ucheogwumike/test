@@ -35,7 +35,8 @@ async function getCachedVideoUri(theme: VideoThemeId): Promise<string> {
     if (cachedFile.exists) return cachedFile.uri;
     const downloaded = await File.downloadFileAsync(url, cachedFile);
     return downloaded.uri;
-  } catch {
+  } catch (e) {
+    console.log('[AppBackground] cache fetch failed, falling back to remote url', theme, e);
     return url;
   }
 }
@@ -49,6 +50,7 @@ export default function AppBackground() {
   // has actually decoded a frame (onReadyForDisplay), so switching themes
   // never drops back to a blank screen while the new file downloads/decodes.
   const [activeUri, setActiveUri] = useState<string | null>(null);
+  const [activeThemeId, setActiveThemeId] = useState<string | null>(null);
   const [pendingUri, setPendingUri] = useState<string | null>(null);
   const activeOpacity = useRef(new Animated.Value(0)).current;
 
@@ -62,8 +64,14 @@ export default function AppBackground() {
     let cancelled = false;
     const videoId = theme.id as VideoThemeId;
     getCachedVideoUri(videoId)
-      .then((uri) => { if (!cancelled) setPendingUri(uri); })
-      .catch(() => { if (!cancelled) setPendingUri(VIDEO_URLS[videoId]); });
+      .then((uri) => {
+        console.log('[AppBackground] resolved video uri for', videoId, uri);
+        if (!cancelled) setPendingUri(uri);
+      })
+      .catch((e) => {
+        console.log('[AppBackground] getCachedVideoUri rejected for', videoId, e);
+        if (!cancelled) setPendingUri(VIDEO_URLS[videoId]);
+      });
     return () => { cancelled = true; };
   }, [theme.id, theme.kind]);
 
@@ -76,7 +84,9 @@ export default function AppBackground() {
   }, [theme.id, theme.kind]);
 
   const handlePendingReady = () => {
+    console.log('[AppBackground] onReadyForDisplay fired for', theme.id, pendingUri);
     setActiveUri(pendingUri);
+    setActiveThemeId(theme.id);
     activeOpacity.setValue(0);
     Animated.timing(activeOpacity, {
       toValue: 1,
@@ -88,7 +98,8 @@ export default function AppBackground() {
 
   // Guards against a stuck loading state if the cached copy is corrupt and
   // the remote fallback also fails (offline, blob storage down, etc).
-  const handlePendingError = () => {
+  const handlePendingError = (error: string) => {
+    console.log('[AppBackground] video onError for', theme.id, pendingUri, error);
     dispatch(setBackgroundLoading(false));
   };
 
@@ -121,7 +132,25 @@ export default function AppBackground() {
         ]}
       />
 
-      {activeUri && (
+      {/* Shows the selected scene instantly — switching themes (or first
+          launch) paints this right away instead of waiting on the video to
+          download/decode. Unmounted (rather than just covered) once the
+          matching video is ready: a native video view is composited on its
+          own layer on some platforms and can render *behind* a sibling Image
+          regardless of their order in this tree, so the poster has to get
+          out of the way itself instead of trusting the video to paint over it. */}
+      {theme.poster && !(activeUri && activeThemeId === theme.id) && (
+        <ImageBackground
+          source={theme.poster}
+          resizeMode="cover"
+          style={StyleSheet.absoluteFillObject}
+        />
+      )}
+
+      {/* Only render the "active" video if it's actually for the theme
+          that's currently selected — otherwise a lingering video from the
+          previous theme would keep showing instead of the new poster above. */}
+      {activeUri && activeThemeId === theme.id && (
         <Animated.View style={[StyleSheet.absoluteFillObject, { opacity: activeOpacity }]}>
           <Video
             source={{ uri: activeUri }}
