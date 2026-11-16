@@ -6,6 +6,7 @@ import { CaretLeft, Waves } from 'phosphor-react-native';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import { logFunctionUsage } from '../../../store/slices/intelligenceSlice';
+import { captureResourceActivityCompleted } from '../../../lib/analytics/posthog';
 import BreathingOrb from '../../../components/BreathingOrb';
 import colors from '../../../constants/colors';
 import { CanelaText, Archivo } from '../../../constants/fonts';
@@ -66,6 +67,7 @@ export default function BreathingExercise({ onBack }: Props) {
         payload: {},
         user_id: user?.user_id ?? 'anonymous',
       }));
+      captureResourceActivityCompleted('breathing');
       setScreen('complete');
     }
   }, [complete, screen, dispatch, user]);

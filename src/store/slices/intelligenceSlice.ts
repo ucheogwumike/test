@@ -1,7 +1,7 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { intelligenceApi } from '../../api/intelligence';
 import { chatSessionStore } from '../../lib/chatSession';
-import { captureFirstOnce } from '../../lib/analytics/posthog';
+import { capture, captureFirstOnce } from '../../lib/analytics/posthog';
 import { Sentry } from '../../lib/sentry';
 
 // Above this, a reply isn't broken, just slow enough to be worth tracking
@@ -60,6 +60,14 @@ export const sendMessage = createAsyncThunk<
     if (!silent) {
       activeSessionMessageCount += 1;
       captureFirstOnce('first_message_sent', user_id);
+      // Fires on every user message (unlike first_message_sent, which is a
+      // one-time-ever activation event) — this is what lets a "meaningful
+      // session" (3+ user messages in one chat_session_id) actually be
+      // counted. See the North Star definition this feeds.
+      capture('chat_message_sent', {
+        chat_session_id: chat_session_id ?? null,
+        message_number: activeSessionMessageCount,
+      });
     }
     try {
       const { data } = await intelligenceApi.sendMessage(message, user_id, chat_session_id);

@@ -145,3 +145,15 @@ export function captureOnboardingCompleted() {
   // — see the comment on register() in markOnboardingStarted().
   posthogClient?.unregister('onboarding_version');
 }
+
+/**
+ * Fires once a Resources activity is actually finished (not just opened/used)
+ * — the other half of "meaningful session" (chat_message_sent's 3+ count is
+ * the first half). Call this only from the genuine completion point of each
+ * exercise, not from a start/usage ping — logFunctionUsage's backend call
+ * fires at "used" for some activities (e.g. SleepSupport, at playback start),
+ * which is a different moment from "finished" and must not be conflated here.
+ */
+export function captureResourceActivityCompleted(domain: string) {
+  capture('resource_activity_completed', { domain });
+}

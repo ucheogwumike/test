@@ -4,6 +4,7 @@ import { CaretLeft } from 'phosphor-react-native';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import { logFunctionUsage } from '../../../store/slices/intelligenceSlice';
+import { captureResourceActivityCompleted } from '../../../lib/analytics/posthog';
 import { GROUNDING_PROMPTS } from '../../../constants/regulation';
 import colors from '../../../constants/colors';
 import { CanelaText, Archivo } from '../../../constants/fonts';
@@ -30,6 +31,7 @@ export default function GroundingExercise({ onBack }: Props) {
         payload: {},
         user_id: user?.user_id ?? 'anonymous',
       }));
+      captureResourceActivityCompleted('grounding');
       return;
     }
     fade.setValue(0);

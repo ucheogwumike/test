@@ -4,6 +4,7 @@ import { CaretLeft, Cube } from 'phosphor-react-native';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import { logFunctionUsage } from '../../../store/slices/intelligenceSlice';
+import { captureResourceActivityCompleted } from '../../../lib/analytics/posthog';
 import { PERSPECTIVE_QUESTIONS, type PerspectiveAnswers } from '../../../constants/regulation';
 import colors from '../../../constants/colors';
 import { CanelaText, Archivo } from '../../../constants/fonts';
@@ -40,6 +41,7 @@ export default function PerspectiveExercise({ onBack, onComplete }: Props) {
       payload: {},
       user_id: user?.user_id ?? 'anonymous',
     }));
+    captureResourceActivityCompleted('perspective');
     if (onComplete) onComplete(result);
     else onBack();
   };

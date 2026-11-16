@@ -6,6 +6,7 @@ import { CaretLeft } from 'phosphor-react-native';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import { logFunctionUsage } from '../../../store/slices/intelligenceSlice';
+import { captureResourceActivityCompleted } from '../../../lib/analytics/posthog';
 import colors from '../../../constants/colors';
 import { CanelaText, Archivo } from '../../../constants/fonts';
 
@@ -110,6 +111,7 @@ export default function CopingExercise({ onBack }: Props) {
         payload: {},
         user_id: user?.user_id ?? 'anonymous',
       }));
+      captureResourceActivityCompleted('coping');
       onBack();
     } else {
       cueTimerVersion.current += 1;

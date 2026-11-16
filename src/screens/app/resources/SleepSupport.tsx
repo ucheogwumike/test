@@ -11,6 +11,7 @@ import { useResponsive } from '../../../hooks/useResponsive';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import { logFunctionUsage } from '../../../store/slices/intelligenceSlice';
+import { captureResourceActivityCompleted } from '../../../lib/analytics/posthog';
 import colors from '../../../constants/colors';
 import { CanelaText, Archivo } from '../../../constants/fonts';
 
@@ -113,9 +114,13 @@ export default function SleepSupport({ onBack }: Props) {
     };
   }, [playState]);
 
-  // Auto-stop when countdown reaches zero
+  // Auto-stop when countdown reaches zero — the only point that counts as
+  // actually *finishing* this activity (unlike logFunctionUsage above, which
+  // pings at playback start). A manual early Stop is not a completion, so
+  // captureResourceActivityCompleted is deliberately not called from handleStop.
   useEffect(() => {
     if (timeLeft === 0 && playState === 'playing') {
+      captureResourceActivityCompleted('sleep');
       handleStop();
     }
   }, [timeLeft]);
