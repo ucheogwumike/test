@@ -485,14 +485,14 @@ module.exports = {
     name: 'reviel',
     slug: 'reviel',
     scheme: 'reviel',
-    version: '2.0.3',
+    version: '2.0.4',
     orientation: 'default',
     icon: './assets/icon.png',
     userInterfaceStyle: 'light',
     ios: {
       supportsTablet: true,
       bundleIdentifier: 'com.reviel.ios',
-      buildNumber: '20',
+      buildNumber: '21',
       googleServicesFile: './GoogleService-Info.plist',
       usesAppleSignIn: true,
       config: {
@@ -539,7 +539,7 @@ module.exports = {
       ],
     },
     android: {
-      versionCode: 29,
+      versionCode: 30,
       minSdkVersion: 26,
       // minSdk 26 means every device uses the adaptive icon, so this block —
       // not `icon` — is what actually shows in the launcher.
@@ -599,8 +599,10 @@ module.exports = {
       // it can no-op when EXPO_PUBLIC_CUSTOMERIO_CDP_API_KEY isn't set, same
       // as every other analytics key in this app. Push/in-app messaging are
       // deliberately not wired up — Firebase/expo-notifications already owns
-      // push end-to-end.
-      'customerio-expo-plugin',
+      // push end-to-end. The plugin itself reads `props.config` unconditionally,
+      // so it needs an explicit {} here — a bare string leaves props undefined
+      // and crashes prebuild.
+      ['customerio-expo-plugin', {}],
       [
         'expo-notifications',
         {

@@ -1,4 +1,7 @@
 PODS:
+  - "AnalyticsSwiftCIO (1.7.3+cio.1)":
+    - JSONSafeEncoding (= 2.0.0)
+    - Sovran (= 1.1.2)
   - AppsFlyerFramework (7.0.2):
     - AppsFlyerFramework/Main (= 7.0.2)
   - AppsFlyerFramework/Main (7.0.2)
@@ -6,6 +9,82 @@ PODS:
     - AppsFlyerRPC/Main (= 7.0.13)
   - AppsFlyerRPC/Main (7.0.13):
     - AppsFlyerFramework (= 7.0.2)
+  - customerio-reactnative (7.3.0):
+    - customerio-reactnative/nopush (= 7.3.0)
+    - CustomerIO/DataPipelines (= 5.2.1)
+    - CustomerIO/MessagingInApp (= 5.2.1)
+    - CustomerIO/MessagingInbox (= 5.2.1)
+    - hermes-engine
+    - RCTRequired
+    - RCTTypeSafety
+    - React-Core
+    - React-Core-prebuilt
+    - React-debug
+    - React-Fabric
+    - React-featureflags
+    - React-graphics
+    - React-ImageManager
+    - React-jsi
+    - React-NativeModulesApple
+    - React-RCTFabric
+    - React-renderercss
+    - React-rendererdebug
+    - React-utils
+    - ReactCodegen
+    - ReactCommon/turbomodule/bridging
+    - ReactCommon/turbomodule/core
+    - ReactNativeDependencies
+    - Yoga
+  - customerio-reactnative/nopush (7.3.0):
+    - CustomerIO/DataPipelines (= 5.2.1)
+    - CustomerIO/MessagingInApp (= 5.2.1)
+    - CustomerIO/MessagingInbox (= 5.2.1)
+    - CustomerIO/MessagingPush (= 5.2.1)
+    - hermes-engine
+    - RCTRequired
+    - RCTTypeSafety
+    - React-Core
+    - React-Core-prebuilt
+    - React-debug
+    - React-Fabric
+    - React-featureflags
+    - React-graphics
+    - React-ImageManager
+    - React-jsi
+    - React-NativeModulesApple
+    - React-RCTFabric
+    - React-renderercss
+    - React-rendererdebug
+    - React-utils
+    - ReactCodegen
+    - ReactCommon/turbomodule/bridging
+    - ReactCommon/turbomodule/core
+    - ReactNativeDependencies
+    - Yoga
+  - CustomerIO/DataPipelines (5.2.1):
+    - CustomerIODataPipelines (= 5.2.1)
+  - CustomerIO/MessagingInApp (5.2.1):
+    - CustomerIOMessagingInApp (= 5.2.1)
+  - CustomerIO/MessagingInbox (5.2.1):
+    - CustomerIOMessagingInbox (= 5.2.1)
+  - CustomerIO/MessagingPush (5.2.1):
+    - CustomerIOMessagingPush (= 5.2.1)
+  - CustomerIOCommon (5.2.1)
+  - CustomerIODataPipelines (5.2.1):
+    - "AnalyticsSwiftCIO (= 1.7.3+cio.1)"
+    - CustomerIOCommon (= 5.2.1)
+    - CustomerIOTrackingMigration (= 5.2.1)
+  - CustomerIOMessagingInApp (5.2.1):
+    - CustomerIOCommon (= 5.2.1)
+    - LDSwiftEventSource (~> 3.3.0)
+  - CustomerIOMessagingInbox (5.2.1):
+    - CustomerIOCommon (= 5.2.1)
+    - CustomerIOMessagingInApp (= 5.2.1)
+    - Jist (= 0.1.0)
+  - CustomerIOMessagingPush (5.2.1):
+    - CustomerIOCommon (= 5.2.1)
+  - CustomerIOTrackingMigration (5.2.1):
+    - CustomerIOCommon (= 5.2.1)
   - EXApplication (7.0.8):
     - ExpoModulesCore
   - EXAV (16.0.8):
@@ -364,6 +443,9 @@ PODS:
   - hermes-engine (0.81.5):
     - hermes-engine/Pre-built (= 0.81.5)
   - hermes-engine/Pre-built (0.81.5)
+  - Jist (0.1.0)
+  - JSONSafeEncoding (2.0.0)
+  - LDSwiftEventSource (3.3.1)
   - libavif/core (1.0.0)
   - libavif/libdav1d (1.0.0):
     - libavif/core
@@ -2547,10 +2629,12 @@ PODS:
     - libwebp (~> 1.0)
     - SDWebImage/Core (~> 5.17)
   - Sentry/HybridSDK (8.56.1)
+  - Sovran (1.1.2)
   - UMAppLoader (6.0.8)
   - Yoga (0.0.0)
 
 DEPENDENCIES:
+  - customerio-reactnative (from `../node_modules/customerio-reactnative`)
   - EXApplication (from `../node_modules/expo-application/ios`)
   - EXAV (from `../node_modules/expo-av/ios`)
   - EXConstants (from `../node_modules/expo-constants/ios`)
@@ -2682,8 +2766,16 @@ DEPENDENCIES:
 
 SPEC REPOS:
   trunk:
+    - AnalyticsSwiftCIO
     - AppsFlyerFramework
     - AppsFlyerRPC
+    - CustomerIO
+    - CustomerIOCommon
+    - CustomerIODataPipelines
+    - CustomerIOMessagingInApp
+    - CustomerIOMessagingInbox
+    - CustomerIOMessagingPush
+    - CustomerIOTrackingMigration
     - Firebase
     - FirebaseCore
     - FirebaseCoreExtension
@@ -2692,6 +2784,9 @@ SPEC REPOS:
     - FirebaseMessaging
     - GoogleDataTransport
     - GoogleUtilities
+    - Jist
+    - JSONSafeEncoding
+    - LDSwiftEventSource
     - libavif
     - libdav1d
     - libwebp
@@ -2704,8 +2799,11 @@ SPEC REPOS:
     - SDWebImageSVGCoder
     - SDWebImageWebPCoder
     - Sentry
+    - Sovran
 
 EXTERNAL SOURCES:
+  customerio-reactnative:
+    :path: "../node_modules/customerio-reactnative"
   EXApplication:
     :path: "../node_modules/expo-application/ios"
   EXAV:
@@ -2961,8 +3059,17 @@ EXTERNAL SOURCES:
     :path: "../node_modules/react-native/ReactCommon/yoga"
 
 SPEC CHECKSUMS:
+  AnalyticsSwiftCIO: cbded90bbfe53072cb1fa1bc091d249e99ef7c56
   AppsFlyerFramework: bf96b40ed77d0ad089e5d3e2ae2c0a0d8d62f5b1
   AppsFlyerRPC: d4125067fdc9cb55f5d97aaf36caae2967001c72
+  CustomerIO: 8f4f644c3ce7535a1428ca24c73d8683df0d23f1
+  customerio-reactnative: f630edaa378fcdf050cf259c1ec74137803b5492
+  CustomerIOCommon: f1c75510d4e976f971963813b663bc3d179b119b
+  CustomerIODataPipelines: 42476538f6847568302d9c78fd9a39e75fb38202
+  CustomerIOMessagingInApp: 9b7b72543b857ff93dd846812c9b5dffa2106cb4
+  CustomerIOMessagingInbox: 8bb1cddccf3985741e2a064d5c0de0a0af88f61a
+  CustomerIOMessagingPush: 5e1159231a9b4c34a1cc8efd2e35714ab832cce4
+  CustomerIOTrackingMigration: da632080b0d01d231ca9f9772104d222ad484964
   EXApplication: 1e98d4b1dccdf30627f92917f4b2c5a53c330e5f
   EXAV: b60fcf142fae6684d295bc28cd7cfcb3335570ea
   EXConstants: fce59a631a06c4151602843667f7cfe35f81e271
@@ -3016,6 +3123,9 @@ SPEC CHECKSUMS:
   GoogleDataTransport: a24e58982ab3ba2f64d79613e027fe7f57e88539
   GoogleUtilities: 766ace00c6b10d8148408f329d10c4f051931850
   hermes-engine: 9f4dfe93326146a1c99eb535b1cb0b857a3cd172
+  Jist: accb689dad1cdd0772ab2760d0026b175610437d
+  JSONSafeEncoding: 54722ebc4fe1482e3e60a8450e1287481e32dd8b
+  LDSwiftEventSource: af4116f937207903b731cf2793365cb3cb9f069d
   libavif: 5f8e715bea24debec477006f21ef9e95432e254d
   libdav1d: 23581a4d8ec811ff171ed5e2e05cd27bad64c39f
   libwebp: af5937a13536ef73f3784d69cc342b98961acf33
@@ -3107,6 +3217,7 @@ SPEC CHECKSUMS:
   SDWebImageSVGCoder: 15a300a97ec1c8ac958f009c02220ac0402e936c
   SDWebImageWebPCoder: e38c0a70396191361d60c092933e22c20d5b1380
   Sentry: b3ec44d01708fce73f99b544beb57e890eca4406
+  Sovran: 117d186f9e9cd47a231ee48dace5cd064a4b8ec8
   UMAppLoader: 145337733539f9af9b3dd97eeaa7f3bd97cacb23
   Yoga: 5934998fbeaef7845dbf698f698518695ab4cd1a
 
