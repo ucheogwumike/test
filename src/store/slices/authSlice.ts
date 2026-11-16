@@ -8,6 +8,8 @@ import { isTokenExpired } from '../../utils/jwt';
 import { scrubDevice, type ScrubResult } from '../../lib/deviceScrub';
 import { logAppsFlyerEvent, AFInAppEventType } from '../../lib/appsflyer';
 import { capture, identifyUser, resetUser } from '../../lib/analytics/posthog';
+import { identifyCioUser, trackCio, clearCioUser } from '../../lib/customerio';
+import { identifySentryUser } from '../../lib/sentry';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import apiClient from '../../api/client';
 
@@ -155,6 +157,8 @@ export const hydrateAuth = createAsyncThunk(
     }
 
     identifyUser(user);
+    identifyCioUser(user);
+    identifySentryUser(user);
 
     // One-time, best-effort: re-write pre-existing tokens so the background
     // presence check-in can still read them on a locked device. See
@@ -224,6 +228,8 @@ export const login = createAsyncThunk<
         setupComplete = hasRegistrationStat(profile);
       } catch {}
       identifyUser(result.user);
+      identifyCioUser(result.user);
+      identifySentryUser(result.user);
       return { ...result, setupComplete };
     } catch (error: any) {
       return rejectWithValue(
@@ -291,7 +297,10 @@ export const verifyCode = createAsyncThunk<
       // email code, so this is registration completing, not a login.
       logAppsFlyerEvent(AFInAppEventType.COMPLETE_REGISTRATION);
       identifyUser(user, { signup_date: user.created_at ?? null, signup_method: 'email' });
+      identifyCioUser(user);
+      identifySentryUser(user);
       capture('signup_completed', { method: 'email' });
+      trackCio('signup_completed', { method: 'email' });
       capture('email_verified', {
         time_to_verify_sec: registerStartedAt ? Math.round((Date.now() - registerStartedAt) / 1000) : null,
       });
@@ -457,9 +466,12 @@ export const loginWithGoogle = createAsyncThunk<
       if (!setupComplete) {
         identifyUser(user, { signup_date: user.created_at ?? null, signup_method: 'google' });
         capture('signup_completed', { method: 'google' });
+        trackCio('signup_completed', { method: 'google' });
       } else {
         identifyUser(user);
       }
+      identifyCioUser(user);
+      identifySentryUser(user);
       return { token, session_id: sessionId ?? '', expires_in: 0, user, setupComplete };
     } catch (error: any) {
       logAuthRequestFailure('Google sign-in (getProfile)', error);
@@ -548,9 +560,12 @@ export const loginWithApple = createAsyncThunk<
       if (!setupComplete) {
         identifyUser(user, { signup_date: user.created_at ?? null, signup_method: 'apple' });
         capture('signup_completed', { method: 'apple' });
+        trackCio('signup_completed', { method: 'apple' });
       } else {
         identifyUser(user);
       }
+      identifyCioUser(user);
+      identifySentryUser(user);
       return { token, session_id: sessionId ?? '', expires_in: 0, user, setupComplete };
     } catch (error: any) {
       logAuthRequestFailure('Apple sign-in (getProfile)', error);
@@ -571,6 +586,8 @@ export const logout = createAsyncThunk(
     clearAuthHeader();
     await secureStore.clearAuth().catch(() => {});
     resetUser();
+    clearCioUser();
+    identifySentryUser(null);
     // Best-effort server-side logout; don't await/block the UI on it.
     if (token) authApi.logout(token).catch(() => {});
   },
@@ -632,6 +649,8 @@ export const finalizeAccountDeletion = createAsyncThunk<ScrubResult, void>(
       result = { revoked: [], needsManual: [] };
     }
     resetUser();
+    clearCioUser();
+    identifySentryUser(null);
     dispatch(accountDeleted());
     return result;
   },

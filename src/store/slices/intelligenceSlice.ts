@@ -2,6 +2,11 @@ import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { intelligenceApi } from '../../api/intelligence';
 import { chatSessionStore } from '../../lib/chatSession';
 import { captureFirstOnce } from '../../lib/analytics/posthog';
+import { Sentry } from '../../lib/sentry';
+
+// Above this, a reply isn't broken, just slow enough to be worth tracking
+// against product's "time to first word" expectations for the AI chat.
+const SLOW_REPLY_MS = 15_000;
 import type { IntelligenceResponse } from '../../types/api';
 
 // Ephemeral, in-memory only — just enough to compute first_ai_response_received's
@@ -59,8 +64,25 @@ export const sendMessage = createAsyncThunk<
     try {
       const { data } = await intelligenceApi.sendMessage(message, user_id, chat_session_id);
       console.log('[Reviel] response:', JSON.stringify(data, null, 2));
+      const latencyMs = Date.now() - startedAt;
       if (!silent) {
-        captureFirstOnce('first_ai_response_received', user_id, { latency_ms: Date.now() - startedAt });
+        captureFirstOnce('first_ai_response_received', user_id, { latency_ms: latencyMs });
+      }
+      // The request succeeded (200) but there's nothing to show — the #1
+      // failure mode product cares about, and invisible unless flagged here:
+      // axios never throws for this, so the generic API-failure net can't see it.
+      if (!data?.message) {
+        Sentry.captureMessage('AI chat returned an empty reply', {
+          level: 'warning',
+          tags: { feature: 'ai_chat' },
+          extra: { latency_ms: latencyMs, message_length: message.length, has_chat_session: !!chat_session_id },
+        });
+      } else if (latencyMs > SLOW_REPLY_MS) {
+        Sentry.captureMessage('AI chat reply was slow', {
+          level: 'info',
+          tags: { feature: 'ai_chat' },
+          extra: { latency_ms: latencyMs },
+        });
       }
       return data;
     } catch (e: any) {

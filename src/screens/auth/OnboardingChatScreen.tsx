@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, BackHandler, Keyboard, KeyboardAvoidingView, LayoutChangeEvent, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Animated, BackHandler, Keyboard, KeyboardAvoidingView, LayoutChangeEvent, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ConfirmModal from '../../components/ConfirmModal';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
@@ -13,15 +12,13 @@ import { capture, markOnboardingStartedIfNeeded } from '../../lib/analytics/post
 import NeedHelpButton from '../../components/onboarding/NeedHelpButton';
 import { BreathingPause } from '../../components/onboarding/BreathingPause';
 import { ReadingStory } from '../../components/onboarding/ReadingStory';
-import { Member, MemberPhotoStory, TestimonialBackdrop } from '../../components/onboarding/MemberPhotoStory';
 import { SHOW_UP_CHOICES } from '../../components/onboarding/storyData';
 import { isQuestionAnswered } from '../../components/onboarding/answerGates';
 import {
   Area, Bubble, buzz, Chip, Cta, EASE_SRC, FadeTo, Logo, Opt, Rise, s as k, SceneBackground, SceneTone, Skip, T, TypeText, useFit, useLater, useReduce, Scene, qz,
 } from '../../components/onboarding/kit';
-import { CountUp, StatOrb, StressWave, Threads, Track } from '../../components/onboarding/visuals';
+import { CountUp, DayCircle, DotGrid, Ring, StatOrb, StressWave, Threads, Track } from '../../components/onboarding/visuals';
 import { QuestionnaireAtmosphere } from '../../components/onboarding/QuestionnaireAtmosphere';
-import { preloadTestimonialPortraits, testimonialsReady, TESTIMONIAL_PHOTOS } from '../../components/onboarding/testimonialPortraits';
 import type { OnboardingChatScreenProps } from '../../types/navigation';
 import type { OnboardingReflection } from '../../types/api';
 
@@ -30,8 +27,11 @@ import type { OnboardingReflection } from '../../types/api';
  * in src/components/onboarding/{kit,visuals,...}. This screen keeps the app's own
  * React Navigation + auth wiring: it does not call any backend API — answers are
  * kept in memory. Runs fully unauthenticated, start to finish (through
- * proof-one) — account creation happens afterward, at SignUpScreen (see
- * finish() below), not mid-questionnaire. */
+ * reading) — account creation happens afterward, at SignUpScreen (see
+ * finish() below), not mid-questionnaire. There's no testimonial screen
+ * before signup anymore: both testimonial pairs (Maya/Daniel, then
+ * optionally Emily/Priya) now show together at the end of Part Two, after
+ * the account already exists — see PostOnboardingChatScreen.tsx's proof-two. */
 
 export type A = {
   name: string; cope: string[]; copeTxt: string; trig: string[]; trigTxt: string; wish: string[]; show: string[];
@@ -44,9 +44,14 @@ const EMPTY: A = {
 // 'corner' (who to reach out to) was dropped — Part Two's reachOutContact
 // step already lets people add a real contact via the device picker, so
 // asking again here with a manual name/phone form was redundant.
-const STEP_IDS = ['name', 'cope', 'trigger', 'stat-76', 'wish', 'show-up', 'stat-ai', 'notice', 'become', 'breathing', 'reading', 'proof-one'] as const;
+//
+// 'stat-ai'/'stat-46'/'stat-3' are no longer their own forced steps — all
+// three (plus the AI stat) now live behind Stat76's optional "See more
+// metrics" modal below, so curious users can see them without everyone
+// having to sit through all four research interludes back to back.
+const STEP_IDS = ['name', 'cope', 'trigger', 'stat-76', 'wish', 'show-up', 'notice', 'become', 'breathing', 'reading'] as const;
 type StepId = typeof STEP_IDS[number];
-const TONE: Partial<Record<StepId, SceneTone>> = { 'stat-76': 'stat', 'stat-ai': 'statb', 'proof-one': 'proof' };
+const TONE: Partial<Record<StepId, SceneTone>> = { 'stat-76': 'stat' };
 
 /** What each step actually shows, for PostHog's step_label — the engineering
  * step_name/step_index above stay the stable identifiers; this just makes a
@@ -58,12 +63,10 @@ const STEP_LABELS: Record<StepId, string> = {
   'stat-76': 'Research stat: 76% had a physical symptom of stress in the past month',
   wish: "When you're stressed, what do you wish someone would do for you?",
   'show-up': 'How do you want me to show up for you?',
-  'stat-ai': 'Research stat: AI and mental health',
   notice: "How good are you at noticing when you're not okay?",
   become: "Who do you become when you're overwhelmed?",
   breathing: 'Breathing pause',
   reading: 'Your Reviel profile reading',
-  'proof-one': 'Testimonial proof',
 };
 
 const COPE = ['Talk to someone', 'Disappear for a while', 'Keep myself busy', 'Sleep it off', "Pretend I'm fine", 'Something else'];
@@ -144,7 +147,9 @@ type Ctx = {
   onReadDone?: () => void;
 };
 
-function TopBar({ count, back, busy }: { count?: string; back?: () => void; busy?: boolean }) {
+function TopBar({ count, back, onSkip, busy, skipLabel = 'Skip', skipAccessibilityLabel }: {
+  count?: string; back?: () => void; onSkip?: () => void; busy?: boolean; skipLabel?: string; skipAccessibilityLabel?: string;
+}) {
   return (
     <Rise d={0} style={k.bar}>
       <View style={st.barSide}>
@@ -154,7 +159,15 @@ function TopBar({ count, back, busy }: { count?: string; back?: () => void; busy
       </View>
       <View style={st.barCenter}><Logo /></View>
       <View style={[st.barSide, { alignItems: 'flex-end' }]}>
-        <Text numberOfLines={1} maxFontSizeMultiplier={1.4} accessibilityLabel={count ? `Question ${count}` : undefined} style={st.count}>{count ?? ''}</Text>
+        {onSkip ? (
+          <Pressable testID="onboarding-header-skip" accessibilityRole="button" accessibilityLabel={skipAccessibilityLabel ?? (skipLabel === 'Cancel' ? 'Cancel viewing more metrics' : 'Skip this screen')}
+            disabled={busy} accessibilityState={{ disabled: !!busy }} onPress={onSkip}
+            style={({ pressed }) => [st.headerSkip, { opacity: busy ? 0.4 : pressed ? 0.65 : 1 }]}>
+            <Text style={st.headerSkipText}>{skipLabel}</Text>
+          </Pressable>
+        ) : (
+          <Text numberOfLines={1} maxFontSizeMultiplier={1.4} accessibilityLabel={count ? `Question ${count}` : undefined} style={st.count}>{count ?? ''}</Text>
+        )}
       </View>
     </Rise>
   );
@@ -276,18 +289,60 @@ function Stat76({ c }: { c: Ctx }) {
   const reduce = useReduce();
   const { later } = useLater();
   const [run, setRun] = useState(0);
+  const [showMoreMetrics, setShowMoreMetrics] = useState(false);
+  const [metricPage, setMetricPage] = useState(0);
   useEffect(() => { if (!reduce) later(() => setRun(1), 700); }, [later, reduce]);
   return (
     <>
-      <TopBar back={c.back} />
+      <TopBar back={c.back} onSkip={c.skip} />
       <Rise d={0.2} style={st.statEb}><Text style={[k.eyebrow, { opacity: 1, color: T.gold }]}>What the research says</Text></Rise>
       <Rise d={0.35} style={{ marginTop: c.fit.v(14) }}><StatOrb size={Math.round(150 * Math.max(0.72, c.fit.k))} label="76 percent"><CountUp key={run} to={76} ms={1500} start={run > 0 || reduce} style={[st.orbNum, { fontSize: 46 * Math.max(0.75, c.fit.k) }]} /></StatOrb></Rise>
       <Rise d={0.5}><Text style={k.statT}>of U.S. adults had at least one physical symptom of stress in the past month.</Text></Rise>
       <Rise d={0.7}><Text style={k.statS}>The most common were headache, fatigue, and changes in how they slept.</Text></Rise>
       <Rise d={1.6} style={[k.card, { marginTop: c.fit.v(22), backgroundColor: 'rgba(233,174,92,0.08)', borderColor: 'rgba(233,174,92,0.35)' }]}><Text style={k.cardText}>Stress arrives in the body first. Usually before anyone names it.</Text></Rise>
       <Rise d={1.8}><Text style={k.cite}>American Psychological Association, <Text style={{ fontStyle: 'italic' }}>Stress in America</Text>, 2022. 3,192 U.S. adults.</Text></Rise>
+      <Pressable
+        testID="onboarding-see-more-metrics"
+        accessibilityRole="button"
+        accessibilityLabel="See more metrics"
+        accessibilityHint="Opens the other research interludes in a full-screen view"
+        onPress={() => { setMetricPage(0); setShowMoreMetrics(true); }}
+        style={({ pressed }) => [{ alignSelf: 'center', minHeight: 48, justifyContent: 'center', paddingHorizontal: 18, marginTop: 12, borderRadius: 24, borderWidth: 1, borderColor: 'rgba(233,174,92,0.7)', backgroundColor: 'rgba(233,174,92,0.12)' }, pressed && { opacity: 0.8 }]}
+      >
+        <Text style={{ color: T.gold, fontFamily: T.sansSemi, fontSize: 15 }}>See more metrics</Text>
+      </Pressable>
+      <MoreMetricsModal c={c} visible={showMoreMetrics} page={metricPage} onPage={setMetricPage} onClose={() => setShowMoreMetrics(false)} />
       <Foot c={c} skip={false} d={1.9} />
     </>
+  );
+}
+
+/** An optional detour: closing it never advances onboarding or changes answers. */
+function MoreMetricsModal({ c, visible, page, onPage, onClose }: {
+  c: Ctx; visible: boolean; page: number; onPage: (page: number) => void; onClose: () => void;
+}) {
+  const reduce = useReduce();
+  const insets = useSafeAreaInsets();
+  const Metric = [StatAI, Stat46, Stat3][page];
+  return (
+    <Modal visible={visible} animationType={reduce ? 'none' : 'slide'} presentationStyle="fullScreen" statusBarTranslucent onRequestClose={onClose}>
+      <View testID="onboarding-more-metrics-modal" accessibilityViewIsModal style={st.screen}>
+        <SceneBackground tone="stat" />
+        <StatusBar style="light" />
+        <View style={{ paddingTop: Math.max(insets.top, Platform.OS === 'web' ? 67 : 0) + c.fit.v(8) }}>
+          <TopBar back={() => (page > 0 ? onPage(page - 1) : onClose())} onSkip={onClose} skipLabel="Cancel" />
+        </View>
+        <Rise key={page} d={0} style={{ flex: 1, minHeight: 0 }}>
+          <ScrollView testID="onboarding-more-metrics-page" showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1, paddingBottom: 16 }}>
+            <Metric c={c} />
+          </ScrollView>
+        </Rise>
+        <View style={[k.foot, { marginTop: 0, paddingTop: 10, paddingBottom: Math.max(insets.bottom, Platform.OS === 'web' ? 34 : 12) }]}>
+          <Text accessibilityLiveRegion="polite" style={[k.fine, { marginBottom: 10 }]}>Metric {page + 1} of 3</Text>
+          <Cta testID="onboarding-more-metrics-next" label={page === 2 ? 'Done' : 'Next'} onPress={() => (page === 2 ? onClose() : onPage(page + 1))} />
+        </View>
+      </View>
+    </Modal>
   );
 }
 
@@ -339,7 +394,7 @@ function ShowUpStep({ c }: { c: Ctx }) {
   );
 }
 
-/* ── 07 stat AI ────────────────────────────────────────────────────────── */
+/* ── stat AI (modal page 1) ───────────────────────────────────────────── */
 function StatAI({ c }: { c: Ctx }) {
   const reduce = useReduce();
   const { later } = useLater();
@@ -348,7 +403,6 @@ function StatAI({ c }: { c: Ctx }) {
   const sz = Math.max(0.8, c.fit.k);
   return (
     <>
-      <TopBar back={c.back} />
       <Rise d={0.25} style={{ marginTop: c.fit.v(20) }}><StatOrb size={Math.round(132 * Math.max(0.72, c.fit.k))} label="27 percent"><CountUp to={27} start={s1} style={[st.orbNum, { fontSize: 42 * sz }]} /></StatOrb></Rise>
       <Rise d={0.4}><Text style={k.statT}>of people who use AI have already brought something about their mental health to it.</Text></Rise>
       <Rise d={0.5}><Track pct={27} color={T.gold} start={s1} /></Rise>
@@ -358,7 +412,65 @@ function StatAI({ c }: { c: Ctx }) {
       <Rise d={1.3}><Track pct={40} color="rgba(255,255,255,0.7)" start={s2} /></Rise>
       <Rise d={2.2} style={[k.card, { marginTop: c.fit.v(22) }]}><TypeText text="Most of that happens in a blank chat that starts over every time. You've been telling me who you are. I don't start over." delay={2500} style={k.cardText} /></Rise>
       <Rise d={2.3}><Text style={k.cite}>Bodner, Lim, Siddals, Goldberg & Torous, <Text style={{ fontStyle: 'italic' }}>npj Digital Public Health</Text>, 2026. Estimate across 19 surveys of AI users.</Text></Rise>
-      <Foot c={c} skip={false} d={2.4} />
+    </>
+  );
+}
+
+/* ── stat 46 (modal page 2) ───────────────────────────────────────────── */
+function Stat46({ c }: { c: Ctx }) {
+  const reduce = useReduce();
+  const { later } = useLater();
+  const [a1, setA1] = useState(reduce); const [a2, setA2] = useState(reduce); const [days, setDays] = useState(reduce ? 5 : 0);
+  useEffect(() => {
+    if (reduce) return;
+    later(() => setA1(true), 500); later(() => setA2(true), 1400);
+    for (let i = 0; i < 5; i++) later(() => { setDays(i + 1); buzz('select'); }, 1700 + i * 150);
+  }, [later, reduce]);
+  return (
+    <>
+      <Rise d={0.2} style={{ marginTop: c.fit.v(18) }}><StatOrb size={Math.round(150 * Math.max(0.72, c.fit.k))} color="#2f5b73" ring={T.gold} label="46 percent"><Ring pct={0.46} start={a1} size={Math.round(136 * Math.max(0.72, c.fit.k))} /></StatOrb></Rise>
+      <Rise d={0.4}><Text style={k.statT}>of Americans now own a health wearable.</Text></Rise>
+      <Rise d={0.5}><View style={[k.divider, { marginTop: c.fit.v(26) }]} /></Rise>
+      <Rise d={1.1} style={{ marginTop: c.fit.v(14) }}><StatOrb size={Math.round(112 * Math.max(0.72, c.fit.k))} label="83 percent"><CountUp to={83} start={a2} style={[st.orbNum, { fontSize: 36 * Math.max(0.75, c.fit.k) }]} /></StatOrb></Rise>
+      <Rise d={1.2}><Text style={k.statT}>wear it five or more days a week.</Text></Rise>
+      <Rise d={1.3} style={{ flexDirection: 'row', justifyContent: 'center', gap: 6, marginTop: 16 }}>
+        {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => <DayCircle key={i} label={d} on={days > i} />)}
+      </Rise>
+      <Rise d={2.3} style={[k.card, { marginTop: c.fit.v(22) }]}><Text style={k.cardText}>A number can tell you what changed. It can't tell you what changed it.</Text></Rise>
+      <Rise d={2.4}><Text style={k.cite}>Rock Health, <Text style={{ fontStyle: 'italic' }}>Consumer Adoption of Digital Health</Text>, 2025 survey. About 8,000 respondents.</Text></Rise>
+    </>
+  );
+}
+
+/* ── stat 3.3 (modal page 3) ──────────────────────────────────────────── */
+function Stat3({ c }: { c: Ctx }) {
+  const reduce = useReduce();
+  const { later } = useLater();
+  const order = useMemo(() => { const keep = new Set([7, 48, 83]); return Array.from({ length: 100 }, (_, i) => i).filter((i) => !keep.has(i)).sort(() => Math.random() - 0.5); }, []);
+  const [day, setDay] = useState(reduce ? 30 : 0);
+  const [z, setZ] = useState(reduce);
+  useEffect(() => {
+    if (reduce) return;
+    for (let d = 1; d <= 30; d++) later(() => setDay(d), 600 + d * 70);
+    later(() => setZ(true), 3000);
+  }, [later, reduce]);
+  const upto = day ? Math.round(97 * (1 - Math.pow(1 - day / 30, 2.2))) : 0;
+  const gone = useMemo(() => new Set(order.slice(0, upto)), [order, upto]);
+  const dots = useMemo(() => Array.from({ length: 100 }, (_, i) => (gone.has(i) ? 'gone' : 'lit') as 'gone' | 'lit'), [gone]);
+  const sz = Math.max(0.8, c.fit.k);
+  return (
+    <>
+      <Rise d={0.25} style={{ marginTop: c.fit.v(14) }}><StatOrb size={Math.round(140 * Math.max(0.72, c.fit.k))} label="3.3 percent"><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.65} style={[st.orbNum, { fontSize: 38 * sz }]}>{day === 30 ? '3.3%' : `${100 - upto}%`}</Text></StatOrb></Rise>
+      <Rise d={0.35}><Text style={[k.statT, { fontSize: 18 }]}>of people are still opening a mental health app 30 days after they installed it.</Text></Rise>
+      <Rise d={0.45}><DotGrid state={dots} /></Rise>
+      <Rise d={0.45}><Text style={{ textAlign: 'center', color: '#fff', fontSize: 12, letterSpacing: 1.5, opacity: 0.7, marginTop: 8, fontFamily: T.sans, fontVariant: ['tabular-nums'] }}>DAY {Math.max(1, day)}</Text></Rise>
+      <Rise d={0.5}><View style={[k.divider, { marginTop: c.fit.v(18) }]} /></Rise>
+      <FadeTo on={z} duration={900} pointerEvents="none">
+        <View style={{ marginTop: c.fit.v(12) }}><StatOrb size={Math.round(100 * Math.max(0.72, c.fit.k))} color="#d8e6ec" label="0 percent"><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.65} style={[st.orbNum, { fontSize: 34 * sz }]}>0%</Text></StatOrb></View>
+        <Text style={[k.statT, { fontSize: 18, marginTop: 8 }]}>is the median for breathing-exercise apps.</Text>
+      </FadeTo>
+      <Rise d={3.4} style={[k.card, { marginTop: c.fit.v(22) }]}><Text style={[k.cardText, { fontSize: 15 }]}>Not because people stopped caring. Because something you have to remember to open can't notice anything on its own.</Text></Rise>
+      <Rise d={3.5}><Text style={k.cite}>Baumel, Muench, Edan & Kane, <Text style={{ fontStyle: 'italic' }}>Journal of Medical Internet Research</Text>, 2019. Median 30-day retention across mental health apps.</Text></Rise>
     </>
   );
 }
@@ -431,26 +543,6 @@ function ReadingStep({ c }: { c: Ctx }) {
   );
 }
 
-/* ── 13 proof-one: two-person portrait collage ──────────────────────────── */
-const MAYA: Member = { key: 'maya', name: 'Maya', age: 34, role: 'Hospital administrator', photo: TESTIMONIAL_PHOTOS.maya,
-  quote: "I thought I was tired because of work. Reviel showed me it was the two nights a week I wasn't sleeping after my late shifts. I had never put those together." };
-const DANIEL: Member = { key: 'daniel', name: 'Daniel', age: 41, role: 'Shift supervisor', photo: TESTIMONIAL_PHOTOS.daniel,
-  quote: 'I used to find out I was burnt out on the Friday. Now I see it coming on the Tuesday.' };
-function ProofOne({ c }: { c: Ctx }) {
-  const fs = c.fit.k < 0.85 ? 32 : 38;
-  return (
-    <>
-      <TopBar back={c.back} />
-      <View style={{ marginTop: c.fit.v(10), marginBottom: c.fit.v(16), paddingHorizontal: 24 }}>
-        <Text accessibilityRole="header" maxFontSizeMultiplier={1.2} style={[st.proofH, { fontSize: fs, lineHeight: fs * 1.06 }]}>
-          You don&rsquo;t have to{'\n'}<Text style={st.proofHi}>carry it alone</Text>
-        </Text>
-      </View>
-      <MemberPhotoStory members={[MAYA, DANIEL]} width={c.fit.width} />
-    </>
-  );
-}
-
 /* ── screen ────────────────────────────────────────────────────────────── */
 export default function OnboardingChatScreen({ navigation }: OnboardingChatScreenProps) {
   const insets = useSafeAreaInsets();
@@ -470,18 +562,10 @@ export default function OnboardingChatScreen({ navigation }: OnboardingChatScree
   const [a, setA] = useState<A>(EMPTY);
   const [scenes, setScenes] = useState<{ idx: number; dir: 1 | -1; leaving: boolean }[]>([{ idx: 0, dir: 1, leaving: false }]);
   const [busy, setBusy] = useState(false);
-  const [portraitsReady, setPortraitsReady] = useState(testimonialsReady);
-  const [portraitError, setPortraitError] = useState(false);
-  useEffect(() => {
-    let active = true;
-    void preloadTestimonialPortraits().then(() => { if (active) setPortraitsReady(true); }).catch(() => { if (active) setPortraitError(true); });
-    return () => { active = false; };
-  }, []);
   const busyRef = useRef(false);
   const [readTouched, setReadTouched] = useState(false);
   const [readDone, setReadDone] = useState(false);
   const [quitModalVisible, setQuitModalVisible] = useState(false);
-  const [portraitLoadErrorVisible, setPortraitLoadErrorVisible] = useState(false);
   const id = STEP_IDS[idx];
 
   const trackingLabel = `Q${idx + 1}: ${STEP_LABELS[id]}`;
@@ -502,13 +586,6 @@ export default function OnboardingChatScreen({ navigation }: OnboardingChatScree
   }, [dispatch, id, idx, navigation, token]);
 
   const go = (n: number, d: 1 | -1) => {
-    if (STEP_IDS[n] === 'proof-one' && !testimonialsReady()) {
-      busyRef.current = true; setBusy(true);
-      void preloadTestimonialPortraits().then(() => { setPortraitsReady(true); go(n, d); })
-        .catch(() => setPortraitLoadErrorVisible(true))
-        .finally(() => { busyRef.current = false; setBusy(false); });
-      return;
-    }
     Keyboard.dismiss();
     setScenes((list) => [...list.filter((x) => !x.leaving && x.idx !== n).map((x) => ({ ...x, leaving: true, dir: d })), { idx: n, dir: d, leaving: false }]);
     if (STEP_IDS[n] === 'reading') { setReadTouched(false); setReadDone(false); }
@@ -567,40 +644,12 @@ export default function OnboardingChatScreen({ navigation }: OnboardingChatScree
       case 'stat-76': return <Stat76 c={c} />;
       case 'wish': return <WishStep c={c} />;
       case 'show-up': return <ShowUpStep c={c} />;
-      case 'stat-ai': return <StatAI c={c} />;
       case 'notice': return <NoticeStep c={c} />;
       case 'become': return <BecomeStep c={c} />;
       case 'breathing': return <BreathingStep c={c} active={!leaving && id === 'breathing'} />;
       case 'reading': return <ReadingStep c={c} />;
-      case 'proof-one': return <ProofOne c={c} />;
     }
   };
-
-  if (id === 'proof-one' && !portraitsReady) {
-    return (
-      <View style={[st.screen, { alignItems: 'center', justifyContent: 'center', gap: 18 }]}>
-        <Text style={k.cardText}>{portraitError ? 'The portraits could not load.' : 'Preparing your stories…'}</Text>
-        {portraitError ? (
-          <Pressable accessibilityRole="button" style={k.skip} onPress={() => {
-            setPortraitError(false);
-            void preloadTestimonialPortraits().then(() => setPortraitsReady(true)).catch(() => setPortraitError(true));
-          }}>
-            <Text style={k.skipText}>Try again</Text>
-          </Pressable>
-        ) : null}
-        <ConfirmModal
-          visible={quitModalVisible}
-          title="Exit onboarding?"
-          message="What you've answered so far won't be saved."
-          buttons={[
-            { label: 'Keep going', variant: 'cancel' },
-            { label: 'Exit', variant: 'destructive', onPress: confirmQuit },
-          ]}
-          onRequestClose={() => setQuitModalVisible(false)}
-        />
-      </View>
-    );
-  }
 
   return (
     <View style={st.screen}>
@@ -610,28 +659,15 @@ export default function OnboardingChatScreen({ navigation }: OnboardingChatScree
         <Scene key={sc.idx} leaving={sc.leaving} dir={sc.dir} onGone={() => setScenes((l) => l.filter((x) => x !== sc && !(x.idx === sc.idx && x.leaving)))}>
           <View testID={sc.leaving ? undefined : 'onboarding-step'} style={{ flex: 1 }}>
             <SceneBackground tone={TONE[STEP_IDS[sc.idx]] ?? 'base'} />
-            {STEP_IDS[sc.idx] === 'proof-one' ? <TestimonialBackdrop /> : null}
             {STEP_IDS[sc.idx] === 'reading' ? <View style={{ paddingTop: insets.top + fit.v(8) }}><TopBar back={c.back} busy={busy} /></View> : null}
-            {STEP_IDS[sc.idx] === 'proof-one' ? (
-              <>
-                <View testID="onboarding-testimonial-fixed-content" style={{ flex: 1, minHeight: 0, paddingTop: insets.top + fit.v(8) }}>
-                  {render(STEP_IDS[sc.idx], sc.leaving)}
-                </View>
-                <View testID="onboarding-testimonial-sticky-cta" style={[st.sticky, { overflow: 'hidden', paddingBottom: Math.max(insets.bottom, 12) + 6 }]}>
-                  <BlurView pointerEvents="none" intensity={30} tint="dark" style={StyleSheet.absoluteFill} />
-                  <Cta label="Continue" onPress={c.next} wait={c.busy} />
-                </View>
-              </>
-            ) : (
-              <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-                <ScrollView ref={STEP_IDS[sc.idx] === 'reading' && !sc.leaving ? readingScroll : undefined} style={{ flex: 1 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
-                  onTouchStart={STEP_IDS[sc.idx] === 'reading' && !sc.leaving && !readTouched ? () => setReadTouched(true) : undefined}
-                  onScrollBeginDrag={STEP_IDS[sc.idx] === 'reading' && !sc.leaving && !readTouched ? () => setReadTouched(true) : undefined}
-                  contentContainerStyle={{ flexGrow: 1, paddingTop: STEP_IDS[sc.idx] === 'reading' ? fit.v(8) : insets.top + fit.v(8), paddingBottom: Math.max(insets.bottom, 12) + fit.v(14) }}>
-                  {render(STEP_IDS[sc.idx], sc.leaving)}
-                </ScrollView>
-              </KeyboardAvoidingView>
-            )}
+            <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+              <ScrollView ref={STEP_IDS[sc.idx] === 'reading' && !sc.leaving ? readingScroll : undefined} style={{ flex: 1 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
+                onTouchStart={STEP_IDS[sc.idx] === 'reading' && !sc.leaving && !readTouched ? () => setReadTouched(true) : undefined}
+                onScrollBeginDrag={STEP_IDS[sc.idx] === 'reading' && !sc.leaving && !readTouched ? () => setReadTouched(true) : undefined}
+                contentContainerStyle={{ flexGrow: 1, paddingTop: STEP_IDS[sc.idx] === 'reading' ? fit.v(8) : insets.top + fit.v(8), paddingBottom: Math.max(insets.bottom, 12) + fit.v(14) }}>
+                {render(STEP_IDS[sc.idx], sc.leaving)}
+              </ScrollView>
+            </KeyboardAvoidingView>
             {STEP_IDS[sc.idx] === 'reading' && !sc.leaving ? (
               <FadeTo on={readDone} duration={250} pointerEvents={readDone ? 'auto' : 'none'}
                 style={[st.sticky, { paddingBottom: Math.max(insets.bottom, 12) + 6, display: readDone ? 'flex' : 'none' }]}>
@@ -654,13 +690,6 @@ export default function OnboardingChatScreen({ navigation }: OnboardingChatScree
         ]}
         onRequestClose={() => setQuitModalVisible(false)}
       />
-      <ConfirmModal
-        visible={portraitLoadErrorVisible}
-        title="The portraits could not load"
-        message="Please try again."
-        buttons={[{ label: 'OK' }]}
-        onRequestClose={() => setPortraitLoadErrorVisible(false)}
-      />
     </View>
   );
 }
@@ -670,12 +699,12 @@ const st = StyleSheet.create({
   barSide: { width: 76, justifyContent: 'center' },
   barCenter: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   count: { color: '#fff', opacity: 0.85, fontSize: 13, fontFamily: T.sans, fontVariant: ['tabular-nums'], textAlign: 'right' },
+  headerSkip: { minHeight: 44, minWidth: 68, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center', borderRadius: 22, backgroundColor: 'rgba(255,255,255,0.1)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.28)' },
+  headerSkipText: { color: T.ink, fontFamily: T.sansSemi, fontSize: 15 },
   orbNum: { color: '#fff', fontFamily: T.sansSemi, textAlign: 'center', includeFontPadding: false, fontVariant: ['tabular-nums'] },
   readHead: { marginTop: 10, marginHorizontal: 26, color: '#fff', fontFamily: T.serifBold, fontSize: 36, lineHeight: 41 },
   readNote: { color: '#fff', opacity: 0.72, fontFamily: T.sans, fontSize: 14, lineHeight: 21 },
   hello: { textAlign: 'center', fontFamily: T.serifItalic, fontSize: 44, lineHeight: 54, color: T.gold },
   statEb: { flexDirection: 'row', alignItems: 'center', gap: 12, justifyContent: 'center', marginTop: 40 },
-  proofH: { color: '#fff', fontFamily: T.serifBold, textAlign: 'center' },
-  proofHi: { fontFamily: T.serifItalicSemi, color: T.gold },
   sticky: { paddingTop: 12, paddingHorizontal: 16, backgroundColor: 'rgba(13,23,30,0.46)', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.28)' },
 });

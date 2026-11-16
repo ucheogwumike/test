@@ -15,6 +15,7 @@ import type {
   SleepDay, RestingHRDay, StepDayCurve,
 } from '../types/api';
 import { addLocalDays, localDateKey, parseLocalDate, startOfLocalDay } from '../utils/dates';
+import { reportHealthError } from '../lib/sentry';
 
 const HEALTHKIT_READ_TYPES = [
   'HKQuantityTypeIdentifierStepCount',
@@ -34,19 +35,28 @@ const TAG = '[HealthKit]';
 
 export async function checkPermissions(): Promise<boolean> {
   if (!isHealthDataAvailable()) return false;
-  // HealthKit never reveals whether read access was granted or denied — by
-  // design, to protect user privacy — only whether the request prompt has
-  // already been shown. `unnecessary` (already asked) is the closest thing to
-  // "connected" this platform exposes.
-  const status = await getRequestStatusForAuthorization({ toRead: HEALTHKIT_READ_TYPES });
-  console.log(`${TAG} request status=${status} (unnecessary=${AuthorizationRequestStatus.unnecessary})`);
-  return status === AuthorizationRequestStatus.unnecessary;
+  try {
+    // HealthKit never reveals whether read access was granted or denied — by
+    // design, to protect user privacy — only whether the request prompt has
+    // already been shown. `unnecessary` (already asked) is the closest thing to
+    // "connected" this platform exposes.
+    const status = await getRequestStatusForAuthorization({ toRead: HEALTHKIT_READ_TYPES });
+    console.log(`${TAG} request status=${status} (unnecessary=${AuthorizationRequestStatus.unnecessary})`);
+    return status === AuthorizationRequestStatus.unnecessary;
+  } catch (e) {
+    reportHealthError('healthkit', 'permission_check', e);
+    return false;
+  }
 }
 
 export async function requestPermissions(): Promise<void> {
   if (!isHealthDataAvailable()) return;
-  const result = await requestAuthorization({ toRead: [...HEALTHKIT_READ_TYPES, ...HEALTHKIT_EXTRA_READ_TYPES] });
-  console.log(`${TAG} requestAuthorization() -> ${result}`);
+  try {
+    const result = await requestAuthorization({ toRead: [...HEALTHKIT_READ_TYPES, ...HEALTHKIT_EXTRA_READ_TYPES] });
+    console.log(`${TAG} requestAuthorization() -> ${result}`);
+  } catch (e) {
+    reportHealthError('healthkit', 'permission_request', e);
+  }
 }
 
 /**
@@ -100,15 +110,22 @@ export async function readHRV(date: string): Promise<HRVData | null> {
   const { startDate, endDate } = getLocalDayBounds(date);
   console.log(`${TAG} readHRV range=${startDate.toISOString()} -> ${endDate.toISOString()}`);
 
-  const stats = await queryStatisticsForQuantity(
-    'HKQuantityTypeIdentifierHeartRateVariabilitySDNN',
-    ['discreteAverage'],
-    { filter: { date: { startDate, endDate } }, unit: 'ms' },
-  );
-  console.log(`${TAG} readHRV stats=`, JSON.stringify(stats));
+  try {
+    const stats = await queryStatisticsForQuantity(
+      'HKQuantityTypeIdentifierHeartRateVariabilitySDNN',
+      ['discreteAverage'],
+      { filter: { date: { startDate, endDate } }, unit: 'ms' },
+    );
+    console.log(`${TAG} readHRV stats=`, JSON.stringify(stats));
 
-  if (stats.averageQuantity == null) return null;
-  return { date, value: Math.round(stats.averageQuantity.quantity) };
+    if (stats.averageQuantity == null) return null;
+    return { date, value: Math.round(stats.averageQuantity.quantity) };
+  } catch (e) {
+    // Fails silently from the UI's point of view (reads as "no HRV data"),
+    // so this is the only place a real sync failure here is ever visible.
+    reportHealthError('healthkit', 'hrv', e);
+    return null;
+  }
 }
 
 export async function readSteps(days: number = 7): Promise<StepsData | null> {
@@ -117,13 +134,19 @@ export async function readSteps(days: number = 7): Promise<StepsData | null> {
   const { startDate, endDate } = days <= 1 ? getLocalDayBounds(localDateKey()) : rangeFor(days);
   console.log(`${TAG} readSteps range=${startDate.toISOString()} -> ${endDate.toISOString()}`);
 
-  const stats = await queryStatisticsForQuantity(
-    'HKQuantityTypeIdentifierStepCount',
-    ['cumulativeSum'],
-    { filter: { date: { startDate, endDate } }, unit: 'count' },
-  );
-  const total = Math.round(stats.sumQuantity?.quantity ?? 0);
-  console.log(`${TAG} readSteps total=${total}`);
+  let total: number;
+  try {
+    const stats = await queryStatisticsForQuantity(
+      'HKQuantityTypeIdentifierStepCount',
+      ['cumulativeSum'],
+      { filter: { date: { startDate, endDate } }, unit: 'count' },
+    );
+    total = Math.round(stats.sumQuantity?.quantity ?? 0);
+    console.log(`${TAG} readSteps total=${total}`);
+  } catch (e) {
+    reportHealthError('healthkit', 'steps', e);
+    return null;
+  }
 
   // Per-day breakdown for multi-day history (bucketed by local calendar day).
   let daily: DailySteps[] = [];
@@ -144,6 +167,7 @@ export async function readSteps(days: number = 7): Promise<StepsData | null> {
         }));
     } catch (e) {
       console.log(`${TAG} readSteps collection failed`, e);
+      reportHealthError('healthkit', 'steps_daily', e);
     }
   }
 
@@ -172,11 +196,17 @@ export async function readSleep(days: number = 1): Promise<SleepData | null> {
   const { startDate, endDate } = days <= 1 ? rollingRange(24) : rangeFor(days);
   console.log(`${TAG} readSleep range=${startDate.toISOString()} -> ${endDate.toISOString()}`);
 
-  const samples = await queryCategorySamples('HKCategoryTypeIdentifierSleepAnalysis', {
-    filter: { date: { startDate, endDate } },
-    limit: 0,
-  });
-  console.log(`${TAG} readSleep samples=${samples.length}`);
+  let samples;
+  try {
+    samples = await queryCategorySamples('HKCategoryTypeIdentifierSleepAnalysis', {
+      filter: { date: { startDate, endDate } },
+      limit: 0,
+    });
+    console.log(`${TAG} readSleep samples=${samples.length}`);
+  } catch (e) {
+    reportHealthError('healthkit', 'sleep', e);
+    return null;
+  }
 
   if (!samples.length) return null;
 
@@ -216,13 +246,19 @@ export async function readHeartRate(hours: number = 24): Promise<HeartRateData |
   const { startDate, endDate } = rollingRange(hours);
   console.log(`${TAG} readHeartRate range=${startDate.toISOString()} -> ${endDate.toISOString()}`);
 
-  const samples = await queryQuantitySamples('HKQuantityTypeIdentifierHeartRate', {
-    filter: { date: { startDate, endDate } },
-    unit: 'count/min',
-    limit: 0,
-    ascending: true,
-  });
-  console.log(`${TAG} readHeartRate samples=${samples.length}`);
+  let samples;
+  try {
+    samples = await queryQuantitySamples('HKQuantityTypeIdentifierHeartRate', {
+      filter: { date: { startDate, endDate } },
+      unit: 'count/min',
+      limit: 0,
+      ascending: true,
+    });
+    console.log(`${TAG} readHeartRate samples=${samples.length}`);
+  } catch (e) {
+    reportHealthError('healthkit', 'heart_rate', e);
+    return null;
+  }
 
   if (!samples.length) return null;
   const readings = samples.map(s => ({ time: s.startDate.toISOString(), bpm: Math.round(s.quantity) }));

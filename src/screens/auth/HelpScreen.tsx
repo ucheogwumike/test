@@ -13,15 +13,23 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { HelpScreenProps } from '../../types/navigation';
 import colors from '../../constants/colors';
 import { CanelaText, Archivo } from '../../constants/fonts';
+import { Sentry } from '../../lib/sentry';
 
 type Country = 'us' | 'canada' | 'other';
 
+// A crisis helpline that fails to open was previously silent — Linking's own
+// rejection was swallowed with nothing to see later. Treat it as the top
+// alert: this is the one failure Reviel can least afford to have.
 function callNumber(number: string) {
-  Linking.openURL(`tel:${number}`).catch(() => {});
+  Linking.openURL(`tel:${number}`).catch((e) => {
+    Sentry.captureException(e, { level: 'fatal', tags: { feature: 'crisis', action: 'call' } });
+  });
 }
 
 function sendSMS(number: string) {
-  Linking.openURL(`sms:${number}`).catch(() => {});
+  Linking.openURL(`sms:${number}`).catch((e) => {
+    Sentry.captureException(e, { level: 'fatal', tags: { feature: 'crisis', action: 'sms' } });
+  });
 }
 
 export default function HelpScreen({ navigation }: HelpScreenProps) {

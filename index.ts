@@ -1,5 +1,9 @@
 import 'react-native-gesture-handler';
 
+// As early as possible, before anything else can throw.
+import { initSentry } from './src/lib/sentry';
+initSentry();
+
 // Patch Event constants to be writable before React Native's class initializers run
 // (RN 0.81 uses loose-mode Babel transforms that do `Event.NONE = 0` via [[Set]],
 // which fails because the global Event has these as non-writable inherited properties)

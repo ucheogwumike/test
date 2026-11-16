@@ -2,6 +2,14 @@ require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
 
+// Org/project slugs for the Sentry config plugin below (source map upload at
+// native build time) — not secret, safe to default here. The auth token is
+// NEVER read here: it's picked up by Xcode/Gradle's own Sentry build phase
+// from .env.sentry-build-plugin (local builds, gitignored) or SENTRY_AUTH_TOKEN
+// (CI/EAS). See docs/sentry.md.
+const SENTRY_ORG = process.env.SENTRY_ORG || 'your-sentry-org-slug';
+const SENTRY_PROJECT = process.env.SENTRY_PROJECT || 'reviel';
+
 const { withAndroidManifest, withMainActivity, withAppBuildGradle, withProjectBuildGradle, withDangerousMod } = require('@expo/config-plugins');
 
 // Permissions that plugins inject but Reviel does not use.
@@ -577,7 +585,22 @@ module.exports = {
       favicon: './assets/favicon.png',
     },
     plugins: [
+      [
+        '@sentry/react-native/expo',
+        {
+          organization: SENTRY_ORG,
+          project: SENTRY_PROJECT,
+          url: 'https://sentry.io/',
+        },
+      ],
       '@react-native-firebase/app',
+      // Links the native Customer.io SDK (lifecycle email triggers — see
+      // src/lib/customerio.ts). No `config` block: init stays manual in JS so
+      // it can no-op when EXPO_PUBLIC_CUSTOMERIO_CDP_API_KEY isn't set, same
+      // as every other analytics key in this app. Push/in-app messaging are
+      // deliberately not wired up — Firebase/expo-notifications already owns
+      // push end-to-end.
+      'customerio-expo-plugin',
       [
         'expo-notifications',
         {

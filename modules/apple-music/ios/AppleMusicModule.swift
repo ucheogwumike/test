@@ -1,5 +1,6 @@
 import ExpoModulesCore
 import StoreKit
+import MediaPlayer
 
 /**
  * Bridges Apple's MusicKit/StoreKit authorization so the app can obtain a
@@ -55,6 +56,42 @@ public class AppleMusicModule: Module {
           return
         }
         promise.resolve(token)
+      }
+    }
+
+    // Plays an Apple Music catalog track on MPMusicPlayerController's shared
+    // systemMusicPlayer — the same player instance modules/now-playing reads
+    // and controls, so pause/resume/skip and the merge logic in
+    // src/lib/music/playback.ts pick this up automatically once playback
+    // starts, with no extra wiring here.
+    //
+    // Gated by MPMediaLibrary's authorization, NOT SKCloudServiceController's
+    // (requestAuthorization above) — the two are separate per Apple's docs,
+    // same caveat as modules/now-playing/ios/NowPlayingModule.swift.
+    //
+    // setQueue/play don't themselves report "track unplayable" (no
+    // subscription, catalog ID doesn't exist, etc.) — that only surfaces
+    // later via playbackState, so a resolved promise here means the command
+    // was issued, not that audio is confirmed playing. UNTESTED, same
+    // caveat as the rest of this file.
+    AsyncFunction("play") { (catalogId: String, promise: Promise) in
+      func startPlayback() {
+        let player = MPMusicPlayerController.systemMusicPlayer
+        player.setQueue(with: MPMusicPlayerStoreQueueDescriptor(storeIDs: [catalogId]))
+        player.play()
+        promise.resolve(nil)
+      }
+
+      if MPMediaLibrary.authorizationStatus() == .authorized {
+        startPlayback()
+      } else {
+        MPMediaLibrary.requestAuthorization { status in
+          if status == .authorized {
+            startPlayback()
+          } else {
+            promise.reject("ERR_NOT_AUTHORIZED", "Apple Music library access was not granted")
+          }
+        }
       }
     }
   }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 import {
@@ -19,8 +19,21 @@ import AppBackground from './components/AppBackground';
 import { initAppsFlyer } from './src/lib/appsflyer';
 import { PostHogProvider } from 'posthog-react-native';
 import { posthogClient, captureAppFirstOpened } from './src/lib/analytics/posthog';
+import { initCustomerIO } from './src/lib/customerio';
+import { Sentry } from './src/lib/sentry';
 
-export default function App() {
+// Reassuring, generic — never render the actual error/stack to the user, and
+// never let this screen itself depend on anything that could also be broken
+// (fonts, store, navigation) since it renders when any of those already blew up.
+function CrashFallback() {
+  return (
+    <View style={styles.crashFallback}>
+      <Text style={styles.crashFallbackText}>Something went wrong. Please close and reopen Reviel.</Text>
+    </View>
+  );
+}
+
+function App() {
   const [fontsLoaded] = useFonts({
     ...CANELA_FONTS,
     ...FIGTREE_CORMORANT_FONTS,
@@ -39,6 +52,7 @@ export default function App() {
   useEffect(() => {
     initAppsFlyer();
     captureAppFirstOpened();
+    initCustomerIO();
   }, []);
 
   if (!fontsLoaded) return null;
@@ -60,16 +74,38 @@ export default function App() {
   // captureScreens is off: screens are tracked manually from RootNavigator's
   // NavigationContainer instead (see navigation/index.tsx), per PostHog's own
   // guidance for React Navigation v7's state shape.
-  if (!posthogClient) return content;
-  return (
+  const wrapped = !posthogClient ? content : (
     <PostHogProvider client={posthogClient} autocapture={{ captureScreens: false }}>
       {content}
     </PostHogProvider>
   );
+
+  return (
+    <Sentry.ErrorBoundary
+      fallback={<CrashFallback />}
+      beforeCapture={(scope) => scope.setTag('feature', 'app_crash_boundary')}
+    >
+      {wrapped}
+    </Sentry.ErrorBoundary>
+  );
 }
+
+export default Sentry.wrap(App);
 
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+  },
+  crashFallback: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#000',
+    paddingHorizontal: 32,
+  },
+  crashFallbackText: {
+    color: '#fff',
+    fontSize: 16,
+    textAlign: 'center',
   },
 });

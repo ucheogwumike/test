@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, BackHandler, Easing, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Animated, BackHandler, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -14,57 +14,56 @@ import { setOnboardingWizardData } from '../../store/onboardingWizardData';
 import { useOnboardingStepTracking } from '../../hooks/useOnboardingStepTracking';
 import { isQuestionAnswered } from '../../components/onboarding/answerGates';
 import {
-  Area, Bubble, buzz, Chip, Cta, EASE_SRC, FadeTo, Logo, Opt, Rise, s as k, SceneBackground, SceneTone, Skip, T, Scene, useFit, useLater, useReduce,
+  Bubble, buzz, Chip, Cta, EASE_SRC, FadeTo, Logo, Opt, Rise, s as k, SceneBackground, SceneTone, Skip, T, Scene, useFit, useLater, useReduce,
 } from '../../components/onboarding/kit';
 import {
-  CountUp, DayCircle, dayTimeFor, DotGrid, Ring, StatOrb, Tank, tankWords, TimeSky, WatchIcon,
+  dayTimeFor, Tank, tankWords, TimeSky, WatchIcon,
 } from '../../components/onboarding/visuals';
 import { Member, MemberPhotoStory, TestimonialBackdrop } from '../../components/onboarding/MemberPhotoStory';
-import { preloadTestimonialPortraits, testimonialsReady, TESTIMONIAL_PHOTOS } from '../../components/onboarding/testimonialPortraits';
+import {
+  additionalTestimonialsReady, preloadAdditionalTestimonialPortraits, preloadTestimonialPortraits, testimonialsReady, TESTIMONIAL_PHOTOS,
+} from '../../components/onboarding/testimonialPortraits';
 import { QuestionnaireAtmosphere } from '../../components/onboarding/QuestionnaireAtmosphere';
 import type { ReachOutContact } from '../../types/api';
 import type { PostOnboardingChatScreenProps } from '../../types/navigation';
 
 /* Part Two — ported from the Replit "reviel" onboarding's remaining steps
- * (work/tank/sleep/heaviest/hardest + their research interludes and closing
- * ritual). "corner" (the support contact) now lives in Part One, so the old
- * standalone "supportCircle" step is superseded by it. "reachOutContact" has
- * no Replit equivalent — it's this app's device-contact picker for the
- * separate "Reach Out" SOS feature, kept as its own step since dropping it
- * would remove real functionality nothing else replaces. ConnectSourcesScreen
- * used to ask this same question again at the end of the funnel — removed
- * from there as a duplicate; this step is now the only place it's asked and
- * saved (see pickReachOutContact below).
+ * (work/tank/hardest + their research interludes and closing ritual).
+ * "corner" (the support contact) now lives in Part One, so the old
+ * standalone "supportCircle" step is superseded by it. "sleep"/"heaviest"
+ * were dropped as asked questions, and "stat-46"/"stat-3" moved to Part
+ * One's optional "See more metrics" modal (off Stat76) — see
+ * OnboardingChatScreen.tsx. "reachOutContact" has no Replit equivalent —
+ * it's this app's device-contact picker for the separate "Reach Out" SOS
+ * feature, kept as its own step since dropping it would remove real
+ * functionality nothing else replaces. ConnectSourcesScreen used to ask this
+ * same question again at the end of the funnel — removed from there as a
+ * duplicate; this step is now the only place it's asked and saved (see
+ * pickReachOutContact below).
  *
- * TODO(backend): meta_data.user_registration_stat's payload below uses the
- * new field names (work/tank/sleep/heaviest/hardest) — needs confirming
- * against the actual API contract. */
+ * meta_data.user_registration_stat's payload below uses the new field names
+ * (work/tank/hardest) via the original best-guess key names — see finish()
+ * below if the backend's real contract turns out to differ. */
 
-type A = { work: string; energy: number; energyTouched: boolean; sleep: string; heavy: string[]; heavyTxt: string; hardest: string };
-const EMPTY: A = { work: '', energy: 50, energyTouched: false, sleep: '', heavy: [], heavyTxt: '', hardest: '' };
+type A = { work: string; energy: number; energyTouched: boolean; hardest: string };
+const EMPTY: A = { work: '', energy: 50, energyTouched: false, hardest: '' };
 
-const STEP_IDS = ['work', 'tank', 'sleep', 'heaviest', 'stat-46', 'hardest', 'stat-3', 'reachOutContact', 'commit', 'proof-two'] as const;
+const STEP_IDS = ['work', 'tank', 'hardest', 'reachOutContact', 'commit', 'proof-two'] as const;
 type StepId = typeof STEP_IDS[number];
-const TONE: Partial<Record<StepId, SceneTone>> = { 'stat-46': 'statb', 'stat-3': 'statb', 'proof-two': 'proof' };
+const TONE: Partial<Record<StepId, SceneTone>> = { 'proof-two': 'proof' };
 
 /** What each step actually shows, for PostHog's step_label — see the same
  * map in OnboardingChatScreen.tsx for why this exists. */
 const STEP_LABELS: Record<StepId, string> = {
   work: 'What do you spend your days doing?',
   tank: 'Right now, how full is your tank?',
-  sleep: 'How did you sleep last night?',
-  heaviest: "What's sitting heaviest on you right now?",
-  'stat-46': 'Research stat: 46% own a health wearable',
   hardest: 'When are your days usually hardest?',
-  'stat-3': 'Research stat: 3.3% still open a mental health app after 30 days',
   reachOutContact: 'Who should I help you reach when it gets heavy?',
   commit: "Here's what I'll be watching for",
   'proof-two': 'Testimonial proof',
 };
 
 const WORK = ['Night shift nurse', 'Software engineer', 'Family caregiver', 'Retired', 'Shift work', 'Studying'];
-const SLEEP: [string, string][] = [['Well', 'Rested'], ['Okay', "Short, but I'll manage"], ['Poorly', 'Broken, restless'], ['Barely', 'Hardly at all']];
-const HEAVY = ['Work', 'Caregiving', 'Health', 'A relationship', 'Money', "Something I can't name yet"];
 const HARD: [string, string][] = [['Early morning', 'Before 9am'], ['Midday', '9am to 2pm'], ['Evening', 'After 6pm'], ['Overnight', 'When everyone else is asleep'], ['It Varies', 'Different from day to day']];
 
 /* Part-two reflections: each bubble says back the previous answer. */
@@ -75,34 +74,10 @@ function tankBubble(a: A) {
   if (/shift/i.test(w)) return q(`${w}. So there isn't really an off switch in your week. There's just a quieter day.`);
   return q(`${w}. I'll keep that in mind. I won't guess how many days or hours that adds up to.`);
 }
-function sleepBubble(a: A) {
-  if (!a.energyTouched) return q("You skipped the tank, and that's fine. I'll learn it from your week instead.");
-  const e = a.energy;
-  if (e > 40 && e <= 60) return q('Halfway. Not empty, but nothing spare either. That’s a level people run at for years without ever calling it anything.');
-  if (e <= 20) return q('Running on empty. Thank you for saying it plainly. I’ll go gently.');
-  if (e <= 40) return q('Low, and you can feel it. I’ll watch how that moves across your week.');
-  if (e <= 80) return q('Enough for today. Good to know what a steadier level looks like for you.');
-  return q('Full, for now. Good. I’ll learn what keeps it there.');
+function energyBubble(a: A) {
+  if (!a.energyTouched) return q("You passed on the tank, and that's fine. I'll learn it from your week instead.");
+  return q(`${tankWords(a.energy)}. I'll keep that in mind as we learn which hours feel hardest.`);
 }
-function heavyBubble(a: A) {
-  switch (a.sleep) {
-    case 'Well': return q('You slept well. Good to know what a steadier night looks like for you.');
-    case 'Okay': return q("Short, but you'll manage. I'll watch how sleep moves with the rest of your week.");
-    case 'Poorly': return q('Broken sleep. That’s usually the first thing to go and the last thing people mention. I’ll watch how it moves with the rest of your week.');
-    case 'Barely': return q('Barely any sleep. That tends to touch everything else. I’ll watch how it moves with the rest of your week.');
-    default: return q("You skipped sleep, and that's fine. I'll pick it up from your week instead.");
-  }
-}
-function hardBubble(a: A) {
-  const h = a.heavy[0];
-  if (!h && a.heavyTxt.trim()) return q(`“${a.heavyTxt.trim()}”. I'll keep that close.`);
-  if (!h) return q("You left that open, and that's fine. Some weight takes a while to name.");
-  if (h === 'Work') return q('Work, then. I won’t assume that means the job itself. Sometimes it’s the people, sometimes it’s what the job costs everything else.');
-  if (h === "Something I can't name yet") return q("Something you can't name yet. That's allowed. We can find the words later.");
-  return q(`${h}${a.heavy.length > 1 ? ', and more besides' : ''}. I won’t assume I know what that means for you yet.`);
-}
-
-const toggle = (arr: string[], v: string) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
 
 /* ── scene shell ───────────────────────────────────────────────────────── */
 type Ctx = {
@@ -110,7 +85,7 @@ type Ctx = {
   next: () => void; skip: () => void; back: () => void; goNeedHelp: () => void; fit: ReturnType<typeof useFit>; busy: boolean;
 };
 
-function TopBar({ count, back }: { count?: string; back?: () => void }) {
+function TopBar({ count, back, onSkip, busy }: { count?: string; back?: () => void; onSkip?: () => void; busy?: boolean }) {
   return (
     <Rise d={0} style={k.bar}>
       <View style={st.barSide}>
@@ -120,14 +95,22 @@ function TopBar({ count, back }: { count?: string; back?: () => void }) {
       </View>
       <View style={st.barCenter}><Logo /></View>
       <View style={[st.barSide, { alignItems: 'flex-end' }]}>
-        <Text numberOfLines={1} maxFontSizeMultiplier={1.4} accessibilityLabel={count ? `Question ${count}` : undefined} style={st.count}>{count ?? ''}</Text>
+        {onSkip ? (
+          <Pressable testID="onboarding-header-skip" accessibilityRole="button" accessibilityLabel="Skip this screen"
+            disabled={busy} accessibilityState={{ disabled: !!busy }} onPress={onSkip}
+            style={({ pressed }) => [st.headerSkip, { opacity: busy ? 0.4 : pressed ? 0.65 : 1 }]}>
+            <Text style={st.headerSkipText}>Skip</Text>
+          </Pressable>
+        ) : (
+          <Text numberOfLines={1} maxFontSizeMultiplier={1.4} accessibilityLabel={count ? `Question ${count}` : undefined} style={st.count}>{count ?? ''}</Text>
+        )}
       </View>
     </Rise>
   );
 }
 function Foot({ c, label = 'Continue', skip = true, d = 0.6, wait }: { c: Ctx; label?: string; skip?: boolean; d?: number; wait?: boolean }) {
-  const answered = ['work', 'tank', 'sleep', 'heaviest', 'hardest'].includes(c.stepId)
-    ? isQuestionAnswered(c.stepId, { ...c.a, name: '', cope: [], copeTxt: '', trig: [], trigTxt: '', wish: [], show: [], notice: '', noticeTxt: '', become: '', corner: [], contactName: '', contactPhone: '' })
+  const answered = ['work', 'tank', 'hardest'].includes(c.stepId)
+    ? isQuestionAnswered(c.stepId, { ...c.a, name: '', cope: [], copeTxt: '', trig: [], trigTxt: '', wish: [], show: [], notice: '', noticeTxt: '', become: '' })
     : true;
   return (
     <Rise d={d} style={[k.foot, { paddingTop: c.fit.v(16) }]}>
@@ -145,7 +128,7 @@ function WorkStep({ c }: { c: Ctx }) {
   const pick = (v: string) => { c.set('work', picked === v ? '' : v); ref.current?.blur(); Keyboard.dismiss(); };
   return (
     <>
-      <TopBar count="1 of 6" back={c.back} />
+      <TopBar count="1 of 4" back={c.back} />
       <Bubble text={q('I learn how your work looks, so my check-ins land at the right times and stay quiet at the wrong ones. It’s the only thing I use this for.')} />
       <Rise d={0.3}><Text accessibilityRole="header" style={[k.q, { marginTop: c.fit.v(22) }]}>What do you spend your days doing?</Text></Rise>
       <Rise d={0.4}><Text style={k.label}>In your own words</Text></Rise>
@@ -165,7 +148,7 @@ function TankStep({ c }: { c: Ctx }) {
   const h = Math.round(234 * (0.68 + 0.32 * c.fit.k));
   return (
     <>
-      <TopBar count="2 of 6" back={c.back} />
+      <TopBar count="2 of 4" back={c.back} />
       <Bubble text={tankBubble(c.a)} />
       <Rise d={0.3}><Text accessibilityRole="header" style={[k.q, { marginTop: c.fit.v(22) }]}>Right now, how full is your tank?</Text></Rise>
       <Rise d={0.45} style={{ alignItems: 'center', marginTop: c.fit.v(18) }}>
@@ -178,86 +161,12 @@ function TankStep({ c }: { c: Ctx }) {
   );
 }
 
-/* ── sleep ─────────────────────────────────────────────────────────────── */
-function SleepStep({ c }: { c: Ctx }) {
-  return (
-    <>
-      <TopBar count="3 of 6" back={c.back} />
-      <Bubble text={sleepBubble(c.a)} />
-      <Rise d={0.3}><Text accessibilityRole="header" style={[k.q, { marginTop: c.fit.v(22) }]}>How did you sleep last night?</Text></Rise>
-      <Rise d={0.4} style={[k.opts, { marginTop: c.fit.v(16), gap: c.fit.v(10) }]}>
-        {SLEEP.map(([t, sub]) => <Opt key={t} label={t} sub={sub} on={c.a.sleep === t} compact={c.fit.k < 0.9} onPress={() => c.set('sleep', c.a.sleep === t ? '' : t)} />)}
-      </Rise>
-      <Foot c={c} />
-    </>
-  );
-}
-
-/* ── heaviest ──────────────────────────────────────────────────────────── */
-function HeavyStep({ c }: { c: Ctx }) {
-  const reduce = useReduce();
-  const sink = useRef(new Animated.Value(c.a.heavy.length * 2)).current;
-  useEffect(() => {
-    if (reduce) { sink.setValue(c.a.heavy.length * 2); return; }
-    Animated.timing(sink, { toValue: c.a.heavy.length * 2, duration: 500, easing: EASE_SRC, useNativeDriver: true }).start();
-  }, [c.a.heavy.length, reduce, sink]);
-  return (
-    <>
-      <TopBar count="4 of 6" back={c.back} />
-      <Bubble text={heavyBubble(c.a)} />
-      <Rise d={0.3}><Text accessibilityRole="header" style={[k.q, { marginTop: c.fit.v(22) }]}>What's sitting heaviest on you right now?</Text></Rise>
-      <Rise d={0.35}><Text style={k.hint}>Choose anything that fits.</Text></Rise>
-      <Rise d={0.4}>
-        <Animated.View style={[k.opts, { marginTop: c.fit.v(16), gap: c.fit.v(10), transform: [{ translateY: sink }] }]}>
-          {HEAVY.map((o) => {
-            const on = c.a.heavy.includes(o);
-            return <Opt key={o} label={o} square on={on} compact={c.fit.k < 0.92}
-              style={on ? { transform: [{ translateY: 3 }] } : undefined}
-              onPress={() => { const nv = toggle(c.a.heavy, o); c.set('heavy', nv); buzz(nv.length > 2 ? 'medium' : 'light'); }} />;
-          })}
-        </Animated.View>
-      </Rise>
-      <Rise d={0.5}><Text style={[k.label, { marginTop: c.fit.v(14) }]}>What weighs most</Text></Rise>
-      <Rise d={0.5}><Area label="What weighs most" value={c.a.heavyTxt} onChangeText={(t) => c.set('heavyTxt', t)} placeholder="Say it in your own words, if you want to" /></Rise>
-      <Foot c={c} />
-    </>
-  );
-}
-
-/* ── stat 46 ───────────────────────────────────────────────────────────── */
-function Stat46({ c }: { c: Ctx }) {
-  const reduce = useReduce();
-  const { later } = useLater();
-  const [a1, setA1] = useState(reduce); const [a2, setA2] = useState(reduce); const [days, setDays] = useState(reduce ? 5 : 0);
-  useEffect(() => {
-    if (reduce) return;
-    later(() => setA1(true), 500); later(() => setA2(true), 1400);
-    for (let i = 0; i < 5; i++) later(() => { setDays(i + 1); buzz('select'); }, 1700 + i * 150);
-  }, [later, reduce]);
-  return (
-    <>
-      <TopBar back={c.back} />
-      <Rise d={0.2} style={{ marginTop: c.fit.v(18) }}><StatOrb size={Math.round(150 * Math.max(0.72, c.fit.k))} color="#2f5b73" ring={T.gold} label="46 percent"><Ring pct={0.46} start={a1} size={Math.round(136 * Math.max(0.72, c.fit.k))} /></StatOrb></Rise>
-      <Rise d={0.4}><Text style={k.statT}>of Americans now own a health wearable.</Text></Rise>
-      <Rise d={0.5}><View style={[k.divider, { marginTop: c.fit.v(26) }]} /></Rise>
-      <Rise d={1.1} style={{ marginTop: c.fit.v(14) }}><StatOrb size={Math.round(112 * Math.max(0.72, c.fit.k))} label="83 percent"><CountUp to={83} start={a2} style={[st.orbNum, { fontSize: 36 * Math.max(0.75, c.fit.k) }]} /></StatOrb></Rise>
-      <Rise d={1.2}><Text style={k.statT}>wear it five or more days a week.</Text></Rise>
-      <Rise d={1.3} style={{ flexDirection: 'row', justifyContent: 'center', gap: 6, marginTop: 16 }}>
-        {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => <DayCircle key={i} label={d} on={days > i} />)}
-      </Rise>
-      <Rise d={2.3} style={[k.card, { marginTop: c.fit.v(22) }]}><Text style={k.cardText}>A number can tell you what changed. It can't tell you what changed it.</Text></Rise>
-      <Rise d={2.4}><Text style={k.cite}>Rock Health, <Text style={{ fontStyle: 'italic' }}>Consumer Adoption of Digital Health</Text>, 2025 survey. About 8,000 respondents.</Text></Rise>
-      <Foot c={c} skip={false} d={2.5} />
-    </>
-  );
-}
-
 /* ── hardest ───────────────────────────────────────────────────────────── */
 function HardStep({ c }: { c: Ctx }) {
   return (
     <>
-      <TopBar count="5 of 6" back={c.back} />
-      <Bubble text={hardBubble(c.a)} />
+      <TopBar count="3 of 4" back={c.back} />
+      <Bubble text={energyBubble(c.a)} />
       <Rise d={0.3}><Text accessibilityRole="header" style={[k.q, { marginTop: c.fit.v(22) }]}>When are your days usually hardest?</Text></Rise>
       <Rise d={0.4} style={[k.opts, { marginTop: c.fit.v(16), gap: c.fit.v(10) }]}>
         {HARD.map(([t, sub]) => <Opt key={t} label={t} sub={sub} on={c.a.hardest === t} compact={c.fit.k < 0.9} onPress={() => c.set('hardest', c.a.hardest === t ? '' : t)} />)}
@@ -268,46 +177,11 @@ function HardStep({ c }: { c: Ctx }) {
   );
 }
 
-/* ── stat 3.3 ──────────────────────────────────────────────────────────── */
-function Stat3({ c }: { c: Ctx }) {
-  const reduce = useReduce();
-  const { later } = useLater();
-  const order = React.useMemo(() => { const keep = new Set([7, 48, 83]); return Array.from({ length: 100 }, (_, i) => i).filter((i) => !keep.has(i)).sort(() => Math.random() - 0.5); }, []);
-  const [day, setDay] = useState(reduce ? 30 : 0);
-  const [z, setZ] = useState(reduce);
-  useEffect(() => {
-    if (reduce) return;
-    for (let d = 1; d <= 30; d++) later(() => setDay(d), 600 + d * 70);
-    later(() => setZ(true), 3000);
-  }, [later, reduce]);
-  const upto = day ? Math.round(97 * (1 - Math.pow(1 - day / 30, 2.2))) : 0;
-  const gone = React.useMemo(() => new Set(order.slice(0, upto)), [order, upto]);
-  const dots = React.useMemo(() => Array.from({ length: 100 }, (_, i) => (gone.has(i) ? 'gone' : 'lit') as 'gone' | 'lit'), [gone]);
-  const sz = Math.max(0.8, c.fit.k);
-  return (
-    <>
-      <TopBar back={c.back} />
-      <Rise d={0.25} style={{ marginTop: c.fit.v(14) }}><StatOrb size={Math.round(140 * Math.max(0.72, c.fit.k))} label="3.3 percent"><Text style={[st.orbNum, { fontSize: 38 * sz }]}>{day === 30 ? '3.3%' : `${100 - upto}%`}</Text></StatOrb></Rise>
-      <Rise d={0.35}><Text style={[k.statT, { fontSize: 18 }]}>of people are still opening a mental health app 30 days after they installed it.</Text></Rise>
-      <Rise d={0.45}><DotGrid state={dots} /></Rise>
-      <Rise d={0.45}><Text style={{ textAlign: 'center', color: '#fff', fontSize: 12, letterSpacing: 1.5, opacity: 0.7, marginTop: 8, fontFamily: T.sans, fontVariant: ['tabular-nums'] }}>DAY {Math.max(1, day)}</Text></Rise>
-      <Rise d={0.5}><View style={[k.divider, { marginTop: c.fit.v(18) }]} /></Rise>
-      <FadeTo on={z} duration={900} pointerEvents="none">
-        <View style={{ marginTop: c.fit.v(12) }}><StatOrb size={Math.round(100 * Math.max(0.72, c.fit.k))} color="#d8e6ec" label="0 percent"><Text style={[st.orbNum, { fontSize: 34 * sz }]}>0%</Text></StatOrb></View>
-        <Text style={[k.statT, { fontSize: 18, marginTop: 8 }]}>is the median for breathing-exercise apps.</Text>
-      </FadeTo>
-      <Rise d={3.4} style={[k.card, { marginTop: c.fit.v(22) }]}><Text style={[k.cardText, { fontSize: 15 }]}>Not because people stopped caring. Because something you have to remember to open can't notice anything on its own.</Text></Rise>
-      <Rise d={3.5}><Text style={k.cite}>Baumel, Muench, Edan & Kane, <Text style={{ fontStyle: 'italic' }}>Journal of Medical Internet Research</Text>, 2019. Median 30-day retention across mental health apps.</Text></Rise>
-      <Foot c={c} skip={false} d={3.6} />
-    </>
-  );
-}
-
 /* ── reachOutContact (test-v2-specific: device contact picker for Reach Out) ── */
 function ReachOutStep({ c, contact, onPick, onClear }: { c: Ctx; contact: ReachOutContact | null; onPick: () => void; onClear: () => void }) {
   return (
     <>
-      <TopBar count="6 of 6" back={c.back} />
+      <TopBar count="4 of 4" back={c.back} />
       <Bubble text={q("Here's something I want you to know from the start: I'm not trying to keep you here. When I'm not enough — and sometimes I won't be — I'll help you reach a real person who loves you.")} />
       <Rise d={0.3}><Text accessibilityRole="header" style={[k.q, { marginTop: c.fit.v(22) }]}>Who should I help you reach when it gets heavy?</Text></Rise>
       <Rise d={0.4} style={{ marginTop: c.fit.v(16), marginHorizontal: 22 }}>
@@ -372,23 +246,76 @@ function CommitStep({ c }: { c: Ctx }) {
   );
 }
 
-/* ── proof-two ─────────────────────────────────────────────────────────── */
+/* ── proof-two: Maya/Daniel primary, Emily/Priya an optional second page ── */
+const MAYA: Member = { key: 'maya', name: 'Maya', age: 34, role: 'Hospital administrator', photo: TESTIMONIAL_PHOTOS.maya,
+  quote: "I thought I was tired because of work. Reviel showed me it was the two nights a week I wasn't sleeping after my late shifts. I had never put those together." };
 const DANIEL: Member = { key: 'daniel', name: 'Daniel', age: 41, role: 'Shift supervisor', photo: TESTIMONIAL_PHOTOS.daniel,
-  quote: "It asked how the handover had gone. I never told it about the handover. It had worked out that Tuesdays were where my week broke." };
+  quote: 'I used to find out I was burnt out on the Friday. Now I see it coming on the Tuesday.' };
+const STUDENT: Member = { key: 'student', name: 'Emily', age: 20, role: 'University sophomore', photo: TESTIMONIAL_PHOTOS.student,
+  quote: 'I always said I was fine. Reviel showed me my sleep fell apart every exam week, and that I was scrolling until 2am the nights before. Seeing it laid out was weirdly a relief.' };
 const PRIYA: Member = { key: 'priya', name: 'Priya', age: 29, photo: TESTIMONIAL_PHOTOS.priya,
-  quote: "I'd stopped being the person anyone checks on. Reviel noticed before I did." };
-function ProofTwo({ c }: { c: Ctx }) {
+  quote: "I'm not a journaling person. I just talk to it for a minute at night, and somehow it remembers everything and connects it." };
+
+function ProofScene({ c, lines, members, topBar }: { c: Ctx; lines: [string, string]; members: [Member, Member]; topBar?: React.ReactNode }) {
   const fs = c.fit.k < 0.85 ? 32 : 38;
   return (
     <>
-      <TopBar back={c.back} />
+      {topBar ?? <TopBar back={c.back} />}
       <View style={{ marginTop: c.fit.v(10), marginBottom: c.fit.v(16), paddingHorizontal: 24 }}>
         <Text accessibilityRole="header" maxFontSizeMultiplier={1.2} style={[st.proofH, { fontSize: fs, lineHeight: fs * 1.06 }]}>
-          Noticed before{'\n'}<Text style={st.proofHi}>you said it out loud</Text>
+          {lines[0]}{'\n'}<Text style={st.proofHi}>{lines[1]}</Text>
         </Text>
       </View>
-      <MemberPhotoStory members={[DANIEL, PRIYA]} width={c.fit.width} />
+      <MemberPhotoStory members={members} width={c.fit.width} />
     </>
+  );
+}
+function ProofTwo({ c }: { c: Ctx }) {
+  return <ProofScene c={c} lines={['You don’t have to', 'carry it alone']} members={[MAYA, DANIEL]} />;
+}
+
+/** Lazily-loaded second page, reached via "See another testimonial" — closing
+ * it (or it failing to load) never blocks the primary Maya/Daniel page. */
+function SecondTestimonialPage({ c, active, onClose }: { c: Ctx; active: boolean; onClose: () => void }) {
+  const [ready, setReady] = useState(additionalTestimonialsReady);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    if (!active || additionalTestimonialsReady()) {
+      if (active) setReady(true);
+      return;
+    }
+    let stillActive = true;
+    setLoading(true);
+    setFailed(false);
+    void preloadAdditionalTestimonialPortraits()
+      .then(() => { if (stillActive) setReady(true); })
+      .catch(() => { if (stillActive) setFailed(true); })
+      .finally(() => { if (stillActive) setLoading(false); });
+    return () => { stillActive = false; };
+  }, [active, retry]);
+  return (
+    <View testID="onboarding-second-testimonial-content" style={{ flex: 1, minHeight: 0 }}>
+      {active ? (ready ? (
+        <ProofScene
+          c={{ ...c, back: onClose }}
+          lines={['Noticed before', 'you said it out loud']}
+          members={[STUDENT, PRIYA]}
+          topBar={<TopBar back={onClose} />}
+        />
+      ) : (
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 }}>
+          {loading ? <ActivityIndicator accessibilityLabel="Preparing the other testimonial" color={T.gold} /> : null}
+          <Text style={k.cardText}>{failed ? 'The portraits could not load.' : 'Preparing the other story…'}</Text>
+          {failed ? (
+            <Pressable testID="onboarding-second-testimonial-retry" accessibilityRole="button" onPress={() => setRetry((value) => value + 1)} style={k.skip}>
+              <Text style={k.skipText}>Try again</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      )) : null}
+    </View>
   );
 }
 
@@ -403,6 +330,7 @@ export default function PostOnboardingChatScreen({ navigation }: PostOnboardingC
   // const authState = useAppSelector(s => s.auth);
   // const userId = authState.pendingAuth?.user?.user_id ?? authState.user?.user_id ?? '';
 
+  const reduce = useReduce();
   const [idx, setIdx] = useState(0);
   const [a, setA] = useState<A>(EMPTY);
   const [scenes, setScenes] = useState<{ idx: number; dir: 1 | -1; leaving: boolean }[]>([{ idx: 0, dir: 1, leaving: false }]);
@@ -411,11 +339,21 @@ export default function PostOnboardingChatScreen({ navigation }: PostOnboardingC
   const [portraitError, setPortraitError] = useState(false);
   const [showContactPicker, setShowContactPicker] = useState(false);
   const [reachOutContact, setReachOutContact] = useState<ReachOutContact | null>(null);
+  const [testimonialPage, setTestimonialPage] = useState<0 | 1>(0);
+  const testimonialX = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     let active = true;
     void preloadTestimonialPortraits().then(() => { if (active) setPortraitsReady(true); }).catch(() => { if (active) setPortraitError(true); });
     return () => { active = false; };
   }, []);
+  useEffect(() => {
+    const toValue = testimonialPage === 1 ? -fit.width : 0;
+    testimonialX.stopAnimation();
+    if (reduce) { testimonialX.setValue(toValue); return; }
+    const animation = Animated.timing(testimonialX, { toValue, duration: 480, easing: EASE_SRC, useNativeDriver: Platform.OS !== 'web' });
+    animation.start();
+    return () => animation.stop();
+  }, [fit.width, reduce, testimonialPage, testimonialX]);
   const busyRef = useRef(false);
   const id = STEP_IDS[idx];
 
@@ -444,6 +382,7 @@ export default function PostOnboardingChatScreen({ navigation }: PostOnboardingC
       return;
     }
     Keyboard.dismiss();
+    if (STEP_IDS[n] === 'proof-two') setTestimonialPage(0);
     setScenes((list) => [...list.filter((x) => !x.leaving && x.idx !== n).map((x) => ({ ...x, leaving: true, dir: d })), { idx: n, dir: d, leaving: false }]);
     setIdx(n);
   };
@@ -451,26 +390,23 @@ export default function PostOnboardingChatScreen({ navigation }: PostOnboardingC
   const finish = useCallback(() => {
     const hardestLabel = a.hardest;
 
-    // TODO(backend): re-enable once meta_data.user_registration_stat's
-    // contract is confirmed against these new field names (work/tank/sleep/
-    // heaviest/hardest superseded profession/state/energy/sleep/hardestHours/
-    // supportCircle). userId is available the same way pickReachOutContact's
-    // call above is (SignUp + VerifyEmail already ran by this screen).
-    // if (userId) {
-    //   accountApi.setup({
-    //     meta_data: {
-    //       user_registration_stat: {
-    //         user_profession: a.work.trim(),
-    //         user_current_state: '',
-    //         user_energy_level: a.energy,
-    //         user_sleep_state: a.sleep,
-    //         user_heaviest: a.heavy,
-    //         user_heaviest_note: a.heavyTxt.trim(),
-    //         user_hardest_hours: hardestLabel,
-    //       },
-    //     },
-    //   }).catch(() => {});
-    // }
+    // Marks setupComplete=true server-side (see authSlice's hasRegistrationStat) —
+    // without this, checkSetup()/login() re-derive setupComplete as false on every
+    // cold start, since nothing else ever persists it. Field names are the
+    // original best guess (user_profession/user_current_state/user_energy_level/
+    // user_hardest_hours) — update them here if the backend's real contract
+    // turns out to differ. user_current_state has no corresponding question
+    // anymore, so it's always sent empty.
+    accountApi.setup({
+      meta_data: {
+        user_registration_stat: {
+          user_profession: a.work.trim(),
+          user_current_state: '',
+          user_energy_level: a.energy,
+          user_hardest_hours: hardestLabel,
+        },
+      },
+    }).catch(() => {});
 
     // Stashed regardless of the request above — PostOnboardingWowScreen needs
     // the answers, not the submission outcome, to build its /v2/reviel/wow call.
@@ -478,9 +414,6 @@ export default function PostOnboardingChatScreen({ navigation }: PostOnboardingC
       profession: a.work.trim(),
       currentState: '',
       energyLevel: a.energy,
-      sleepState: a.sleep,
-      heaviestOn: a.heavy,
-      heaviestNote: a.heavyTxt.trim(),
       hardestHours: hardestLabel,
       reachOutContact,
     });
@@ -500,10 +433,11 @@ export default function PostOnboardingChatScreen({ navigation }: PostOnboardingC
     go(idx + 1, 1);
   };
   const SKIP_CLEAR: Partial<Record<StepId, Partial<A>>> = {
-    work: { work: '' }, tank: { energy: 50, energyTouched: false }, sleep: { sleep: '' }, heaviest: { heavy: [], heavyTxt: '' }, hardest: { hardest: '' },
+    work: { work: '' }, tank: { energy: 50, energyTouched: false }, hardest: { hardest: '' },
   };
   const skip = () => { stepSkipped(); setA((x) => ({ ...x, ...(SKIP_CLEAR[id] ?? {}) })); go(idx + 1, 1); };
   const back = () => {
+    if (id === 'proof-two' && testimonialPage === 1) { setTestimonialPage(0); return; }
     backPressed();
     if (idx > 0) { go(idx - 1, -1); return; }
     navigation.goBack();
@@ -523,11 +457,7 @@ export default function PostOnboardingChatScreen({ navigation }: PostOnboardingC
     switch (sid) {
       case 'work': return <WorkStep c={c} />;
       case 'tank': return <TankStep c={c} />;
-      case 'sleep': return <SleepStep c={c} />;
-      case 'heaviest': return <HeavyStep c={c} />;
-      case 'stat-46': return <Stat46 c={c} />;
       case 'hardest': return <HardStep c={c} />;
-      case 'stat-3': return <Stat3 c={c} />;
       case 'reachOutContact': return <ReachOutStep c={c} contact={reachOutContact} onPick={() => setShowContactPicker(true)} onClear={() => pickReachOutContact(null)} />;
       case 'commit': return <CommitStep c={c} />;
       case 'proof-two': return <ProofTwo c={c} />;
@@ -567,10 +497,43 @@ export default function PostOnboardingChatScreen({ navigation }: PostOnboardingC
             {STEP_IDS[sc.idx] === 'proof-two' ? <TestimonialBackdrop /> : null}
             {STEP_IDS[sc.idx] === 'proof-two' ? (
               <>
-                <View style={{ flex: 1, minHeight: 0, paddingTop: insets.top + fit.v(8) }}>{render(STEP_IDS[sc.idx])}</View>
-                <View style={[st.sticky, { overflow: 'hidden', paddingBottom: Math.max(insets.bottom, 12) + 6 }]}>
+                <View testID="onboarding-testimonial-fixed-content" style={{ flex: 1, minHeight: 0, paddingTop: insets.top + fit.v(8) }}>
+                  <View style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
+                    <Animated.View testID="onboarding-testimonial-track"
+                      style={{ width: fit.width * 2, flex: 1, flexDirection: 'row', transform: [{ translateX: testimonialX }] }}>
+                      <View testID="onboarding-testimonial-primary-page" pointerEvents={testimonialPage === 0 && !sc.leaving ? 'auto' : 'none'}
+                        accessibilityElementsHidden={testimonialPage !== 0}
+                        importantForAccessibility={testimonialPage === 0 ? 'auto' : 'no-hide-descendants'}
+                        style={{ width: fit.width, flexGrow: 0, flexShrink: 0 }}>
+                        {render(STEP_IDS[sc.idx])}
+                      </View>
+                      <View testID="onboarding-testimonial-second-page" pointerEvents={testimonialPage === 1 && !sc.leaving ? 'auto' : 'none'}
+                        accessibilityElementsHidden={testimonialPage !== 1}
+                        importantForAccessibility={testimonialPage === 1 ? 'auto' : 'no-hide-descendants'}
+                        style={{ width: fit.width, flexGrow: 0, flexShrink: 0 }}>
+                        <SecondTestimonialPage c={c} active={testimonialPage === 1} onClose={() => setTestimonialPage(0)} />
+                      </View>
+                    </Animated.View>
+                  </View>
+                </View>
+                <View testID="onboarding-testimonial-sticky-cta" style={[st.sticky, { overflow: 'hidden', paddingBottom: Math.max(insets.bottom, 12) + 6 }]}>
                   <BlurView pointerEvents="none" intensity={30} tint="dark" style={StyleSheet.absoluteFill} />
-                  <Cta label="Continue" onPress={c.next} wait={c.busy} />
+                  {!sc.leaving ? (
+                    testimonialPage === 0 ? (
+                      <Pressable
+                        testID="onboarding-see-another-testimonial"
+                        accessibilityRole="button"
+                        accessibilityLabel="See another testimonial"
+                        onPress={() => setTestimonialPage(1)}
+                        style={({ pressed }) => [st.seeAnotherBtn, pressed && { opacity: 0.7 }]}>
+                        <Text style={st.seeAnotherText}>See another testimonial</Text>
+                      </Pressable>
+                    ) : (
+                      <View testID="onboarding-second-testimonial-action-spacer" accessible={false}
+                        importantForAccessibility="no" style={{ minHeight: 50, marginBottom: 4 }} />
+                    )
+                  ) : null}
+                  {!sc.leaving ? <Cta label="Continue" onPress={c.next} wait={c.busy} /> : null}
                 </View>
               </>
             ) : (
@@ -593,6 +556,10 @@ const st = StyleSheet.create({
   barSide: { width: 76, justifyContent: 'center' },
   barCenter: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   count: { color: '#fff', opacity: 0.85, fontSize: 13, fontFamily: T.sans, fontVariant: ['tabular-nums'], textAlign: 'right' },
+  headerSkip: { minHeight: 44, minWidth: 68, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center', borderRadius: 22, backgroundColor: 'rgba(255,255,255,0.1)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.28)' },
+  headerSkipText: { color: T.ink, fontFamily: T.sansSemi, fontSize: 15 },
+  seeAnotherBtn: { minHeight: 46, alignItems: 'center', justifyContent: 'center', marginBottom: 4, borderRadius: 23, borderWidth: 1, borderColor: 'rgba(255,255,255,0.4)', backgroundColor: 'rgba(255,255,255,0.08)' },
+  seeAnotherText: { color: T.gold, fontFamily: T.sansSemi, fontSize: 15 },
   orbNum: { color: '#fff', fontFamily: T.sansSemi, textAlign: 'center', includeFontPadding: false, fontVariant: ['tabular-nums'] },
   proofH: { color: '#fff', fontFamily: T.serifBold, textAlign: 'center' },
   proofHi: { fontFamily: T.serifItalicSemi, color: T.gold },

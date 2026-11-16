@@ -17,6 +17,7 @@ import { fetchUnifiedStatus, verifyApplePurchase, verifyGooglePlayPurchase } fro
 import { ALL_IAP_SKUS, ANDROID_SUBSCRIPTION_ID, planForPlanId, planIdForPlan } from '../constants/iap';
 import type { UnifiedSubscriptionStatus } from '../types/api';
 import { logAppsFlyerEvent, AFInAppEventType, AF_START_TRIAL, AF_SUBSCRIBE } from '../lib/appsflyer';
+import { Sentry } from '../lib/sentry';
 
 /** Marketing-event info captured at purchase-request time (see subscribe()) —
  *  the Purchase object handed back on success doesn't carry price/offer
@@ -152,8 +153,26 @@ export function useIapSubscription() {
     if ((res as any).meta?.requestStatus === 'rejected') {
       // Deliberately NOT finished — we retry on the next launch when the store
       // re-delivers it, rather than acknowledging something the server rejected.
+      Sentry.captureMessage('Store purchase verification rejected by server', {
+        level: 'error',
+        tags: { feature: 'payments', platform: Platform.OS, store: Platform.OS === 'ios' ? 'apple' : 'google_play' },
+        extra: { product_id: purchase.productId, message: res.payload },
+      });
       settle({ outcome: 'failed', message: (res.payload as string) ?? 'Could not verify your purchase' });
       return;
+    }
+
+    // Verify succeeded — but confirm the server actually granted an active
+    // entitlement. A successful verify call that still reports inactive here
+    // is exactly "charged but locked out", the #1 billing complaint, so it's
+    // always worth a high-severity alert even though nothing above failed outright.
+    const verifiedStatus = res.payload as UnifiedSubscriptionStatus | undefined;
+    if (verifiedStatus && verifiedStatus.subscription_status !== true) {
+      Sentry.captureMessage('Purchase verified but subscription is not active', {
+        level: 'fatal',
+        tags: { feature: 'payments', scenario: 'paid_but_locked_out', platform: Platform.OS },
+        extra: { product_id: purchase.productId },
+      });
     }
 
     try {
@@ -162,6 +181,11 @@ export function useIapSubscription() {
       // Entitlement is already granted server-side; an unfinished transaction
       // just gets re-delivered and re-verified (the backend must be idempotent).
       console.log('[IAP] finishTransaction failed', e);
+      Sentry.captureException(e, {
+        level: 'warning', // not user-facing — entitlement is already granted
+        tags: { feature: 'payments', platform: Platform.OS },
+        extra: { product_id: purchase.productId },
+      });
     }
 
     const eventInfo = pendingEventInfo.current;
@@ -208,6 +232,9 @@ export function useIapSubscription() {
     onPurchaseError: (error) => {
       if (error.code === ErrorCode.UserCancelled) { settle({ outcome: 'cancelled' }); return; }
       console.log('[IAP] purchase error', error.code, error.message);
+      Sentry.captureException(error, {
+        tags: { feature: 'payments', platform: Platform.OS, store_error_code: error.code },
+      });
       settle({
         outcome: 'failed',
         message: error.code === ErrorCode.AlreadyOwned
@@ -323,6 +350,10 @@ export function useIapSubscription() {
       // Thrown synchronously (bad params, store unreachable) — the error event
       // never fires in that case, so settle here or the caller waits forever.
       console.log('[IAP] requestPurchase threw', e);
+      Sentry.captureException(e, {
+        tags: { feature: 'payments', platform: Platform.OS },
+        extra: { product_id: productId },
+      });
       settle({ outcome: 'failed', message: e?.message ?? 'Could not start the purchase.' });
     }
     return result;
@@ -338,6 +369,7 @@ export function useIapSubscription() {
     try {
       purchases = (await getAvailablePurchases({ onlyIncludeActiveItemsIOS: true })) ?? [];
     } catch (e: any) {
+      Sentry.captureException(e, { tags: { feature: 'payments', scenario: 'restore', platform: Platform.OS } });
       return { outcome: 'failed', message: e?.message ?? 'Could not reach the store.' };
     }
 
@@ -372,6 +404,7 @@ export function useIapSubscription() {
       purchases = (await getAvailablePurchases()) ?? [];
     } catch (e: any) {
       console.log('[IAP] reconcile getAvailablePurchases failed', e?.message ?? e);
+      Sentry.captureException(e, { tags: { feature: 'payments', scenario: 'reconcile', platform: Platform.OS } });
       return;
     }
     console.log('[IAP] reconcile getAvailablePurchases ->', JSON.stringify(purchases));

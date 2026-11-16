@@ -10,6 +10,7 @@ import billingReducer      from './slices/billingSlice';
 import checkinReducer      from './slices/checkinSlice';
 import referralReducer     from './slices/referralSlice';
 import { setUnauthorizedHandler } from '../api/client';
+import { Sentry } from '../lib/sentry';
 
 const combinedReducer = combineReducers({
   auth:          authReducer,
@@ -43,7 +44,17 @@ export const store = configureStore({
 
 // Any API call that comes back 401 (expired/invalid token) signs the user out,
 // instead of leaving them on whatever screen with a raw/generic error.
-setUnauthorizedHandler(() => { store.dispatch(logout() as any); });
+setUnauthorizedHandler(() => {
+  // From the user's side this is a surprise logout (Priority: auth) — they
+  // didn't tap "sign out", a stored/expired token was caught locally and the
+  // session was torn down. Worth tracking as its own event, since it has no
+  // other visibility (logout() itself is a normal, silent, best-effort flow).
+  Sentry.captureMessage('User signed out unexpectedly (expired/invalid token)', {
+    level: 'warning',
+    tags: { feature: 'auth', event: 'surprise_logout' },
+  });
+  store.dispatch(logout() as any);
+});
 
 export type RootState   = ReturnType<typeof store.getState>;
 export type AppDispatch = typeof store.dispatch;

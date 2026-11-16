@@ -41,11 +41,6 @@ function stripHtml(html: string): string {
 //   ];
 //   if (data.currentState) parts.push(`Current state: ${data.currentState}.`);
 //   parts.push(`Energy level: ${data.energyLevel}/100.`);
-//   if (data.sleepState) parts.push(`Sleep last night: ${data.sleepState}.`);
-//   if (data.heaviestOn.length) {
-//     const note = data.heaviestNote ? ` — ${data.heaviestNote}` : '';
-//     parts.push(`Heaviest on: ${data.heaviestOn.join(', ')}${note}.`);
-//   }
 //   if (data.hardestHours) parts.push(`Hardest hours: ${data.hardestHours}.`);
 //   if (data.supportCircle.length) parts.push(`Support circle: ${data.supportCircle.join(', ')}.`);
 //   if (data.reflectiveAnswersSummary) parts.push(data.reflectiveAnswersSummary);

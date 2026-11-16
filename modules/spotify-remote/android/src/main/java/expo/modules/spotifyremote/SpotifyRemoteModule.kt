@@ -32,6 +32,14 @@ class SpotifyRemoteModule : Module() {
   private val context
     get() = appContext.reactContext ?: throw Exception("React context unavailable")
 
+  // SpotifyAppRemote.connect() with showAuthView(true) needs to launch the
+  // SDK's own auth Activity — starting that from a plain Application-level
+  // Context (reactContext above) rather than an Activity is a known way for
+  // this SDK to silently stall and never call back onConnected/onFailure at
+  // all, instead of throwing. Only used for the connect() call below.
+  private val currentActivity
+    get() = appContext.currentActivity ?: throw Exception("No current activity to connect from")
+
   override fun definition() = ModuleDefinition {
     Name("ExpoSpotifyRemote")
 
@@ -61,7 +69,7 @@ class SpotifyRemoteModule : Module() {
         .build()
 
       try {
-        SpotifyAppRemote.connect(context, params, object : Connector.ConnectionListener {
+        SpotifyAppRemote.connect(currentActivity, params, object : Connector.ConnectionListener {
           override fun onConnected(remote: SpotifyAppRemote) {
             Log.d(TAG, "connect() onConnected")
             appRemote = remote

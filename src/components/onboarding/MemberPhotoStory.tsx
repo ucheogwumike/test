@@ -52,7 +52,7 @@ export function MemberPhotoStory({ members, width, testID = 'member-photo-story'
             <View testID={`member-photo-${m.key}`} style={[st.print, { width: pw, height: ph, top: flowing ? 0 : Math.round(photoTops[i]), transform: [{ rotate: TILT[i] }], zIndex: 1 }, left ? { left: 0 } : { right: 0 }]}>
               <PortraitImage source={preparedTestimonialPortrait(m.key) ?? m.photo} contentFit="cover" transition={0}
                 cachePolicy="memory-disk" priority="high" style={st.photo} accessibilityRole="image"
-                accessibilityLabel={`Illustrative AI-generated portrait representing ${m.name}, ${m.age}`} accessibilityIgnoresInvertColors />
+                accessibilityLabel={`Illustrative portrait representing ${m.name}, ${m.age}`} accessibilityIgnoresInvertColors />
             </View>
         );
         const card = (

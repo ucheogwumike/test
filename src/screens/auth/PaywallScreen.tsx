@@ -19,6 +19,7 @@ import { openBillingUrl } from '../../lib/billingCheckout';
 import { googlePlayApi } from '../../api/account';
 import { useIapSubscription } from '../../hooks/useIapSubscription';
 import { capture } from '../../lib/analytics/posthog';
+import { trackCio } from '../../lib/customerio';
 import AppModal, { ModalButton } from '../../components/AppModal';
 import PaymentSuccessScreen from './PaymentSuccessScreen';
 import type { PaywallScreenProps } from '../../types/navigation';
@@ -94,6 +95,7 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
   // subscriber's resubscribe screen — same component, two different funnels.
   useEffect(() => {
     capture('paywall_viewed', { setup_complete: setupComplete === true });
+    trackCio('paywall_viewed', { setup_complete: setupComplete === true });
   }, []);
 
   // DEBUG: log both status endpoints to compare what the unified view and the
@@ -193,6 +195,7 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
       const msg = (res.payload as string) ?? 'Could not start checkout';
       if (/already have an active subscription/i.test(msg)) { goToPatterns(); return; }
       capture('purchase_failed', { plan, method: 'stripe', reason: msg });
+      trackCio('purchase_failed', { plan, method: 'stripe', reason: msg });
       showAlert('Checkout', msg);
       return;
     }
@@ -209,11 +212,17 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
     setBusy(false);
     if (confirmed.payload === true) {
       capture('purchase_completed', { plan, method: 'stripe' });
+      trackCio('purchase_completed', { plan, method: 'stripe' });
       setPaymentSuccess(true);
       return;
     }
-    if (outcome === 'cancelled') { capture('purchase_cancelled', { plan, method: 'stripe' }); return; }
+    if (outcome === 'cancelled') {
+      capture('purchase_cancelled', { plan, method: 'stripe' });
+      trackCio('purchase_cancelled', { plan, method: 'stripe' });
+      return;
+    }
     capture('purchase_failed', { plan, method: 'stripe', reason: 'not_confirmed' });
+    trackCio('purchase_failed', { plan, method: 'stripe', reason: 'not_confirmed' });
     showAlert(
       'Payment not confirmed',
       "We couldn't confirm your subscription yet. If you completed checkout, give it a moment and try again.",
@@ -253,7 +262,11 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
     const { outcome, message } = await subscribe(plan);
     setBusy(false);
 
-    if (outcome === 'cancelled') { capture('purchase_cancelled', { plan, method: 'store' }); return; }
+    if (outcome === 'cancelled') {
+      capture('purchase_cancelled', { plan, method: 'store' });
+      trackCio('purchase_cancelled', { plan, method: 'store' });
+      return;
+    }
     if (outcome === 'pending') {
       capture('purchase_pending', { plan, method: 'store' });
       showAlert(
@@ -264,10 +277,12 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
     }
     if (outcome === 'failed') {
       capture('purchase_failed', { plan, method: 'store', reason: message ?? 'unknown' });
+      trackCio('purchase_failed', { plan, method: 'store', reason: message ?? 'unknown' });
       showAlert('Subscription failed', message ?? 'Something went wrong. Please try again.');
       return;
     }
     capture('purchase_completed', { plan, method: 'store' });
+    trackCio('purchase_completed', { plan, method: 'store' });
     setPaymentSuccess(true);
   };
 
@@ -283,17 +298,20 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
     const { outcome, message } = await redeemCode((result) => {
       if (result.outcome === 'success') {
         capture('purchase_completed', { plan, method: 'redeem_code' });
+        trackCio('purchase_completed', { plan, method: 'redeem_code' });
         setPaymentSuccess(true);
         return;
       }
       if (result.outcome === 'failed') {
         capture('purchase_failed', { plan, method: 'redeem_code', reason: result.message ?? 'unknown' });
+        trackCio('purchase_failed', { plan, method: 'redeem_code', reason: result.message ?? 'unknown' });
         showAlert('Redeem code', result.message ?? 'Something went wrong.');
       }
     });
     setBusy(false);
     if (outcome === 'failed') {
       capture('purchase_failed', { plan, method: 'redeem_code', reason: message ?? 'unknown' });
+      trackCio('purchase_failed', { plan, method: 'redeem_code', reason: message ?? 'unknown' });
       showAlert('Redeem code', message ?? 'Something went wrong.');
       return;
     }

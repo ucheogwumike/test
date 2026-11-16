@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { AppState, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View, ActivityIndicator } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  Heart, CalendarBlank, DeviceMobile, MusicNotes, Check,
+  ArrowLeft, Heart, CalendarBlank, DeviceMobile, MusicNotes, Check,
   type IconProps as PhosphorIconProps,
 } from 'phosphor-react-native';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
@@ -18,27 +18,30 @@ import {
   connectSpotify,
 } from '../../store/slices/integrationsSlice';
 import { loadScreenTimePrefs, saveScreenTimePrefs, DEFAULT_TRACKED_APPS } from '../../lib/screenTimePrefs';
-import { confirmAuth, markSetupComplete, syncIntegrationMeta } from '../../store/slices/authSlice';
-import { redeemReferralCode } from '../../store/slices/referralSlice';
-import { takePendingDebugPlan } from '../../store/onboardingWizardData';
-import { debugForceActiveSubscription } from '../../store/slices/billingSlice';
-import { capture, captureOnboardingCompleted } from '../../lib/analytics/posthog';
-import type { ConnectSourcesScreenProps } from '../../types/navigation';
+import { syncIntegrationMeta } from '../../store/slices/authSlice';
+import { capture } from '../../lib/analytics/posthog';
+import { trackCio } from '../../lib/customerio';
 import colors from '../../constants/colors';
 import { CanelaText, Archivo } from '../../constants/fonts';
 
-// First-run "connect your world" prompt, shown at the end of the post-onboarding
-// wizard — the last screen before the person actually enters the app. Every
-// card is optional and reuses the same connect thunks and status-sync pattern
-// as Settings > Connected Services (ConnectedServicesScreen.tsx) — same card
-// set (no separate Fitbit/Oura cards, matching that screen; Fitbit's API
-// source is still reachable later from Settings), same AppState-driven
-// refresh on return.
+// "Connect your world" prompt, embedded as PostOnboardingWizardScreen's
+// connect_offer step (a full-screen takeover within the wizard, matching the
+// new design — see PostOnboardingWizardScreen.tsx). Every card is optional
+// and reuses the same connect thunks and status-sync pattern as Settings >
+// Connected Services (ConnectedServicesScreen.tsx) — same card set (no
+// separate Fitbit/Oura cards, matching that screen; Fitbit's API source is
+// still reachable later from Settings), same AppState-driven refresh on
+// return. Completing onboarding (confirmAuth/markSetupComplete/
+// redeemReferralCode) now fires from the wizard's own final step, not here —
+// connecting is just one step among several, same as the new design's
+// ConnectionScreen is just one of its wizard's steps.
 //
 // The reach-out (crisis) contact picker used to live here too, but it duplicated
 // the identical ask already made mid-onboarding (PostOnboardingChatScreen's
 // `reachOutContact` step) — that step now owns the save, so this screen no
 // longer asks.
+
+interface ConnectSourcesPanelProps { onBack: () => void; onContinue: () => void; }
 
 type IconComp = React.FC<PhosphorIconProps>;
 
@@ -81,7 +84,7 @@ function SourceRow({ card }: { card: SourceCard }) {
   );
 }
 
-export default function ConnectSourcesScreen({}: ConnectSourcesScreenProps) {
+export default function ConnectSourcesScreen({ onBack, onContinue }: ConnectSourcesPanelProps) {
   const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
   const { googleHealth, calendar, spotify, itunes } = useAppSelector(s => s.integrations);
@@ -114,19 +117,6 @@ export default function ConnectSourcesScreen({}: ConnectSourcesScreenProps) {
     });
     return () => sub.remove();
   }, [refresh]);
-
-  // This is the last screen of the signup funnel — connecting is optional and
-  // never blocks it, so "Skip for now" is what actually drops the person into
-  // the app, same as it would after connecting one or more sources.
-  const finishOnboarding = (skippedWearables: boolean) => {
-    if (skippedWearables) capture('wearable_connect_skipped');
-    captureOnboardingCompleted();
-    const debugPlan = __DEV__ ? takePendingDebugPlan() : null;
-    if (debugPlan) dispatch(debugForceActiveSubscription(debugPlan));
-    dispatch(confirmAuth());
-    dispatch(markSetupComplete());
-    dispatch(redeemReferralCode());
-  };
 
   const connectScreenTime = async () => {
     setScreenTimeBusy(true);
@@ -182,18 +172,29 @@ export default function ConnectSourcesScreen({}: ConnectSourcesScreenProps) {
       subtitle: 'Let music support you',
       connected: spotify.connected || itunes.connected,
       loading: spotify.isLoading || itunes.isLoading,
-      available: false,
+      available: true,
       onConnect: () => dispatch(connectSpotify()),
     },
   ];
 
   const allConnected = cards.filter(c => c.available).every(c => c.connected);
 
+  const handleContinue = () => {
+    if (!allConnected) {
+      capture('wearable_connect_skipped');
+      trackCio('wearable_connect_skipped');
+    }
+    onContinue();
+  };
+
   return (
     <View style={styles.container}>
       <View style={styles.overlay} pointerEvents="none" />
       <View style={[styles.shell, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }]}>
         <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+          <TouchableOpacity testID="connect-sources-back" accessibilityRole="button" accessibilityLabel="Go back" onPress={onBack} activeOpacity={0.75} style={styles.backBtn}>
+            <ArrowLeft size={19} color={colors.paper} weight="regular" />
+          </TouchableOpacity>
           <Text style={styles.heading}>Let's Connect your World</Text>
           <Text style={styles.description}>
             Reviel becomes more intelligent with each data source you connect. Every one is optional.
@@ -204,7 +205,7 @@ export default function ConnectSourcesScreen({}: ConnectSourcesScreenProps) {
         </ScrollView>
 
         <Text style={styles.note}>You can come back to this whenever it feels useful.</Text>
-        <TouchableOpacity onPress={() => finishOnboarding(!allConnected)} activeOpacity={0.7} style={styles.skipBtn}>
+        <TouchableOpacity onPress={handleContinue} activeOpacity={0.7} style={styles.skipBtn}>
           <Text style={styles.skipText}>{allConnected ? 'Continue' : 'Skip for now'}</Text>
         </TouchableOpacity>
       </View>
@@ -221,6 +222,13 @@ const styles = StyleSheet.create({
   shell: { flex: 1, paddingHorizontal: 22 },
   scrollContent: { paddingBottom: 12 },
 
+  backBtn: {
+    width: 40, height: 40, borderRadius: 20,
+    alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderWidth: 1, borderColor: colors.glassBorder,
+    marginBottom: 17,
+  },
   heading: {
     fontFamily: CanelaText.Bold,
     fontSize: 28,

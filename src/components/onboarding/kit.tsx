@@ -3,6 +3,7 @@ import {
   Animated,
   Easing,
   GestureResponderEvent,
+  Image,
   Keyboard,
   Platform,
   Pressable,
@@ -144,13 +145,10 @@ export function SceneBackground({ tone = 'base' }: { tone?: SceneTone }) {
   );
 }
 
-/** Text wordmark (no onboarding-specific logo asset reads well at this size on a dark glass bar). */
+const LOGO = require('../../../assets/images/reviel-logo-white.png');
+
 export function Logo({ height = 27 }: { height?: number }) {
-  return (
-    <Text style={{ fontFamily: T.sansBold, fontSize: height * 0.6, color: T.ink, letterSpacing: 0.4 }} accessibilityLabel="Reviel">
-      Reviel
-    </Text>
-  );
+  return <Image source={LOGO} resizeMode="contain" accessibilityLabel="Reviel" style={{ height, width: height * 3.2 }} />;
 }
 
 /** `.bar` — back, logo, counter. */

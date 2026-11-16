@@ -28,16 +28,12 @@ export interface OnboardingWizardData {
   noticeTxt: string;
   become: string;
   /** The rest of these fields are Part Two's questionnaire (work, tank/energy,
-   * sleep, heaviest, hardest hours) — set by PostOnboardingChatScreen (now
-   * shown before the paywall).
-   * TODO(backend): payload shape for /v2/user/setup's meta_data.user_registration_stat
-   * needs to be revisited for these field names — see PostOnboardingChatScreen. */
+   * hardest hours) — set by PostOnboardingChatScreen (now shown before the
+   * paywall), which also submits these as meta_data.user_registration_stat via
+   * accountApi.setup — see PostOnboardingChatScreen's finish(). */
   profession: string;
   currentState: string;
   energyLevel: number;
-  sleepState: string;
-  heaviestOn: string[];
-  heaviestNote: string;
   hardestHours: string;
   supportCircle: string[];
   reachOutContact: ReachOutContact | null;
@@ -64,9 +60,6 @@ const DEFAULTS: OnboardingWizardData = {
   profession: '',
   currentState: '',
   energyLevel: 50,
-  sleepState: '',
-  heaviestOn: [],
-  heaviestNote: '',
   hardestHours: '',
   supportCircle: [],
   reachOutContact: null,
@@ -90,7 +83,7 @@ export function takePendingDebugPlan(): BillingPlan | null {
   return plan;
 }
 
-// Set when OnboardingChatScreen's finish() (end of Part One, after proof-one)
+// Set when OnboardingChatScreen's finish() (end of Part One, after reading)
 // sends someone to SignUp — read once there so it can show the "Keep your
 // reading" write-up above the form. Signup reached any other way (e.g. a
 // generic SignIn "create account" link) shows the plain form.

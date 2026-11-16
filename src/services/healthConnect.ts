@@ -16,6 +16,7 @@ import type {
   SleepDay, RestingHRDay, StepDayCurve,
 } from '../types/api';
 import { addLocalDays, localDateKey, parseLocalDate, startOfLocalDay } from '../utils/dates';
+import { reportHealthError } from '../lib/sentry';
 
 const RESTING_HR_PERMISSION = { accessType: 'read' as const, recordType: 'RestingHeartRate' as const };
 const RESTING_HR_PROMPTED_KEY = 'reviel_hc_resting_hr_prompted';
@@ -41,16 +42,25 @@ async function ensureInitialized(): Promise<boolean> {
 
 export async function checkPermissions(): Promise<boolean> {
   if (!(await ensureInitialized())) return false;
-  const granted = await getGrantedPermissions();
-  console.log(`${TAG} granted permissions:`, JSON.stringify(granted));
-  // Evaluates complete permission records strictly matching required scopes
-  return granted.some(p => p.recordType === 'Steps' || p.recordType === 'SleepSession');
+  try {
+    const granted = await getGrantedPermissions();
+    console.log(`${TAG} granted permissions:`, JSON.stringify(granted));
+    // Evaluates complete permission records strictly matching required scopes
+    return granted.some(p => p.recordType === 'Steps' || p.recordType === 'SleepSession');
+  } catch (e) {
+    reportHealthError('health_connect', 'permission_check', e);
+    return false;
+  }
 }
 
 export async function requestPermissions(): Promise<void> {
   if (!(await ensureInitialized())) return;
-  const result = await requestPermission(HEALTH_CONNECT_PERMISSIONS);
-  console.log(`${TAG} requestPermission() -> `, JSON.stringify(result));
+  try {
+    const result = await requestPermission(HEALTH_CONNECT_PERMISSIONS);
+    console.log(`${TAG} requestPermission() -> `, JSON.stringify(result));
+  } catch (e) {
+    reportHealthError('health_connect', 'permission_request', e);
+  }
 }
 
 /**
@@ -207,19 +217,24 @@ export async function readHRV(date: string): Promise<HRVData | null> {
   const dataOriginFilter = await originFilter();
   console.log(`${TAG} readHRV range=${startTime} -> ${endTime} origin=${dataOriginFilter?.[0] ?? 'ALL'}`);
 
-  // No aggregate API exists for HRV, so we read raw records (scoped to the
-  // pinned source when set). Note: Fitbit does not export HRV to Health Connect.
-  const { records } = await readRecords('HeartRateVariabilityRmssd', {
-    timeRangeFilter: { operator: 'between', startTime, endTime },
-    dataOriginFilter,
-  });
-  console.log(`${TAG} readHRV records=${records?.length ?? 0}`, JSON.stringify(records));
+  try {
+    // No aggregate API exists for HRV, so we read raw records (scoped to the
+    // pinned source when set). Note: Fitbit does not export HRV to Health Connect.
+    const { records } = await readRecords('HeartRateVariabilityRmssd', {
+      timeRangeFilter: { operator: 'between', startTime, endTime },
+      dataOriginFilter,
+    });
+    console.log(`${TAG} readHRV records=${records?.length ?? 0}`, JSON.stringify(records));
 
-  if (!records || !records.length) return null;
-  const avg = records.reduce((s, r) => s + r.heartRateVariabilityMillis, 0) / records.length;
-  const result = { date, value: Math.round(avg) };
-  console.log(`${TAG} readHRV result=`, JSON.stringify(result));
-  return result;
+    if (!records || !records.length) return null;
+    const avg = records.reduce((s, r) => s + r.heartRateVariabilityMillis, 0) / records.length;
+    const result = { date, value: Math.round(avg) };
+    console.log(`${TAG} readHRV result=`, JSON.stringify(result));
+    return result;
+  } catch (e) {
+    reportHealthError('health_connect', 'hrv', e);
+    return null;
+  }
 }
 
 export async function readSteps(days: number = 7): Promise<StepsData | null> {
@@ -230,16 +245,22 @@ export async function readSteps(days: number = 7): Promise<StepsData | null> {
   const dataOriginFilter = await originFilter();
   console.log(`${TAG} readSteps range=${startTime} -> ${endTime} origin=${dataOriginFilter?.[0] ?? 'ALL'}`);
 
-  // Aggregate (B): Health Connect de-duplicates overlapping step records across
-  // sources so a single walk isn't double-counted. Scoped to the pinned source
-  // (A) when one is set.
-  const agg = await aggregateRecord({
-    recordType: 'Steps',
-    timeRangeFilter: { operator: 'between', startTime, endTime },
-    dataOriginFilter,
-  });
-  const total = agg.COUNT_TOTAL;
-  console.log(`${TAG} readSteps total=${total} sources=`, JSON.stringify(agg.dataOrigins));
+  let total: number;
+  try {
+    // Aggregate (B): Health Connect de-duplicates overlapping step records across
+    // sources so a single walk isn't double-counted. Scoped to the pinned source
+    // (A) when one is set.
+    const agg = await aggregateRecord({
+      recordType: 'Steps',
+      timeRangeFilter: { operator: 'between', startTime, endTime },
+      dataOriginFilter,
+    });
+    total = agg.COUNT_TOTAL;
+    console.log(`${TAG} readSteps total=${total} sources=`, JSON.stringify(agg.dataOrigins));
+  } catch (e) {
+    reportHealthError('health_connect', 'steps', e);
+    return null;
+  }
 
   // Per-day breakdown for multi-day history (bucketed by local calendar day).
   let daily: DailySteps[] = [];
@@ -257,6 +278,7 @@ export async function readSteps(days: number = 7): Promise<StepsData | null> {
       daily = groups.map(g => ({ date: localDateKey(new Date(g.startTime)), steps: g.result.COUNT_TOTAL }));
     } catch (e) {
       console.log(`${TAG} readSteps group-by-period failed`, e);
+      reportHealthError('health_connect', 'steps_daily', e);
     }
   }
 
@@ -281,13 +303,20 @@ export async function readSleep(days: number = 1): Promise<SleepData | null> {
   const dataOriginFilter = await originFilter();
   console.log(`${TAG} readSleep range=${startTime} -> ${endTime} origin=${dataOriginFilter?.[0] ?? 'ALL'}`);
 
-  // Aggregate can't return the stage breakdown, so we read raw sessions (scoped
-  // to the pinned source when set) and compute stages ourselves.
-  const { records } = await readRecords('SleepSession', {
-    timeRangeFilter: { operator: 'between', startTime, endTime },
-    dataOriginFilter,
-  });
-  console.log(`${TAG} readSleep records=${records?.length ?? 0}`, JSON.stringify(records));
+  let sleepResult;
+  try {
+    // Aggregate can't return the stage breakdown, so we read raw sessions (scoped
+    // to the pinned source when set) and compute stages ourselves.
+    sleepResult = await readRecords('SleepSession', {
+      timeRangeFilter: { operator: 'between', startTime, endTime },
+      dataOriginFilter,
+    });
+    console.log(`${TAG} readSleep records=${sleepResult.records?.length ?? 0}`, JSON.stringify(sleepResult.records));
+  } catch (e) {
+    reportHealthError('health_connect', 'sleep', e);
+    return null;
+  }
+  const { records } = sleepResult;
 
   if (!records || !records.length) return null;
 
@@ -336,14 +365,21 @@ export async function readHeartRate(hours: number = 24): Promise<HeartRateData |
   const dataOriginFilter = await originFilter();
   console.log(`${TAG} readHeartRate range=${start.toISOString()} -> ${end.toISOString()} origin=${dataOriginFilter?.[0] ?? 'ALL'}`);
 
-  // Raw samples power the chart, so we read records rather than aggregate,
-  // scoped to the pinned source when set.
-  const { records } = await readRecords('HeartRate', {
-    timeRangeFilter: { operator: 'between', startTime: start.toISOString(), endTime: end.toISOString() },
-    dataOriginFilter,
-    pageSize: 1000, // Prevents large data sizes from blocking the JS bridge threads
-  });
-  console.log(`${TAG} readHeartRate records=${records?.length ?? 0}`, JSON.stringify(records));
+  let heartRateResult;
+  try {
+    // Raw samples power the chart, so we read records rather than aggregate,
+    // scoped to the pinned source when set.
+    heartRateResult = await readRecords('HeartRate', {
+      timeRangeFilter: { operator: 'between', startTime: start.toISOString(), endTime: end.toISOString() },
+      dataOriginFilter,
+      pageSize: 1000, // Prevents large data sizes from blocking the JS bridge threads
+    });
+    console.log(`${TAG} readHeartRate records=${heartRateResult.records?.length ?? 0}`, JSON.stringify(heartRateResult.records));
+  } catch (e) {
+    reportHealthError('health_connect', 'heart_rate', e);
+    return null;
+  }
+  const { records } = heartRateResult;
 
   if (!records || !records.length) return null;
   const readings = records.flatMap(r =>

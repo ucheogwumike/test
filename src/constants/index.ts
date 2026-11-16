@@ -31,6 +31,15 @@ export const SPOTIFY_REMOTE_REDIRECT_URI = 'reviel://spotify-remote/callback';
 export const POSTHOG_API_KEY = process.env.EXPO_PUBLIC_POSTHOG_API_KEY ?? '';
 export const POSTHOG_HOST    = process.env.EXPO_PUBLIC_POSTHOG_HOST ?? 'https://us.i.posthog.com';
 
+// Sentry client DSN. Not secret (write-only) — see .env / docs/sentry.md.
+// Empty disables reporting entirely (see src/lib/sentry.ts's initSentry).
+export const SENTRY_DSN = process.env.EXPO_PUBLIC_SENTRY_DSN ?? '';
+
+// Customer.io CDP API key. Not secret — see .env for where this comes from.
+// Empty disables the integration entirely (see src/lib/customerio.ts).
+export const CUSTOMERIO_CDP_API_KEY = process.env.EXPO_PUBLIC_CUSTOMERIO_CDP_API_KEY ?? '';
+export const CUSTOMERIO_REGION      = process.env.EXPO_PUBLIC_CUSTOMERIO_REGION ?? 'us';
+
 // Bump whenever the onboarding question set/flow changes materially, so
 // PostHog funnels can compare one version against another instead of
 // silently blending them.

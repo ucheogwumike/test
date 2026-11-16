@@ -14,7 +14,7 @@ import {
 } from "react-native";
 import {
   X, ArrowClockwise, ArrowUp, Microphone,
-  Waves, RadioButton, Heart, Users, Cube, CaretRight, Play,
+  Waves, RadioButton, Heart, Users, Cube, CaretRight, Play, MusicNotes,
   type IconProps as PhosphorIconProps,
 } from "phosphor-react-native";
 // expo-speech-recognition requires a native build (npx expo run:android).
@@ -45,11 +45,13 @@ import {
   hydrateChatSession,
   startChatSession,
   endChatSession,
+  logFunctionUsage,
 } from "../../../store/slices/intelligenceSlice";
 import type { ChatMessage } from "../../../store/slices/intelligenceSlice";
 import BroadcastingOrb from "../../../components/BroadcastingOrb";
 import NowPlaying from "../resources/NowPlaying";
 import NowPlayingBar from "../resources/NowPlayingBar";
+import { playFromPlayMusicPayload } from "../../../lib/music";
 import { speakText, stopSpeaking } from "../../../utils/speech";
 import { useResponsive } from "../../../hooks/useResponsive";
 import { useThemeGlassSurface } from "../../../hooks/useThemeGlassSurface";
@@ -710,9 +712,33 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
               ? { Icon: Play, label: "Listen to a voice note", onPress: () => onGoToVoiceNotes(lastResponse.payload?.voiceNoteId) }
               : lastResponse.function === "perspectiveExercise"
                 ? { Icon: Cube, label: "Start perspective exercise", onPress: onGoToPerspective }
-                : COPING_FUNCTIONS.has(lastResponse.function)
-                  ? { Icon: Heart, label: "Start coping exercise", onPress: onGoToCoping }
-                  : null
+                : lastResponse.function === "playMusic"
+                  ? {
+                      Icon: MusicNotes,
+                      label: lastResponse.payload?.title ? `Play "${lastResponse.payload.title}"` : "Play this track",
+                      onPress: () => {
+                        const payload = lastResponse.payload!;
+                        dispatch(logFunctionUsage({
+                          functions: 'playMusic',
+                          domain: 'music',
+                          payload: { provider: payload.provider, title: payload.title, artist: payload.artist },
+                          user_id: user?.user_id ?? 'anonymous',
+                        }));
+                        playFromPlayMusicPayload({
+                          title: payload.title ?? '',
+                          artist: payload.artist ?? '',
+                          artwork_url: payload.artwork_url,
+                          kind: payload.kind,
+                          provider: payload.provider ?? '',
+                          spotify_uri: payload.spotify_uri,
+                        }).then(opened => {
+                          if (!opened) console.warn('[Reviel][music] playMusic: nothing could be opened for', payload);
+                        });
+                      },
+                    }
+                  : COPING_FUNCTIONS.has(lastResponse.function)
+                    ? { Icon: Heart, label: "Start coping exercise", onPress: onGoToCoping }
+                    : null
       : null;
 
   // ── Orb recommendation ────────────────────────────────────────────────────

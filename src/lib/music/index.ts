@@ -7,4 +7,5 @@ export * from './sync';
 export * from './insights';
 export * from './recommendations';
 export * from './playback';
+export * from './playFromUrl';
 export { useMusicEngineSync } from './useMusicEngineSync';

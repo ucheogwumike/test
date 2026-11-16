@@ -24,10 +24,10 @@ export type AuthStackParamList = {
   // OnboardingChatScreen's finish().
   OnboardingLoading: { headline?: string; reflection?: string } | undefined;
   // The old registration-stat questionnaire (name, profession, state, energy,
-  // sleep, heaviest, hardest hours, support circle, reach-out contact), shown
-  // before the paywall. Submits straight to /v2/user/setup and stashes its
-  // answers via src/store/onboardingWizardData.ts for PostOnboardingWowScreen
-  // to use after the paywall.
+  // hardest hours, reach-out contact), shown before the paywall. Submits
+  // straight to /v2/user/setup and stashes its answers via
+  // src/store/onboardingWizardData.ts for PostOnboardingWowScreen to use
+  // after the paywall.
   PostOnboardingChat: undefined;
   ReferralCode: undefined;
   Paywall: undefined;
@@ -37,8 +37,11 @@ export type AuthStackParamList = {
   // already collected (no re-asking), producing the reflection
   // PostOnboardingWizardScreen opens with.
   PostOnboardingWow: undefined;
+  // Its final step (check_in_and_notifications) is this app's one true end
+  // of onboarding — confirmAuth/markSetupComplete/redeemReferralCode fire
+  // there, after an embedded connect-sources step earlier in the same wizard
+  // (see PostOnboardingWizardScreen.tsx).
   PostOnboardingWizard: undefined;
-  ConnectSources: undefined;
   ForgotPassword: undefined;
   ResetPassword: { token: string; userId: string };
   PatternAfterOnboarding: undefined;
@@ -66,7 +69,6 @@ export type ReferralCodeScreenProps      = NativeStackScreenProps<AuthStackParam
 export type PaywallScreenProps           = NativeStackScreenProps<AuthStackParamList, 'Paywall'>;
 export type PostOnboardingWowScreenProps = NativeStackScreenProps<AuthStackParamList, 'PostOnboardingWow'>;
 export type PostOnboardingWizardScreenProps = NativeStackScreenProps<AuthStackParamList, 'PostOnboardingWizard'>;
-export type ConnectSourcesScreenProps    = NativeStackScreenProps<AuthStackParamList, 'ConnectSources'>;
 export type ForgotPasswordScreenProps    = NativeStackScreenProps<AuthStackParamList, 'ForgotPassword'>;
 export type ResetPasswordScreenProps     = NativeStackScreenProps<AuthStackParamList, 'ResetPassword'>;
 export type PatternAfterOnboardingScreenProps = NativeStackScreenProps<AuthStackParamList, 'PatternAfterOnboarding'>;

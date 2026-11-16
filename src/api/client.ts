@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { API_BASE_URL, API_KEY } from '../constants';
 import { isTokenExpired } from '../utils/jwt';
+import { reportApiFailure } from '../lib/sentry';
 
 declare module 'axios' {
   export interface AxiosRequestConfig {
@@ -50,7 +51,10 @@ apiClient.interceptors.request.use(
 
 apiClient.interceptors.response.use(
   (response) => response,
-  (error) => Promise.reject(error),
+  (error) => {
+    reportApiFailure(error);
+    return Promise.reject(error);
+  },
 );
 
 export default apiClient;

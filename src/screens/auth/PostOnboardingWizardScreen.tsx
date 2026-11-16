@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Animated,
+  Image,
+  Modal,
   Platform,
   ScrollView,
   StyleSheet,
@@ -10,62 +12,113 @@ import {
 } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowRight, Check, LinkSimple } from 'phosphor-react-native';
+import {
+  ArrowRight, Check, Cube, Heart, RadioButton, Users, Waves, X, type IconProps as PhosphorIconProps,
+} from 'phosphor-react-native';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
-import { useAppSelector } from '../../hooks/useAppSelector';
-// TODO(backend): re-enable along with the commented-out accountApi.setup
-// call below, once there's an anonymous-start API contract.
-// import { accountApi } from '../../api/account';
 import { confirmAuth, markSetupComplete } from '../../store/slices/authSlice';
 import { redeemReferralCode } from '../../store/slices/referralSlice';
-import { getOnboardingWizardData, takePendingDebugPlan } from '../../store/onboardingWizardData';
+import { takePendingDebugPlan } from '../../store/onboardingWizardData';
 import { debugForceActiveSubscription } from '../../store/slices/billingSlice';
-import { useOnboardingStepTracking } from '../../hooks/useOnboardingStepTracking';
 import { captureOnboardingCompleted } from '../../lib/analytics/posthog';
+import { useOnboardingStepTracking } from '../../hooks/useOnboardingStepTracking';
 import type { PostOnboardingWizardScreenProps } from '../../types/navigation';
-import { getThemeById } from '../../constants/themes';
-import EnvironmentDrawer from '../../../components/EnvironmentDrawer';
 import BreathingOrb from '../../components/BreathingOrb';
+import BreathingExercise from '../app/resources/BreathingExercise';
+import GroundingExercise from '../app/resources/GroundingExercise';
+import CopingExercise from '../app/resources/CopingExercise';
+import PerspectiveExercise from '../app/resources/PerspectiveExercise';
+import ReachOutExercise from '../app/resources/ReachOutExercise';
+import ConnectSourcesScreen from './ConnectSourcesScreen';
 import colors from '../../constants/colors';
 import { CanelaText, Archivo } from '../../constants/fonts';
 
+const LOGO = require('../../../assets/images/reviel-logo-white.png');
+
 // A short, orienting wizard shown after PostOnboardingChatScreen (name +
 // profession, then /v2/reviel/wow) — right before the person is dropped into
-// the real app. Content ported from the Replit "reviel" onboarding's
-// PostOnboardingScreen.tsx, adapted to this app's navigation/redux/design
-// tokens, with two differences from the source order:
-//  - Notification permission and background-theme selection ("your
-//    atmosphere" — this app's own addition, no Replit equivalent) now come
-//    FIRST, right after the paywall, as a quick-setup pair, rather than being
-//    buried mid-wizard — see the 2026-11 flow feedback this reordering
-//    answers.
-//  - "Connect" stays the LAST step (not where the source has it) because its
-//    "Continue" button hands off to the separate ConnectSourcesScreen, this
-//    app's one true terminal screen for onboarding (confirmAuth/
-//    markSetupComplete fire there or from this step's own "Skip for now") —
-//    putting it earlier would end onboarding early and skip the rest.
-// Recap data comes from onboardingWizardData.ts (stashed by
-// PostOnboardingChatScreen), not route params, since it's reached from
-// Paywall either way.
+// the real app. Content and step order ported from the Replit "reviel"
+// onboarding's PostOnboardingScreen.tsx, adapted to this app's navigation/
+// redux/design tokens. The background-theme ("atmosphere") picker — this
+// app's own addition, no Replit equivalent — has been dropped from this
+// flow; it's still reachable from HomeScreen. "recap"/"first_reading" (the
+// old steps 0-1) were dropped too, matching the new design — the wizard now
+// starts straight at the pattern chart.
+//
+// "connect_offer" is a full-screen takeover of ConnectSourcesScreen (not an
+// informational preview — connecting for real happens right here), and the
+// final step merges check-in time + notification permission into one
+// ask. Completing onboarding (confirmAuth/markSetupComplete/
+// redeemReferralCode) now fires from that final step, not a separate
+// terminal screen — this wizard is the one true end of onboarding.
 
-const TOTAL_STEPS = 8;
+const TOTAL_STEPS = 4;
 
-const STEP_NAMES = [
-  'notification_permission', 'atmosphere', 'recap', 'first_reading', 'pattern_hub', 'breathing_intro', 'check_in_time', 'connect_offer',
-];
+const STEP_NAMES = ['pattern_hub', 'breathing_intro', 'connect_offer', 'check_in_and_notifications'];
 
 /** What each step actually shows, for PostHog's step_label — see the same
  * map in OnboardingChatScreen.tsx for why this exists. */
 const STEP_LABELS: Record<string, string> = {
-  notification_permission: 'Turn on notifications',
-  atmosphere: 'Choose your atmosphere',
-  recap: 'Your reflection recap',
-  first_reading: 'Your first pattern reading',
   pattern_hub: 'Load vs. capacity pattern chart',
   breathing_intro: 'Reset tool introduction',
-  check_in_time: 'When should I check in with you?',
   connect_offer: 'Connect your sources',
+  check_in_and_notifications: 'When should I check in, and turn on notifications',
 };
+
+const EYEBROW = ['THE ACCUMULATED PICTURE', 'WHEN YOU NEED A RESET', 'ONLY IF IT WOULD HELP', 'ONE SMALL CHOICE'];
+const HEADING = [
+  'Your pattern gets clearer with time.',
+  'Start here.',
+  "Connect what you use. I'll see more of your week.",
+  'When should I check in with you?',
+];
+
+type IconComp = React.FC<PhosphorIconProps>;
+
+type OverlayTool = 'breathing' | 'grounding' | 'coping' | 'perspective' | 'reachout';
+type Overlay = { kind: 'options' } | { kind: 'tool'; tool: OverlayTool } | null;
+
+const OTHER_WAYS: { tool: OverlayTool; Icon: IconComp; title: string; description: string }[] = [
+  { tool: 'breathing', Icon: Waves, title: 'Breathing', description: 'Inhale, exhale. This helps to activate the parasympathetic response within minutes.' },
+  { tool: 'grounding', Icon: RadioButton, title: 'Grounding', description: 'This helps to anchor you fully into the present moment.' },
+  { tool: 'coping', Icon: Heart, title: 'Coping', description: 'Move through a few simple motions when your body needs an outlet.' },
+  { tool: 'perspective', Icon: Cube, title: 'Perspective', description: 'Make room for another view without dismissing what is hard.' },
+  { tool: 'reachout', Icon: Users, title: 'Reach Out', description: 'Some moments are too big for an app. We\'ll help you find the words.' },
+];
+
+/** Long-press destination from the breathing orb — a lightweight picker over
+ * the same exercise screens Resources uses, so "hold for more" doesn't need
+ * its own duplicate implementations. */
+function OtherWaysSheet({ onSelect, onClose }: { onSelect: (tool: OverlayTool) => void; onClose: () => void }) {
+  return (
+    <View style={styles.sheetBackdrop}>
+      <View style={styles.sheetCard}>
+        <View style={styles.sheetHeader}>
+          <Text style={styles.sheetTitle}>Other ways</Text>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={12}>
+            <X size={20} color={colors.paper} weight="regular" />
+          </TouchableOpacity>
+        </View>
+        {OTHER_WAYS.map(({ tool, Icon, title, description }) => (
+          <TouchableOpacity
+            key={tool}
+            accessibilityRole="button"
+            accessibilityLabel={title}
+            onPress={() => onSelect(tool)}
+            activeOpacity={0.8}
+            style={styles.sheetRow}
+          >
+            <View style={styles.sheetRowIcon}><Icon size={20} color={colors.paper} weight="regular" /></View>
+            <View style={styles.optionCopy}>
+              <Text style={styles.optionTitle}>{title}</Text>
+              <Text style={styles.optionDetail}>{description}</Text>
+            </View>
+          </TouchableOpacity>
+        ))}
+      </View>
+    </View>
+  );
+}
 
 const CHECK_IN_OPTIONS = [
   { value: 'Morning', detail: 'A gentle start to the day' },
@@ -73,9 +126,6 @@ const CHECK_IN_OPTIONS = [
   { value: 'Evening', detail: 'A quieter look back' },
   { value: "Don't ask", detail: "I'll be here when you come to me" },
 ];
-
-const FALLBACK_REFLECTION =
-  "You told me that life's been taking up the most room. I'll keep that in mind without turning it into a score.";
 
 function PatternHub() {
   const pulse = useRef(new Animated.Value(0)).current;
@@ -125,7 +175,7 @@ function PatternHub() {
         </View>
       </View>
       <Text style={styles.chartFootnote}>
-        The grey days are ones you haven't told me about yet. They are unknown, not failures.
+        Grey days are just days I don't know about yet.
       </Text>
     </View>
   );
@@ -145,26 +195,19 @@ async function requestNotificationPermission(): Promise<'granted' | 'denied' | '
 }
 
 export default function PostOnboardingWizardScreen({ navigation }: PostOnboardingWizardScreenProps) {
-  const { wowMessage } = getOnboardingWizardData();
   const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
-  const backgroundTheme = useAppSelector(s => s.app.backgroundTheme);
-
-  // const authState = useAppSelector(s => s.auth);
-  // const userId = authState.pendingAuth?.user?.user_id ?? authState.user?.user_id ?? '';
 
   const [step, setStep] = useState(0);
   const trackingStepLabel = `Q${step + 1}: ${STEP_LABELS[STEP_NAMES[step]]}`;
   const { stepCompleted } = useOnboardingStepTracking('wizard', STEP_NAMES[step], step, TOTAL_STEPS, trackingStepLabel, navigation);
-  const [checkInTimes, setCheckInTimes] = useState<string[]>(['Evening']);
-  const [orbTouched, setOrbTouched] = useState(false);
+  const [checkInTimes, setCheckInTimes] = useState<string[]>([]);
   const [requestingPermission, setRequestingPermission] = useState(false);
-  const [themePickerVisible, setThemePickerVisible] = useState(false);
+  const [overlay, setOverlay] = useState<Overlay>(null);
 
-  // From /v2/reviel/wow (PostOnboardingChatScreen) — falls back to generic
-  // copy if that call failed or returned an unexpected shape.
-  const reflection = wowMessage.trim() || FALLBACK_REFLECTION;
-  const themeCopy = getThemeById(backgroundTheme);
+  const last = step === TOTAL_STEPS - 1;
+  const selectedPeriods = checkInTimes.filter(t => t !== "Don't ask");
+  const canContinue = !requestingPermission && (!last || checkInTimes.length > 0);
 
   const advance = useCallback(() => setStep(current => Math.min(current + 1, TOTAL_STEPS - 1)), []);
 
@@ -180,76 +223,57 @@ export default function PostOnboardingWizardScreen({ navigation }: PostOnboardin
     });
   };
 
-  const eyebrow = [
-    'YOUR CHOICE, FIRST',
-    'YOUR ATMOSPHERE',
-    "NOW THAT I'VE HEARD YOU",
-    'YOUR FIRST READING',
-    'THE ACCUMULATED PICTURE',
-    "WHEN WORDS WON'T COME",
-    'ONE SMALL CHOICE',
-    'ONLY IF IT WOULD HELP',
-  ][step];
-
-  const heading = [
-    'One small choice, before anything else.',
-    'Make this space feel like yours.',
-    'Let me say back what I understood.',
-    'The quiet days are part of the picture.',
-    'Patterns get clearer with time.',
-    'This is your quiet alternative.',
-    'When should I check in with you?',
-    'I can notice more with a connection.',
-  ][step];
-
-  const primaryLabel = [
-    requestingPermission ? 'Asking…' : 'Allow notifications',
-    'Continue',
-    'That sounds right',
-    'Show me the picture',
-    'Keep going',
-    'Got it',
-    'Continue',
-    'Connect',
-  ][step];
-
-  const handlePrimary = async () => {
-    if (step === 0) {
-      setRequestingPermission(true);
-      await requestNotificationPermission();
-      setRequestingPermission(false);
-    }
-    if (step === 1) {
-      // Not a step completion yet — that fires from the theme drawer's
-      // onClose below, once a choice (or its default) actually sticks.
-      setThemePickerVisible(true);
-      return;
-    }
-    // TODO(backend): re-enable once there's an anonymous-start API contract —
-    // this screen is now reachable before any account exists (straight from
-    // CarryWelcomeScreen).
-    // if (step === 6 && userId) {
-    //   accountApi.setup({ meta_data: { user_check_in_times: checkInTimes } }).catch(() => {});
-    // }
-    stepCompleted();
-    if (step === TOTAL_STEPS - 1) {
-      navigation.navigate('ConnectSources');
-      return;
-    }
-    advance();
-  };
-
-  // Reached by skipping the last step instead of connecting a source — there's
-  // nothing left after this, so it's what actually drops the person into the
-  // app (see ConnectSourcesScreen's matching skip for the other exit point).
-  const finishOnboarding = () => {
+  // This is the one true end of onboarding — connecting (the previous step)
+  // never blocks it, and neither does declining notifications here. Same
+  // dispatch sequence ConnectSourcesScreen used to fire from its own
+  // terminal "Skip for now"/"Continue".
+  const finishOnboarding = useCallback(() => {
     captureOnboardingCompleted();
     const debugPlan = __DEV__ ? takePendingDebugPlan() : null;
     if (debugPlan) dispatch(debugForceActiveSubscription(debugPlan));
     dispatch(confirmAuth());
     dispatch(markSetupComplete());
     dispatch(redeemReferralCode());
+  }, [dispatch]);
+
+  const handlePrimary = async () => {
+    if (!canContinue) return;
+    if (last) {
+      if (selectedPeriods.length > 0 && Platform.OS !== 'web') {
+        setRequestingPermission(true);
+        await requestNotificationPermission();
+        setRequestingPermission(false);
+      }
+      stepCompleted();
+      finishOnboarding();
+      return;
+    }
+    stepCompleted();
+    advance();
   };
+
+  const handleNotNow = () => {
+    stepCompleted();
+    finishOnboarding();
+  };
+
+  const primaryLabel = requestingPermission
+    ? 'Asking…'
+    : last && (!selectedPeriods.length || Platform.OS === 'web')
+      ? 'Continue to Reviel'
+      : last ? 'Allow notifications' : ['Keep going', 'Got it', 'Continue', 'Continue'][step];
+
+  // One connection catalogue, using ConnectSourcesScreen's own live cards and
+  // thunks, as a full-screen takeover of this step — not an informational
+  // preview like the step used to be.
+  if (STEP_NAMES[step] === 'connect_offer') {
+    return (
+      <ConnectSourcesScreen
+        onBack={() => { setStep(current => Math.max(0, current - 1)); }}
+        onContinue={() => { stepCompleted(); advance(); }}
+      />
+    );
+  }
 
   return (
     <View style={styles.container}>
@@ -257,7 +281,7 @@ export default function PostOnboardingWizardScreen({ navigation }: PostOnboardin
 
       <View style={[styles.shell, { paddingTop: insets.top + 18, paddingBottom: insets.bottom + 16 }]}>
         <View style={styles.header}>
-          <Text style={styles.logo}>Reviel</Text>
+          <Image source={LOGO} resizeMode="contain" accessibilityLabel="Reviel" style={styles.logo} />
           <View style={styles.progressWrap}>
             <View style={styles.progressTrack}>
               <View style={[styles.progressFill, { width: `${((step + 1) / TOTAL_STEPS) * 100}%` }]} />
@@ -267,96 +291,37 @@ export default function PostOnboardingWizardScreen({ navigation }: PostOnboardin
         </View>
 
         <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} bounces={false}>
-          <Text style={styles.eyebrow}>{eyebrow}</Text>
-          <Text style={styles.heading}>{heading}</Text>
+          <Text style={styles.eyebrow}>{EYEBROW[step]}</Text>
+          <Text style={styles.heading}>{HEADING[step]}</Text>
 
-          {step === 0 && (
+          {STEP_NAMES[step] === 'pattern_hub' && (
             <>
-              <Text style={styles.body}>
-                Choices come first. A nudge only ever reflects something you've already told me —
-                never a streak, a guilt trip, or a reason to open the app. Permission is optional, and
-                saying no here changes nothing else.
-              </Text>
-              <View style={styles.readingCard}>
-                <View style={styles.readingDot} />
-                <Text style={styles.readingText}>
-                  If you allow it, I'll only ever reach out at the times you chose, about things you've
-                  told me are real.
-                </Text>
-              </View>
+              <PatternHub />
+              <Text style={styles.body}>Most of this takes a few weeks to show up.</Text>
             </>
           )}
 
-          {step === 1 && (
-            <>
-              <Text style={styles.body}>
-                Your background can be a moving view, a still place, or just a quiet color. Pick what
-                makes it easier to arrive.
-              </Text>
-              <TouchableOpacity
-                accessibilityRole="button"
-                accessibilityLabel="Choose your background theme"
-                onPress={() => setThemePickerVisible(true)}
-                activeOpacity={0.85}
-                style={styles.themeChoice}
-              >
-                <Text style={styles.themeChoiceEyebrow}>CURRENT ATMOSPHERE</Text>
-                <Text style={styles.themeChoiceTitle}>{themeCopy.title}</Text>
-                <Text style={styles.themeChoiceDetail}>{themeCopy.description}</Text>
-              </TouchableOpacity>
-            </>
-          )}
-
-          {step === 2 && (
-            <>
-              <View style={styles.reflectCard}>
-                <Text style={styles.reflectText}>{reflection}</Text>
-              </View>
-              <Text style={styles.body}>
-                From here, we talk when you want to. I'll start noticing what repeats, but I won't
-                pretend to know more than you've told me.
-              </Text>
-            </>
-          )}
-
-          {step === 3 && (
-            <>
-              <View style={styles.readingCard}>
-                <View style={styles.readingDot} />
-                <Text style={styles.readingText}>
-                  I'm still learning your rhythm. I'll have something useful for you by morning.
-                </Text>
-              </View>
-              <Text style={styles.body}>
-                A reading only appears when there is enough truth to say something honest. There are
-                no locked features, missing-day counts, or setup tasks waiting for you.
-              </Text>
-            </>
-          )}
-
-          {step === 4 && <PatternHub />}
-
-          {step === 5 && (
+          {STEP_NAMES[step] === 'breathing_intro' && (
             <>
               <BreathingOrb
                 style={styles.orbSection}
-                active={orbTouched}
-                onPress={() => setOrbTouched(current => !current)}
-                label="Breathe with me"
-                activeLabel="Stay here a moment"
+                onPress={() => setOverlay({ kind: 'tool', tool: 'breathing' })}
+                onLongPress={() => setOverlay({ kind: 'options' })}
+                delayLongPress={450}
+                label="Tap to begin · Hold for more"
               />
               <Text style={styles.body}>
-                Tap the orb whenever you need a place to begin. We start with breathing, and if it
-                does not help, I'll offer one next step instead of a menu.
+                Tap and we start with breathing. Hold and I'll show you other ways. If the first one
+                doesn't help, I'll offer the next.
               </Text>
             </>
           )}
 
-          {step === 6 && (
+          {STEP_NAMES[step] === 'check_in_and_notifications' && (
             <>
               <Text style={styles.body}>
-                Once a day is plenty. You can move this later, or tell me to stop. Choosing not to be
-                prompted is just as complete.
+                Choose any times that suit you. Morning and evening can both work. I'll only use the
+                times you choose. You can choose Not now instead of enabling notifications.
               </Text>
               <View style={styles.optionStack}>
                 {CHECK_IN_OPTIONS.map(option => {
@@ -366,6 +331,7 @@ export default function PostOnboardingWizardScreen({ navigation }: PostOnboardin
                       key={option.value}
                       accessibilityRole="checkbox"
                       accessibilityState={{ checked: selected }}
+                      disabled={requestingPermission}
                       onPress={() => toggleCheckInTime(option.value)}
                       activeOpacity={0.8}
                       style={[styles.optionRow, selected && styles.optionRowSelected]}
@@ -383,53 +349,26 @@ export default function PostOnboardingWizardScreen({ navigation }: PostOnboardin
               </View>
             </>
           )}
-
-          {step === 7 && (
-            <>
-              <Text style={styles.body}>
-                Right now I can learn from what you tell me. If you connect a source later, I can
-                notice more of the rhythm around you and offer support at the right time.
-              </Text>
-              <View style={styles.connectionCard}>
-                <LinkSimple size={20} color={colors.cloud} weight="duotone" />
-                <View style={styles.connectionCopy}>
-                  <Text style={styles.connectionTitle}>Entirely your call.</Text>
-                  <Text style={styles.connectionDetail}>
-                    Nothing is locked without it, and you can disconnect at any time.
-                  </Text>
-                </View>
-              </View>
-            </>
-          )}
         </ScrollView>
 
         <View style={styles.dock}>
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityLabel={primaryLabel}
+            accessibilityState={{ disabled: !canContinue }}
             onPress={() => void handlePrimary()}
-            disabled={requestingPermission}
+            disabled={!canContinue}
             activeOpacity={0.85}
-            style={[styles.primaryButton, requestingPermission && { opacity: 0.6 }]}
+            style={[styles.primaryButton, !canContinue && { opacity: 0.6 }]}
           >
             <Text style={styles.primaryLabel}>{primaryLabel}</Text>
             <ArrowRight size={18} color={colors.seaDeep} weight="regular" />
           </TouchableOpacity>
-          {step === TOTAL_STEPS - 1 ? (
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel="Skip connecting optional sources for now"
-              onPress={finishOnboarding}
-              activeOpacity={0.7}
-              style={styles.secondaryButton}
-            >
-              <Text style={styles.secondaryLabel}>Skip for now</Text>
-            </TouchableOpacity>
-          ) : step === 0 ? (
+          {last ? (
             <TouchableOpacity
               accessibilityRole="button"
               accessibilityLabel="Not now"
-              onPress={() => { stepCompleted(); advance(); }}
+              onPress={handleNotNow}
               disabled={requestingPermission}
               activeOpacity={0.7}
               style={[styles.secondaryButton, requestingPermission && { opacity: 0.4 }]}
@@ -437,24 +376,27 @@ export default function PostOnboardingWizardScreen({ navigation }: PostOnboardin
               <Text style={styles.secondaryLabel}>Not now</Text>
             </TouchableOpacity>
           ) : (
-            <Text style={styles.dockHint}>
-              {step === 6
-                ? checkInTimes.length > 0
-                  ? `Selected: ${checkInTimes.join(', ')}`
-                  : 'No check-in time selected.'
-                : 'You can change this anytime.'}
-            </Text>
+            <Text style={styles.dockHint}>You can change this anytime.</Text>
           )}
+          {last && !checkInTimes.length ? (
+            <Text style={styles.dockHint}>Choose one or more, or choose Don't ask.</Text>
+          ) : null}
         </View>
       </View>
 
-      <EnvironmentDrawer
-        visible={themePickerVisible}
-        onClose={() => {
-          setThemePickerVisible(false);
-          if (step === 1) { stepCompleted(); advance(); }
-        }}
-      />
+      <Modal visible={overlay !== null} transparent animationType="fade" statusBarTranslucent onRequestClose={() => setOverlay(null)}>
+        {overlay?.kind === 'options' ? (
+          <OtherWaysSheet onSelect={(tool) => setOverlay({ kind: 'tool', tool })} onClose={() => setOverlay(null)} />
+        ) : overlay?.kind === 'tool' ? (
+          <>
+            {overlay.tool === 'breathing' && <BreathingExercise onBack={() => setOverlay(null)} />}
+            {overlay.tool === 'grounding' && <GroundingExercise onBack={() => setOverlay(null)} />}
+            {overlay.tool === 'coping' && <CopingExercise onBack={() => setOverlay(null)} />}
+            {overlay.tool === 'perspective' && <PerspectiveExercise onBack={() => setOverlay(null)} />}
+            {overlay.tool === 'reachout' && <ReachOutExercise onBack={() => setOverlay(null)} />}
+          </>
+        ) : null}
+      </Modal>
     </View>
   );
 }
@@ -465,7 +407,7 @@ const styles = StyleSheet.create({
   shell: { flex: 1, paddingHorizontal: 20 },
 
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 32 },
-  logo: { fontFamily: CanelaText.BoldItalic, fontSize: 20, color: colors.paper },
+  logo: { height: 22, width: 22 * 3.2 },
   progressWrap: { flexDirection: 'row', alignItems: 'center', gap: 9 },
   progressTrack: { width: 48, height: 2, borderRadius: 1, backgroundColor: colors.frostBorder, overflow: 'hidden' },
   progressFill: { height: '100%', backgroundColor: colors.sand, borderRadius: 1 },
@@ -481,12 +423,6 @@ const styles = StyleSheet.create({
     letterSpacing: -0.5, maxWidth: 348,
   },
   body: { color: colors.cloud, fontFamily: Archivo.Regular, fontSize: 14, lineHeight: 21, marginTop: 20, opacity: 0.95 },
-
-  reflectCard: {
-    marginTop: 20, paddingHorizontal: 15, paddingVertical: 16, borderRadius: 15,
-    backgroundColor: colors.frost, borderWidth: 1, borderColor: colors.frostBorder,
-  },
-  reflectText: { color: colors.paper, fontFamily: Archivo.Medium, fontSize: 14, lineHeight: 22 },
 
   optionStack: { gap: 9, marginTop: 20 },
   optionRow: {
@@ -506,13 +442,6 @@ const styles = StyleSheet.create({
 
   orbSection: { marginTop: 30, marginBottom: 3 },
 
-  readingCard: {
-    marginTop: 20, padding: 15, borderRadius: 14, flexDirection: 'row', gap: 10, alignItems: 'flex-start',
-    backgroundColor: colors.frost, borderWidth: 1, borderColor: colors.frostBorder,
-  },
-  readingDot: { width: 7, height: 7, borderRadius: 3.5, marginTop: 6, backgroundColor: colors.sea },
-  readingText: { flex: 1, color: colors.paper, fontFamily: Archivo.Medium, fontSize: 13, lineHeight: 20 },
-
   patternHub: {
     overflow: 'hidden', marginTop: 20, borderRadius: 17, padding: 16,
     backgroundColor: colors.frost, borderWidth: 1, borderColor: colors.frostBorder,
@@ -529,21 +458,26 @@ const styles = StyleSheet.create({
   chartBar: { flex: 1, minWidth: 14, borderTopLeftRadius: 2, borderTopRightRadius: 2 },
   chartFootnote: { color: colors.cloud, fontFamily: Archivo.Regular, fontSize: 10, lineHeight: 15, marginTop: 12 },
 
-  connectionCard: {
-    marginTop: 22, padding: 15, borderLeftWidth: 2, borderLeftColor: colors.sea,
-    backgroundColor: colors.frost, flexDirection: 'row', gap: 12, alignItems: 'flex-start',
+  sheetRowIcon: {
+    width: 38, height: 38, borderRadius: 10, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.08)',
   },
-  connectionCopy: { flex: 1 },
-  connectionTitle: { color: colors.paper, fontFamily: CanelaText.Medium, fontSize: 14, lineHeight: 19 },
-  connectionDetail: { color: colors.cloud, fontFamily: Archivo.Regular, fontSize: 12, lineHeight: 18, marginTop: 4 },
-
-  themeChoice: {
-    marginTop: 22, padding: 16, borderRadius: 15,
-    backgroundColor: colors.frost, borderWidth: 1, borderColor: colors.frostBorder,
+  sheetBackdrop: {
+    flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(10,20,27,0.55)',
   },
-  themeChoiceEyebrow: { color: colors.sand, fontFamily: Archivo.SemiBold, fontSize: 9, lineHeight: 13, letterSpacing: 1.1 },
-  themeChoiceTitle: { color: colors.paper, fontFamily: CanelaText.Medium, fontSize: 17, lineHeight: 23, marginTop: 5 },
-  themeChoiceDetail: { color: colors.cloud, fontFamily: Archivo.Regular, fontSize: 12, lineHeight: 18, marginTop: 2 },
+  sheetCard: {
+    backgroundColor: colors.seaDeep, borderTopLeftRadius: 24, borderTopRightRadius: 24,
+    paddingHorizontal: 20, paddingTop: 20, paddingBottom: 36, gap: 10,
+  },
+  sheetHeader: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6,
+  },
+  sheetTitle: { color: colors.paper, fontFamily: CanelaText.Medium, fontSize: 20, lineHeight: 26 },
+  sheetRow: {
+    minHeight: 64, paddingHorizontal: 13, borderRadius: 14, borderWidth: 1,
+    borderColor: colors.frostBorder, backgroundColor: colors.frost,
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+  },
 
   dock: { gap: 10, paddingTop: 10 },
   primaryButton: {

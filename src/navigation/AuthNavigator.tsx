@@ -18,7 +18,6 @@ import OnboardingLoadingScreen from '../screens/auth/OnboardingLoadingScreen';
 import PostOnboardingChatScreen from '../screens/auth/PostOnboardingChatScreen';
 import PostOnboardingWowScreen from '../screens/auth/PostOnboardingWowScreen';
 import PostOnboardingWizardScreen from '../screens/auth/PostOnboardingWizardScreen';
-import ConnectSourcesScreen    from '../screens/auth/ConnectSourcesScreen';
 import ReferralCodeScreen      from '../screens/auth/ReferralCodeScreen';
 import PaywallScreen           from '../screens/auth/PaywallScreen';
 import ForgotPasswordScreen    from '../screens/auth/ForgotPasswordScreen';
@@ -80,8 +79,6 @@ export default function AuthNavigator() {
       <Stack.Screen name="PostOnboardingWow" component={PostOnboardingWowScreen}
         options={{ gestureEnabled: false }} />
       <Stack.Screen name="PostOnboardingWizard" component={PostOnboardingWizardScreen}
-        options={{ gestureEnabled: false }} />
-      <Stack.Screen name="ConnectSources" component={ConnectSourcesScreen}
         options={{ gestureEnabled: false }} />
       <Stack.Screen name="ForgotPassword"  component={ForgotPasswordScreen} />
       <Stack.Screen name="ResetPassword"   component={ResetPasswordScreen} />

@@ -33,6 +33,12 @@ yarn-error.*
 # local env files
 .env*.local
 
+# Sentry — org/project slugs are fine to commit, but a token reaching these
+# files locally (e.g. pasted into sentry.properties by hand) must never be.
+.env.sentry-build-plugin
+ios/sentry.properties
+android/sentry.properties
+
 # typescript
 *.tsbuildinfo
 

@@ -48,31 +48,30 @@ export default function YoureInScreen({ navigation }: YoureInScreenProps) {
     <View style={[styles.container, { paddingTop: insets.top + 20, paddingBottom: insets.bottom + 32 }]}>
       <View style={styles.overlay} pointerEvents="none" />
 
-      {/* "BEFORE WE BEGIN" */}
       <Animated.Text style={[styles.label, { opacity: labelOpacity, top: '15%' }]}>
-        BEFORE WE BEGIN
+        WELCOME BACK
       </Animated.Text>
 
       <View style={styles.body}>
         <Animated.Text
           style={[styles.heading, { opacity: headingOpacity, transform: [{ translateY: headingY }] }]}
         >
-          Everyone's week{'\n'}has a pattern.
+          You're in.{'\n'}Let's pick up your pattern.
         </Animated.Text>
 
         <Animated.Text style={[styles.bodyText, { opacity: bodyOpacity }]}>
-          Most people never get to see theirs. Answer a few questions and I'll start piecing yours
-          together: what drains you, what refills you, and when.
+          You started answering a few questions earlier let's finish, so I can get a real sense of
+          your week: what drains you, what refills you, and when.
         </Animated.Text>
       </View>
 
       <Animated.View style={{ opacity: btnOpacity, transform: [{ translateY: btnY }], gap: 14 }}>
         <TouchableOpacity
           style={styles.readyBtn}
-          onPress={() => navigation.navigate('OnboardingChat')}
+          onPress={() => navigation.navigate('PostOnboardingChat')}
           activeOpacity={0.85}
         >
-          <Text style={styles.readyText}>Show me mine</Text>
+          <Text style={styles.readyText}>Continue</Text>
         </TouchableOpacity>
         <Text style={styles.caption}>About four minutes</Text>
         <NeedHelpButton onPress={() => navigation.navigate('Help')} />

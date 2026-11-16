@@ -1,8 +1,11 @@
 const path = require('path');
-const { getDefaultConfig } = require('expo/metro-config');
+// Sentry's wrapper assigns unique Debug IDs to generated bundles/source maps
+// so EAS Build (or a local sentry-cli upload) can match a stack trace back
+// to the exact bundle that produced it. Same return shape as getDefaultConfig.
+const { getSentryExpoConfig } = require('@sentry/react-native/metro');
 
 /** @type {import('expo/metro-config').MetroConfig} */
-const config = getDefaultConfig(__dirname);
+const config = getSentryExpoConfig(__dirname);
 
 // React Navigation 7 ships ESM modules that use explicit `.js` extension
 // imports (e.g. `./Link.js`). Metro needs package-exports support to resolve them.

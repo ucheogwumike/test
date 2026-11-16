@@ -569,10 +569,21 @@ export interface IntelligenceResponse {
   };
   message: string;
   function: string;
+  // Grab-bag of fields across every `function` the AI chat can return — only
+  // the ones relevant to a given function are populated. The playMusic
+  // fields (provider/title/artist/spotify_uri/...) are confirmed against a
+  // live response with provider: 'spotify'; other providers' identifier
+  // fields aren't confirmed yet (see PlayMusicPayload in lib/music/types.ts).
   payload?: {
     type?: string;
     duration?: string;
     voiceNoteId?: string;
+    title?: string;
+    artist?: string;
+    artwork_url?: string;
+    kind?: string;
+    provider?: string;
+    spotify_uri?: string | null;
   };
   options?: string[];
 }

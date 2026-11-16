@@ -13,6 +13,8 @@ interface Props {
   active?: boolean;
   accentColor?: string;
   onPress?: () => void;
+  onLongPress?: () => void;
+  delayLongPress?: number;
   label?: string;
   activeLabel?: string;
   style?: StyleProp<ViewStyle>;
@@ -31,6 +33,8 @@ export default function BreathingOrb({
   active = false,
   accentColor = colors.sand,
   onPress,
+  onLongPress,
+  delayLongPress,
   label,
   activeLabel,
   style,
@@ -56,15 +60,18 @@ export default function BreathingOrb({
   const ringInner = size * 0.64;
   const core      = size * 0.1733;
 
-  const Wrapper: React.ElementType = onPress ? TouchableOpacity : View;
+  const interactive = !!(onPress || onLongPress);
+  const Wrapper: React.ElementType = interactive ? TouchableOpacity : View;
 
   return (
     <View style={[styles.section, style]}>
       <Wrapper
-        accessibilityRole={onPress ? 'button' : undefined}
-        accessibilityLabel={onPress ? 'Begin a quiet breath' : undefined}
+        accessibilityRole={interactive ? 'button' : undefined}
+        accessibilityLabel={interactive ? 'Begin a quiet breath' : undefined}
         onPress={onPress}
-        activeOpacity={onPress ? 0.85 : undefined}
+        onLongPress={onLongPress}
+        delayLongPress={delayLongPress}
+        activeOpacity={interactive ? 0.85 : undefined}
         style={[styles.pressable, { width: size, height: size }]}
       >
         <Animated.View

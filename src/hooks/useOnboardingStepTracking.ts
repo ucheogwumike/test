@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 import { capture, noteOnboardingStepSkipped } from '../lib/analytics/posthog';
+import { trackCio } from '../lib/customerio';
 
 /** Which onboarding screen a step belongs to — lets PostHog filter/group the
  * step_name taxonomy (unique across screens) by section of the funnel.
@@ -76,9 +77,17 @@ export function useOnboardingStepTracking(
     capture('onboarding_back_pressed', { flow, step_name: stepName, step_label: stepLabel });
   }, [flow, stepName, stepLabel]);
 
+  // Customer.io only gets this for post-signup flows ('part_one' is the
+  // pre-signup chat quiz — no identified user to email yet at that point).
+  const noteAbandonedCio = (c: typeof currentRef.current) => {
+    if (c.flow === 'part_one') return;
+    trackCio('onboarding_abandoned', { flow: c.flow, step_name: c.stepName, step_index: c.stepIndex, step_label: c.stepLabel });
+  };
+
   useEffect(() => navigation.addListener('beforeRemove', () => {
     const c = currentRef.current;
     capture('onboarding_abandoned', { flow: c.flow, step_name: c.stepName, step_index: c.stepIndex, step_label: c.stepLabel, reason: 'navigated_back' });
+    noteAbandonedCio(c);
   }), [navigation]);
 
   useEffect(() => {
@@ -86,6 +95,7 @@ export function useOnboardingStepTracking(
       if (state !== 'background') return;
       const c = currentRef.current;
       capture('onboarding_abandoned', { flow: c.flow, step_name: c.stepName, step_index: c.stepIndex, step_label: c.stepLabel, reason: 'app_backgrounded' });
+      noteAbandonedCio(c);
     });
     return () => sub.remove();
   }, []);

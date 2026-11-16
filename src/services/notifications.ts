@@ -2,6 +2,7 @@ import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import messaging, { FirebaseMessagingTypes } from '@react-native-firebase/messaging';
 import { capture } from '../lib/analytics/posthog';
+import { Sentry } from '../lib/sentry';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -54,19 +55,30 @@ export async function registerForPushNotifications(context: 'post_setup' | 'sett
   }
 
   if (finalStatus !== 'granted') {
+    Sentry.addBreadcrumb({
+      category: 'notifications',
+      message: 'Push permission not granted',
+      level: 'info',
+      data: { context, status: finalStatus },
+    });
     return null;
   }
 
-  // iOS: getDevicePushTokenAsync() returns a raw APNs token, which the
-  // backend's firebase-admin messaging().send() can't target — it needs an
-  // FCM token. @react-native-firebase wraps the APNs token into one.
-  if (Platform.OS === 'ios') {
-    await messaging().registerDeviceForRemoteMessages();
-    return messaging().getToken();
-  }
+  try {
+    // iOS: getDevicePushTokenAsync() returns a raw APNs token, which the
+    // backend's firebase-admin messaging().send() can't target — it needs an
+    // FCM token. @react-native-firebase wraps the APNs token into one.
+    if (Platform.OS === 'ios') {
+      await messaging().registerDeviceForRemoteMessages();
+      return await messaging().getToken();
+    }
 
-  const token = await Notifications.getDevicePushTokenAsync();
-  return token.data;
+    const token = await Notifications.getDevicePushTokenAsync();
+    return token.data;
+  } catch (e) {
+    Sentry.captureException(e, { tags: { feature: 'notifications', step: 'get_device_token' } });
+    return null;
+  }
 }
 
 // Backend only ever sends `type` (category enum) + `ref_id` (opaque token) in the

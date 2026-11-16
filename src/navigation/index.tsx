@@ -29,6 +29,8 @@ import { registerPresenceTask, unregisterPresenceTask } from '../tasks/presenceT
 import { notificationsApi } from '../api/account';
 import { setPendingDeepLink } from '../store/slices/notificationsSlice';
 import { posthogClient } from '../lib/analytics/posthog';
+import { screenCio } from '../lib/customerio';
+import { Sentry, navigationIntegration, setSubscriptionStateTag } from '../lib/sentry';
 import type { NavigationContainerRef } from '@react-navigation/native';
 import { isWeeklyRecapNotification } from '../utils/notificationMessage';
 import type { NotificationCategory } from '../types/api';
@@ -46,7 +48,6 @@ import OnboardingLoadingScreen from '../screens/auth/OnboardingLoadingScreen';
 import PostOnboardingChatScreen from '../screens/auth/PostOnboardingChatScreen';
 import PostOnboardingWowScreen from '../screens/auth/PostOnboardingWowScreen';
 import PostOnboardingWizardScreen from '../screens/auth/PostOnboardingWizardScreen';
-import ConnectSourcesScreen from '../screens/auth/ConnectSourcesScreen';
 import ReferralCodeScreen from '../screens/auth/ReferralCodeScreen';
 import PaywallScreen from '../screens/auth/PaywallScreen';
 
@@ -79,7 +80,6 @@ function SetupNavigator() {
       <SetupStack.Screen name="Paywall"                  component={PaywallScreen as any} />
       <SetupStack.Screen name="PostOnboardingWow"         component={PostOnboardingWowScreen as any} />
       <SetupStack.Screen name="PostOnboardingWizard"      component={PostOnboardingWizardScreen as any} />
-      <SetupStack.Screen name="ConnectSources"            component={ConnectSourcesScreen as any} />
       <SetupStack.Screen name="Help"                      component={HelpScreen as any} />
     </SetupStack.Navigator>
   );
@@ -95,7 +95,6 @@ function SubscribeNavigator() {
       {/* Dev-only: the paywall's "Skip for now" runs the post-onboarding flow for already-onboarded accounts too */}
       <SubscribeStack.Screen name="PostOnboardingWow"         component={PostOnboardingWowScreen as any} />
       <SubscribeStack.Screen name="PostOnboardingWizard"      component={PostOnboardingWizardScreen as any} />
-      <SubscribeStack.Screen name="ConnectSources"            component={ConnectSourcesScreen as any} />
     </SubscribeStack.Navigator>
   );
 }
@@ -143,6 +142,16 @@ export default function RootNavigator() {
 
   // Silences other apps' notifications while Reviel is foregrounded (opt-in, Android).
   useFocusMode();
+
+  // Subscription state as a tag on every error (Priority: payments) — derived
+  // the same way the paywall gate above reads it, not from a separate source.
+  useEffect(() => {
+    if (!billingStatus) { setSubscriptionStateTag('none'); return; }
+    if (billingStatus.cancel_at_period_end) { setSubscriptionStateTag('cancelling'); return; }
+    if (billingStatus.status === 'past_due') { setSubscriptionStateTag('past_due'); return; }
+    if (billingStatus.trial_end && new Date(billingStatus.trial_end) > new Date()) { setSubscriptionStateTag('trial'); return; }
+    setSubscriptionStateTag(billingStatus.is_active ? 'active' : 'none');
+  }, [billingStatus]);
 
   useEffect(() => {
     dispatch(hydrateAuth());
@@ -234,7 +243,18 @@ export default function RootNavigator() {
   useEffect(() => {
     const lastHandledRef = { current: null as string | null };
     const handleTap = (data: NotificationTapData) => {
-      if (!data.ref_id || !data.type || !NOTIFICATION_CATEGORIES.has(data.type as NotificationCategory)) return;
+      if (!data.ref_id || !data.type || !NOTIFICATION_CATEGORIES.has(data.type as NotificationCategory)) {
+        // A tap we can't route anywhere — the user tapped a push and nothing
+        // happened, which otherwise has zero visibility.
+        if (data.type || data.ref_id) {
+          Sentry.captureMessage('Notification tap could not be routed', {
+            level: 'warning',
+            tags: { feature: 'notifications' },
+            extra: { has_type: !!data.type, has_ref_id: !!data.ref_id, type: data.type },
+          });
+        }
+        return;
+      }
       const dedupeKey = `${data.type}:${data.ref_id}`;
       if (lastHandledRef.current === dedupeKey) return;
       lastHandledRef.current = dedupeKey;
@@ -407,12 +427,19 @@ export default function RootNavigator() {
       ref={navigationRef}
       onReady={() => {
         currentRouteNameRef.current = navigationRef.current?.getCurrentRoute()?.name;
+        // Turns on automatic screen-load (Time to Initial Display) tracing and
+        // navigation breadcrumbs — must happen after the container mounts.
+        navigationIntegration.registerNavigationContainer(navigationRef);
       }}
       onStateChange={() => {
         const previousRouteName = currentRouteNameRef.current;
         const currentRouteName = navigationRef.current?.getCurrentRoute()?.name;
         if (currentRouteName && currentRouteName !== previousRouteName) {
           posthogClient?.screen(currentRouteName);
+          screenCio(currentRouteName);
+          // Queryable alongside every other tag on an error — the navigation
+          // integration's own breadcrumbs cover the "what led here" trail.
+          Sentry.setTag('screen', currentRouteName);
         }
         currentRouteNameRef.current = currentRouteName;
       }}
