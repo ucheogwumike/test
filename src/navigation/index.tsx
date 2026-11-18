@@ -48,7 +48,6 @@ import OnboardingLoadingScreen from '../screens/auth/OnboardingLoadingScreen';
 import PostOnboardingChatScreen from '../screens/auth/PostOnboardingChatScreen';
 import PostOnboardingWowScreen from '../screens/auth/PostOnboardingWowScreen';
 import PostOnboardingWizardScreen from '../screens/auth/PostOnboardingWizardScreen';
-import ReferralCodeScreen from '../screens/auth/ReferralCodeScreen';
 import PaywallScreen from '../screens/auth/PaywallScreen';
 
 // Shown when a logged-in user is missing user_registration_stat
@@ -76,7 +75,6 @@ function SetupNavigator() {
       <SetupStack.Screen name="OnboardingChat"           component={OnboardingChatScreen as any} />
       <SetupStack.Screen name="OnboardingLoading"        component={OnboardingLoadingScreen as any} />
       <SetupStack.Screen name="PostOnboardingChat"        component={PostOnboardingChatScreen as any} />
-      <SetupStack.Screen name="ReferralCode"              component={ReferralCodeScreen as any} />
       <SetupStack.Screen name="Paywall"                  component={PaywallScreen as any} />
       <SetupStack.Screen name="PostOnboardingWow"         component={PostOnboardingWowScreen as any} />
       <SetupStack.Screen name="PostOnboardingWizard"      component={PostOnboardingWizardScreen as any} />

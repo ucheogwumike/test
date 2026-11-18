@@ -82,6 +82,7 @@ export default function ChooseMusicAppScreen({ navigate, goBack }: SettingsNavPr
   const [connectingYoutube, setConnectingYoutube] = useState(false);
   const [connectingApple,   setConnectingApple]   = useState(false);
   const [pending, setPending] = useState<{ key: MusicKey; label: string } | null>(null);
+  const [connectError, setConnectError] = useState<string | null>(null);
 
   // Spotify and YouTube Music both leave the app for OAuth (browser / Google
   // consent) and return via deep link — catch the AppState transition back to
@@ -133,6 +134,7 @@ export default function ChooseMusicAppScreen({ navigate, goBack }: SettingsNavPr
     if ((result as any).meta?.requestStatus === 'rejected') {
       setConnectingSpotify(false);
       wasConnectingSpotify.current = false;
+      setConnectError((result.payload as string) || "Couldn't connect Spotify. Please try again.");
     }
   };
 
@@ -143,6 +145,7 @@ export default function ChooseMusicAppScreen({ navigate, goBack }: SettingsNavPr
     if ((result as any).meta?.requestStatus === 'rejected') {
       setConnectingYoutube(false);
       wasConnectingYoutube.current = false;
+      setConnectError((result.payload as string) || "Couldn't connect YouTube Music. Please try again.");
     }
   };
 
@@ -155,6 +158,8 @@ export default function ChooseMusicAppScreen({ navigate, goBack }: SettingsNavPr
         title: 'Apple Music Connected',
         desc: "Reviel will now track your listening patterns to understand your mood and energy levels.",
       });
+    } else {
+      setConnectError((result.payload as string) || "Couldn't connect Apple Music. Please try again.");
     }
   };
 
@@ -240,6 +245,14 @@ export default function ChooseMusicAppScreen({ navigate, goBack }: SettingsNavPr
           { label: 'Cancel', cancel: true },
           { label: 'Disconnect', destructive: true, onPress: confirmDisconnect },
         ]}
+      />
+
+      <AppModal
+        visible={!!connectError}
+        title="Couldn't Connect"
+        message={connectError ?? ''}
+        onDismiss={() => setConnectError(null)}
+        buttons={[{ label: 'OK', cancel: true }]}
       />
     </View>
   );

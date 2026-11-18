@@ -70,7 +70,7 @@ function ServiceRow({ card, onPress }: { card: ServiceCard; onPress: () => void 
 
 export default function ConnectedServicesScreen({ navigate, goBack }: SettingsNavProps) {
   const dispatch = useAppDispatch();
-  const { googleHealth, calendar, spotify, itunes } = useAppSelector(s => s.integrations);
+  const { googleHealth, calendar, spotify, itunes, youtubeMusic } = useAppSelector(s => s.integrations);
   const [screenTimeOn, setScreenTimeOn] = useState(false);
 
   const isAndroid = Platform.OS === 'android';
@@ -146,9 +146,13 @@ export default function ConnectedServicesScreen({ navigate, goBack }: SettingsNa
       Icon: MusicNotes,
       title: 'Music App',
       subtitle: 'Let music support you',
-      connected: spotify.connected || itunes.connected,
-      loading: spotify.isLoading || itunes.isLoading,
-      available: false,
+      connected: spotify.connected || itunes.connected || youtubeMusic.connected,
+      loading: spotify.isLoading || itunes.isLoading || youtubeMusic.isLoading,
+      // iOS-only "Soon" until the backend has Apple Music/MusicKit
+      // credentials configured (GET /v2/connect/itunes/developer-token
+      // currently 4xxs with "Apple Music credentials not configured") —
+      // Android's Spotify/YouTube Music connect flows don't depend on that.
+      available: Platform.OS !== 'ios',
       service: 'music',
     },
   ];

@@ -5,12 +5,12 @@ import { trackCio } from '../lib/customerio';
 
 /** Which onboarding screen a step belongs to — lets PostHog filter/group the
  * step_name taxonomy (unique across screens) by section of the funnel.
- * 'bridge'/'referral'/'wow' are single-screen stops between the three
- * multi-step flows (OnboardingLoadingScreen, ReferralCodeScreen,
- * PostOnboardingWowScreen) — kept distinct from part_one/part_two/wizard so a
- * stray stepIndex 0/totalSteps 1 record doesn't get mixed into those flows'
- * step counts. */
-export type OnboardingFlow = 'part_one' | 'part_two' | 'wizard' | 'bridge' | 'referral' | 'wow';
+ * 'bridge'/'wow' are single-screen stops between the three multi-step flows
+ * (OnboardingLoadingScreen, PostOnboardingWowScreen) — kept distinct from
+ * part_one/part_two/wizard so a stray stepIndex 0/totalSteps 1 record
+ * doesn't get mixed into those flows' step counts. (The old standalone
+ * referral-code step was dropped — see PaywallScreen's ReferralSheet.) */
+export type OnboardingFlow = 'part_one' | 'part_two' | 'wizard' | 'bridge' | 'wow';
 
 /** Minimal shape used from the screen's navigation prop — typed loosely so
  * this hook doesn't have to know each screen's own param list. */

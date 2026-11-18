@@ -1,6 +1,6 @@
 // Carries onboarding-answer fields across the signup funnel's screen hops
 // (OnboardingChatScreen -> OnboardingLoading -> PostOnboardingChatScreen ->
-// ReferralCode/Paywall -> PostOnboardingWowScreen -> PostOnboardingWizardScreen).
+// Paywall -> PostOnboardingWowScreen -> PostOnboardingWizardScreen).
 // Not part of Redux: this is throwaway, single-session data (re-derived every
 // time someone goes through onboarding), so a plain module-level store avoids
 // adding a reducer for something nothing else reads.

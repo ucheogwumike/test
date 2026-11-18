@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AppState, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View, ActivityIndicator } from 'react-native';
+import { AppState, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View, ActivityIndicator } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft, Heart, CalendarBlank, DeviceMobile, MusicNotes, Check,
+  SpotifyLogo, YoutubeLogo,
   type IconProps as PhosphorIconProps,
 } from 'phosphor-react-native';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
@@ -13,14 +14,18 @@ import {
   fetchCalendarAccounts,
   fetchSpotifyStatus,
   fetchItunesStatus,
+  fetchYoutubeMusicStatus,
   connectGoogleHealth,
   connectCalendar,
   connectSpotify,
+  connectAppleMusic,
+  connectYoutubeMusic,
 } from '../../store/slices/integrationsSlice';
 import { loadScreenTimePrefs, saveScreenTimePrefs, DEFAULT_TRACKED_APPS } from '../../lib/screenTimePrefs';
 import { syncIntegrationMeta } from '../../store/slices/authSlice';
 import { capture } from '../../lib/analytics/posthog';
 import { trackCio } from '../../lib/customerio';
+import AppModal from '../../components/AppModal';
 import colors from '../../constants/colors';
 import { CanelaText, Archivo } from '../../constants/fonts';
 
@@ -42,6 +47,18 @@ import { CanelaText, Archivo } from '../../constants/fonts';
 // longer asks.
 
 interface ConnectSourcesPanelProps { onBack: () => void; onContinue: () => void; }
+
+const MUSIC_APP_OPTIONS: {
+  key: 'spotify' | 'apple' | 'youtube';
+  Icon: React.FC<PhosphorIconProps>;
+  iconColor: string;
+  bgColor: string;
+  available: boolean;
+}[] = [
+  { key: 'spotify', Icon: SpotifyLogo, iconColor: '#1DB954', bgColor: 'rgba(29,185,84,0.2)', available: true },
+  { key: 'apple', Icon: MusicNotes, iconColor: '#fc3c44', bgColor: 'rgba(252,60,68,0.2)', available: Platform.OS === 'ios' },
+  { key: 'youtube', Icon: YoutubeLogo, iconColor: '#FF0000', bgColor: 'rgba(255,0,0,0.2)', available: true },
+];
 
 type IconComp = React.FC<PhosphorIconProps>;
 
@@ -87,9 +104,11 @@ function SourceRow({ card }: { card: SourceCard }) {
 export default function ConnectSourcesScreen({ onBack, onContinue }: ConnectSourcesPanelProps) {
   const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
-  const { googleHealth, calendar, spotify, itunes } = useAppSelector(s => s.integrations);
+  const { googleHealth, calendar, spotify, itunes, youtubeMusic } = useAppSelector(s => s.integrations);
   const [screenTimeOn, setScreenTimeOn] = useState(false);
   const [screenTimeBusy, setScreenTimeBusy] = useState(false);
+  const [showMusicPicker, setShowMusicPicker] = useState(false);
+  const [connectError, setConnectError] = useState<string | null>(null);
 
   // Same refresh shape as Settings > Connected Services: re-synced on mount
   // and whenever the app comes back to the foreground, so connecting a source
@@ -104,6 +123,7 @@ export default function ConnectSourcesScreen({ onBack, onContinue }: ConnectSour
     dispatch(fetchCalendarAccounts());
     dispatch(fetchSpotifyStatus());
     dispatch(fetchItunesStatus());
+    dispatch(fetchYoutubeMusicStatus());
     loadScreenTimePrefs().then(p => setScreenTimeOn(p.enabled));
   }, [dispatch]);
 
@@ -170,14 +190,26 @@ export default function ConnectSourcesScreen({ onBack, onContinue }: ConnectSour
       Icon: MusicNotes,
       title: 'Music App',
       subtitle: 'Let music support you',
-      connected: spotify.connected || itunes.connected,
-      loading: spotify.isLoading || itunes.isLoading,
-      available: true,
-      onConnect: () => dispatch(connectSpotify()),
+      connected: spotify.connected || itunes.connected || youtubeMusic.connected,
+      loading: spotify.isLoading || itunes.isLoading || youtubeMusic.isLoading,
+      // iOS-only "Soon" until the backend has Apple Music/MusicKit
+      // credentials configured — see ConnectedServicesScreen.tsx's same gate.
+      available: Platform.OS !== 'ios',
+      onConnect: () => setShowMusicPicker(true),
     },
   ];
 
   const allConnected = cards.filter(c => c.available).every(c => c.connected);
+
+  const pickMusicApp = async (key: 'spotify' | 'apple' | 'youtube') => {
+    setShowMusicPicker(false);
+    const result = key === 'spotify' ? await dispatch(connectSpotify())
+      : key === 'apple' ? await dispatch(connectAppleMusic())
+      : await dispatch(connectYoutubeMusic());
+    if ((result as any).meta?.requestStatus === 'rejected') {
+      setConnectError((result.payload as string) || "Couldn't connect. Please try again.");
+    }
+  };
 
   const handleContinue = () => {
     if (!allConnected) {
@@ -209,6 +241,37 @@ export default function ConnectSourcesScreen({ onBack, onContinue }: ConnectSour
           <Text style={styles.skipText}>{allConnected ? 'Continue' : 'Skip for now'}</Text>
         </TouchableOpacity>
       </View>
+
+      <Modal transparent animationType="fade" visible={showMusicPicker} onRequestClose={() => setShowMusicPicker(false)}>
+        <Pressable style={styles.pickerBackdrop} onPress={() => setShowMusicPicker(false)}>
+          <Pressable style={styles.pickerCard}>
+            <Text style={styles.pickerTitle}>Choose Music App</Text>
+            <View style={styles.pickerRow}>
+              {MUSIC_APP_OPTIONS.filter(o => o.available).map(option => (
+                <TouchableOpacity
+                  key={option.key}
+                  style={[styles.pickerIconWrap, { backgroundColor: option.bgColor }]}
+                  onPress={() => pickMusicApp(option.key)}
+                  activeOpacity={0.75}
+                >
+                  <option.Icon size={26} color={option.iconColor} weight="fill" />
+                </TouchableOpacity>
+              ))}
+            </View>
+            <TouchableOpacity onPress={() => setShowMusicPicker(false)} activeOpacity={0.7} style={styles.pickerCancelBtn}>
+              <Text style={styles.pickerCancelText}>Cancel</Text>
+            </TouchableOpacity>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      <AppModal
+        visible={!!connectError}
+        title="Couldn't Connect"
+        message={connectError ?? ''}
+        onDismiss={() => setConnectError(null)}
+        buttons={[{ label: 'OK', cancel: true }]}
+      />
     </View>
   );
 }
@@ -288,5 +351,49 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: colors.paper,
     textDecorationLine: 'underline',
+  },
+
+  pickerBackdrop: {
+    flex: 1,
+    backgroundColor: colors.modalBackdrop,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 32,
+  },
+  pickerCard: {
+    width: '100%',
+    backgroundColor: colors.ink,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: colors.frostBorder,
+    paddingVertical: 24,
+    paddingHorizontal: 20,
+    alignItems: 'center',
+  },
+  pickerTitle: {
+    fontFamily: CanelaText.Medium,
+    fontSize: 18,
+    color: colors.paper,
+    textAlign: 'center',
+    marginBottom: 20,
+  },
+  pickerRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 20,
+  },
+  pickerIconWrap: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pickerCancelBtn: { marginTop: 22, paddingVertical: 6 },
+  pickerCancelText: {
+    fontFamily: Archivo.Regular,
+    fontSize: 14,
+    color: colors.cloud,
   },
 });

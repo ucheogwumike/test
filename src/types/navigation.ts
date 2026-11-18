@@ -27,9 +27,10 @@ export type AuthStackParamList = {
   // hardest hours, reach-out contact), shown before the paywall. Submits
   // straight to /v2/user/setup and stashes its answers via
   // src/store/onboardingWizardData.ts for PostOnboardingWowScreen to use
-  // after the paywall.
+  // after the paywall. Goes straight to Paywall now — the standalone
+  // ReferralCode step was dropped; a code can be entered from a link at the
+  // bottom of the paywall instead (see PaywallScreen's ReferralSheet).
   PostOnboardingChat: undefined;
-  ReferralCode: undefined;
   Paywall: undefined;
   // Runs after a successful paywall purchase or the dev skip button (first-time
   // signup only — see PaywallScreen's setupComplete guard): a brief loading
@@ -65,7 +66,6 @@ export type YoureInScreenProps          = NativeStackScreenProps<AuthStackParamL
 export type OnboardingChatScreenProps    = NativeStackScreenProps<AuthStackParamList, 'OnboardingChat'>;
 export type PostOnboardingChatScreenProps = NativeStackScreenProps<AuthStackParamList, 'PostOnboardingChat'>;
 export type OnboardingLoadingScreenProps = NativeStackScreenProps<AuthStackParamList, 'OnboardingLoading'>;
-export type ReferralCodeScreenProps      = NativeStackScreenProps<AuthStackParamList, 'ReferralCode'>;
 export type PaywallScreenProps           = NativeStackScreenProps<AuthStackParamList, 'Paywall'>;
 export type PostOnboardingWowScreenProps = NativeStackScreenProps<AuthStackParamList, 'PostOnboardingWow'>;
 export type PostOnboardingWizardScreenProps = NativeStackScreenProps<AuthStackParamList, 'PostOnboardingWizard'>;

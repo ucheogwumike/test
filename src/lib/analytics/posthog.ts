@@ -18,6 +18,13 @@ export const posthogClient = POSTHOG_API_KEY
   ? new PostHog(POSTHOG_API_KEY, {
       host: POSTHOG_HOST,
       captureAppLifecycleEvents: true,
+      // Recording starts at launch, so it's running from CarryWelcomeScreen
+      // (the first onboarding screen) onward — there's no later "turn it on
+      // for onboarding" hook. Also requires "Record user sessions" to be
+      // enabled in PostHog's Project Settings; this flag alone is a no-op
+      // without that. Masking defaults (text inputs/images) are left as-is,
+      // since onboarding's name/profession inputs shouldn't be recorded raw.
+      enableSessionReplay: true,
     })
   : null;
 

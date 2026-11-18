@@ -1,12 +1,13 @@
-import { Linking, Platform } from 'react-native';
+import { Linking } from 'react-native';
 import { musicPlaybackService } from './playback';
 import type { BackendPlaybackTrack, MusicProvider, PlaybackTargets, PlayMusicPayload } from './types';
 import type appleMusic from '../../../modules/apple-music/src';
 
 // Lazy and defensive, same reasoning as requireSpotifyRemote() in
-// playback.ts: ExpoAppleMusic is an iOS-only native module, so only ever
-// call this from an iOS code path, and still guard against it not being
-// built into this particular native project yet.
+// playback.ts: ExpoAppleMusic is an iOS-only native module (scoped out of
+// Android entirely in expo-module.config.json, so require() throws there
+// and this returns null), and still guard against it not being built into
+// this particular native project yet.
 function requireAppleMusic(): typeof appleMusic | null {
   try {
     return require('../../../modules/apple-music/src').default;
@@ -42,13 +43,11 @@ function connectedProviderUrl(provider: MusicProvider | null, targets: PlaybackT
   return null;
 }
 
-// iOS always plays through Apple Music, regardless of which provider is
-// connected for listening-history sync (product decision — Spotify App
-// Remote and the other web/App-Link targets are never used on iOS). Native
-// MusicKit/StoreKit catalog playback first, since it keeps playback in-app
-// and in sync with the existing now-playing/transport-control wiring;
+// Used whenever the connected provider is Apple Music, on either platform.
+// Native MusicKit/StoreKit catalog playback first, since it keeps playback
+// in-app and in sync with the existing now-playing/transport-control wiring;
 // falling back to an Apple Music redirect (app or web player) when that
-// isn't possible — never to another provider.
+// isn't possible.
 async function playOnAppleMusic(track: BackendPlaybackTrack): Promise<boolean> {
   const apple = track.playback_targets.appleMusic;
 
@@ -72,18 +71,18 @@ async function playOnAppleMusic(track: BackendPlaybackTrack): Promise<boolean> {
 
 /**
  * Starts playback for a track the backend resolved across streaming
- * platforms.
- *
- * iOS: always Apple Music — see playOnAppleMusic above.
- *
- * Android order of attempts:
- *  1. Spotify App Remote in-app control (no app switch) — only when Spotify
+ * platforms, routed to whichever provider the user actually connected —
+ * same order of attempts on iOS and Android:
+ *  1. Apple Music, native MusicKit/StoreKit catalog playback — only when
+ *     Apple Music is the connected provider (see playOnAppleMusic above).
+ *  2. Spotify App Remote in-app control (no app switch) — only when Spotify
  *     is the connected provider, a native `uri` was resolved, and the
- *     Spotify app is actually installed.
- *  2. The connected provider's own web/App-Link target.
- *  3. Every other target in the payload, in case the user has that app
+ *     Spotify app is actually installed (works on both platforms — see
+ *     modules/spotify-remote).
+ *  3. The connected provider's own web/App-Link target.
+ *  4. Every other target in the payload, in case the user has that app
  *     installed even though it isn't their connected provider.
- *  4. A generic web search, so tapping play always does *something* even
+ *  5. A generic web search, so tapping play always does *something* even
  *     when the backend couldn't resolve this track anywhere specific.
  * Returns whether anything was opened.
  */
@@ -91,7 +90,7 @@ export async function playBackendTrack(
   track: BackendPlaybackTrack,
   connectedProvider: MusicProvider | null,
 ): Promise<boolean> {
-  if (Platform.OS === 'ios') return playOnAppleMusic(track);
+  if (connectedProvider === 'apple_music') return playOnAppleMusic(track);
 
   const targets = track.playback_targets;
 
@@ -144,41 +143,30 @@ const PLAY_MUSIC_SEARCH_URL: Record<string, (query: string) => string> = {
  * (src/types/api.ts) when `function === 'playMusic'`. See PlayMusicPayload's
  * own comment for why this is a separate, flatter contract from
  * playBackendTrack/PlaybackTargets above.
+ *
+ * Routed by `payload.provider` (whichever provider the backend resolved the
+ * track on), same on iOS and Android — no platform branch, no hardcoded
+ * provider. This payload carries no Apple Music catalog id yet, so there's
+ * no native MusicKit path available here; an apple_music provider redirects
+ * straight to an Apple Music search for the track.
  */
 export async function playFromPlayMusicPayload(payload: PlayMusicPayload): Promise<boolean> {
-  // TEMP DEBUG — step-by-step tracing while diagnosing "tap does nothing".
-  // Remove once the dead branch is found.
-  console.log('[Reviel][music] playFromPlayMusicPayload called with', JSON.stringify(payload));
   const query = `${payload.artist} ${payload.title}`.trim();
-
-  // Standing rule: iOS always plays through Apple Music, regardless of
-  // `provider` — see playOnAppleMusic above. This payload carries no Apple
-  // Music catalog id yet, so there's no native MusicKit path available here;
-  // redirect straight to an Apple Music search for the track.
-  if (Platform.OS === 'ios') {
-    return tryOpen(PLAY_MUSIC_SEARCH_URL.apple_music(encodeURIComponent(query)));
-  }
 
   if (payload.provider === 'spotify' && payload.spotify_uri) {
     // In-app control via App Remote — only reachable once SPOTIFY_CLIENT_ID
     // is configured AND the native module has been built into this dev
     // client (see requireSpotifyRemote in playback.ts). Not available in
     // Expo Go or a dev client built before that module was added.
-    const available = musicPlaybackService.isAvailable();
-    console.log('[Reviel][music] musicPlaybackService.isAvailable():', available);
-    if (available) {
+    if (musicPlaybackService.isAvailable()) {
       try {
-        console.log('[Reviel][music] calling musicPlaybackService.connect()...');
-        const connected = await musicPlaybackService.connect(payload.spotify_uri);
-        console.log('[Reviel][music] connect() resolved:', connected, '— calling play()...');
+        await musicPlaybackService.connect(payload.spotify_uri);
         await musicPlaybackService.play(payload.spotify_uri);
-        console.log('[Reviel][music] play() resolved without throwing — reporting success');
         return true;
       } catch (err) {
         console.warn('[Reviel][music] Spotify App Remote play failed, falling back', err);
       }
     }
-    console.log('[Reviel][music] opening spotify_uri directly via Linking:', payload.spotify_uri);
     // Switch straight to the Spotify app on the exact track via its own
     // `spotify:track:...` scheme — works with just the Spotify app
     // installed, no App Remote SDK/client ID/dev-client rebuild needed.

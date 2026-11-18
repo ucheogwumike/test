@@ -719,6 +719,14 @@ export const fetchItunesDeveloperToken = createAsyncThunk<string>(
       const { data } = await itunesApi.getDeveloperToken();
       return data.data!.developer_token;
     } catch (e: any) {
+      // Logged in full for backend tickets — this endpoint's errors (e.g.
+      // "Apple Music credentials not configured") originate server-side.
+      console.error('[Reviel][music] GET /v2/connect/itunes/developer-token failed', {
+        url: e.config?.url,
+        status: e.response?.status,
+        data: e.response?.data,
+        message: e.message,
+      });
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
   },

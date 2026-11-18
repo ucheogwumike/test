@@ -58,3 +58,11 @@ setUnauthorizedHandler(() => {
 
 export type RootState   = ReturnType<typeof store.getState>;
 export type AppDispatch = typeof store.dispatch;
+
+// Same gate RootNavigator uses to pick AppNavigator over Auth/Setup/Subscribe —
+// shared here so AppBackground (mounted once, outside the navigator, in
+// App.tsx) knows whether to show the person's real personalized background
+// or hold on a fixed solid color through onboarding/paywall. See AppBackground.tsx.
+export function selectIsInApp(state: RootState): boolean {
+  return !!state.auth.token && state.auth.setupComplete === true && !!state.billing.status?.is_active;
+}

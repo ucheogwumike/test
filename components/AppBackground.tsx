@@ -6,6 +6,8 @@ import { useAppDispatch } from '../src/hooks/useAppDispatch';
 import { useAppSelector } from '../src/hooks/useAppSelector';
 import { hydrateBackgroundTheme, setBackgroundLoading } from '../src/store/slices/appSlice';
 import { getThemeById } from '../src/constants/themes';
+import { selectIsInApp } from '../src/store';
+import colors from '../src/constants/colors';
 
 type VideoThemeId = 'ocean' | 'forest' | 'waterfall' | 'mountain' | 'desert';
 
@@ -45,6 +47,7 @@ export default function AppBackground() {
   const dispatch = useAppDispatch();
   const backgroundThemeId = useAppSelector((s) => s.app.backgroundTheme);
   const theme = getThemeById(backgroundThemeId);
+  const isInApp = useAppSelector(selectIsInApp);
 
   // The currently-displayed video keeps playing until the next theme's video
   // has actually decoded a frame (onReadyForDisplay), so switching themes
@@ -102,6 +105,16 @@ export default function AppBackground() {
     console.log('[AppBackground] video onError for', theme.id, pendingUri, error);
     dispatch(setBackgroundLoading(false));
   };
+
+  // Onboarding, sign-in, the paywall, and the post-onboarding wizard all keep
+  // a fixed solid color behind them, regardless of whatever personalized
+  // theme (including a video) the account last had set — that only takes
+  // over once the person actually reaches the app. Prefetching above still
+  // runs the whole time, so the real theme is already decoded and ready the
+  // moment isInApp flips true.
+  if (!isInApp) {
+    return <View style={[StyleSheet.absoluteFillObject, { backgroundColor: colors.seaDeep }]} />;
+  }
 
   if (theme.kind === 'color') {
     return (

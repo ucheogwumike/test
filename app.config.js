@@ -10,7 +10,12 @@ const path = require('path');
 const SENTRY_ORG = process.env.SENTRY_ORG || 'your-sentry-org-slug';
 const SENTRY_PROJECT = process.env.SENTRY_PROJECT || 'reviel';
 
-const { withAndroidManifest, withMainActivity, withAppBuildGradle, withProjectBuildGradle, withDangerousMod } = require('@expo/config-plugins');
+// EAS sets EAS_BUILD_PROFILE to the profile name being built; it's unset for
+// local builds (expo run:ios / expo prebuild), which we also want relaxed ATS
+// for. Only an actual `production` EAS build should keep the strict default.
+const IS_PRODUCTION_BUILD = process.env.EAS_BUILD_PROFILE === 'production';
+
+const { withAndroidManifest, withMainActivity, withAppBuildGradle, withProjectBuildGradle, withDangerousMod, withPodfileProperties } = require('@expo/config-plugins');
 
 // Permissions that plugins inject but Reviel does not use.
 const BLOCKED_PERMISSIONS = new Set([
@@ -257,8 +262,22 @@ const withReleaseSigning = (config) => {
 
 // Firebase's Swift pods (e.g. FirebaseCoreInternal) depend on GoogleUtilities,
 // which doesn't define modules. Without this, `pod install` fails with
-// "cannot yet be integrated as static libraries". Podfile is regenerated on
-// every prebuild, so this has to be injected via plugin rather than hand-edited.
+// "cannot yet be integrated as static libraries".
+//
+// This used to be the blanket `use_modular_headers!` instead of a pod scoped
+// to just GoogleUtilities, but that forces DEFINES_MODULE on every pod,
+// including React Native's own C++ pods. React-jsitooling and
+// React-RuntimeCore both declare `header_dir = "react/runtime"` (an upstream
+// RN packaging quirk — harmless under RCT_USE_PREBUILT_RNCORE, since then
+// neither compiles from source at all), and modular headers makes CocoaPods
+// synthesize a module named after that shared header_dir for each, so Clang
+// sees two different modulemaps both declaring module 'react_runtime' and
+// fails every target that transitively imports Foundation/UIKit with
+// "Redefinition of module 'react_runtime'" — this only surfaces once
+// withReactNativeCoreFromSource below forces those pods to actually build.
+// Scoping modular headers to just the pod that needs them avoids the clash.
+// Podfile is regenerated on every prebuild, so this has to be injected via
+// plugin rather than hand-edited.
 const withPodfileModularHeaders = (config) => {
   return withDangerousMod(config, [
     'ios',
@@ -266,10 +285,10 @@ const withPodfileModularHeaders = (config) => {
       const podfilePath = path.join(mod.modRequest.platformProjectRoot, 'Podfile');
       let contents = fs.readFileSync(podfilePath, 'utf-8');
 
-      if (!contents.includes('use_modular_headers!')) {
+      if (!contents.includes("GoogleUtilities', :modular_headers")) {
         contents = contents.replace(
-          /(platform :ios[^\n]*\n)/,
-          '$1use_modular_headers!\n'
+          /(target 'reviel' do\n)/,
+          "$1  pod 'GoogleUtilities', :modular_headers => true\n"
         );
         fs.writeFileSync(podfilePath, contents);
       }
@@ -311,6 +330,28 @@ const withReactCoreDevSupportPod = (config) => {
       return mod;
     },
   ]);
+};
+
+// RCT_USE_PREBUILT_RNCORE (the speed-up Expo/RN enables by default, which
+// react_native_pods.rb wires up from ios.buildReactNativeFromSource=false)
+// fetches a prebuilt React.xcframework from Maven instead of compiling
+// React-Core from source. That prebuilt binary doesn't include DevSupport's
+// implementation (confirmed via `nm` — RCTPackagerConnection is absent from
+// both its device and simulator slices, headers notwithstanding), so
+// expo-dev-launcher fails to link with "Undefined symbols ...
+// _OBJC_CLASS_$_RCTPackagerConnection" even with the withReactCoreDevSupportPod
+// pod declaration above, because the whole React-Core target's compiled
+// output — not just Default — gets redirected to the prebuilt artifact.
+// Forcing a from-source build is the only way dev-client builds actually get
+// a real DevSupport implementation. Podfile.properties.json is regenerated
+// on every prebuild, so this has to be injected via plugin like the others
+// here (see withFmtConstevalFix below for the from-source build's own
+// toolchain workaround).
+const withReactNativeCoreFromSource = (config) => {
+  return withPodfileProperties(config, (mod) => {
+    mod.modResults['ios.buildReactNativeFromSource'] = 'true';
+    return mod;
+  });
 };
 
 // With ios.buildReactNativeFromSource=true, CocoaPods compiles the `fmt`
@@ -485,14 +526,14 @@ module.exports = {
     name: 'reviel',
     slug: 'reviel',
     scheme: 'reviel',
-    version: '2.0.4',
+    version: '2.0.5',
     orientation: 'default',
     icon: './assets/icon.png',
     userInterfaceStyle: 'light',
     ios: {
       supportsTablet: true,
       bundleIdentifier: 'com.reviel.ios',
-      buildNumber: '21',
+      buildNumber: '22',
       googleServicesFile: './GoogleService-Info.plist',
       usesAppleSignIn: true,
       config: {
@@ -501,6 +542,28 @@ module.exports = {
         usesNonExemptEncryption: false,
       },
       infoPlist: {
+        // Expo's default Info.plist only exempts ATS for localhost/.local
+        // (NSAllowsLocalNetworking), which covers the usual USB port-forwarded
+        // `localhost:8081` dev-client connection but NOT a real LAN IP — the
+        // only option for wireless dev-client debugging (confirmed via a
+        // device-side "Failed to connect to http://<LAN IP>:8081" dialog that
+        // didn't reproduce over Safari, which isn't bound by this app's ATS
+        // policy). Production never talks to plain HTTP, so this is skipped
+        // for that build profile to keep ATS strict for App Store review.
+        ...(!IS_PRODUCTION_BUILD && {
+          NSAppTransportSecurity: {
+            NSAllowsArbitraryLoads: true,
+          },
+          // Separate from ATS above: iOS's Local Network privacy permission
+          // (iOS 14+) silently denies all connections to other LAN devices
+          // — confirmed via Console.app showing "failed resolver (unsatisfied
+          // (Local network prohibited))" for the dev-client's connection to
+          // Metro on 10.123.144.127:8081 — until this key exists, since
+          // without it iOS never even shows the permission prompt. Loopback
+          // (localhost, used by the normal USB-tunneled dev workflow) isn't
+          // gated by this at all, which is why this never came up before.
+          NSLocalNetworkUsageDescription: 'Reviel uses the local network to connect to your development server while building the app.',
+        }),
         // Apple's binary scanner (error 90683) flags linked-but-unused Photos
         // framework symbols — most likely pulled in by AppsFlyer's cross-promotion /
         // share-invite helpers — and rejects the upload without this string
@@ -539,7 +602,7 @@ module.exports = {
       ],
     },
     android: {
-      versionCode: 30,
+      versionCode: 32,
       minSdkVersion: 26,
       // minSdk 26 means every device uses the adaptive icon, so this block —
       // not `icon` — is what actually shows in the launcher.
@@ -697,6 +760,7 @@ module.exports = {
       withReleaseSigning,
       withPodfileModularHeaders,
       withReactCoreDevSupportPod,
+      withReactNativeCoreFromSource,
       withFmtConstevalFix,
     ],
     extra: {

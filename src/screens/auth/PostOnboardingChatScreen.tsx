@@ -418,7 +418,7 @@ export default function PostOnboardingChatScreen({ navigation }: PostOnboardingC
       reachOutContact,
     });
 
-    navigation.navigate('ReferralCode');
+    navigation.navigate('Paywall');
   }, [a, reachOutContact, navigation]);
 
   const next = () => {
