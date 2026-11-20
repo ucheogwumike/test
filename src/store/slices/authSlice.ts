@@ -34,6 +34,12 @@ interface AuthState {
   pendingEmail: string | null;
   pendingAuth: LoginData | null;
   setupComplete: boolean | null;
+  /** True when this account's Part 1 (the registration-stat questionnaire)
+   *  was already completed elsewhere — e.g. the web app — so it still needs
+   *  this app's own Part 2 (PostOnboardingChatScreen) and post-onboarding
+   *  wizard, despite setupComplete already reading true. See
+   *  needsOnboardingPart2() below. */
+  needsPart2: boolean | null;
   authProvider: AuthProvider | null;
   isHydrating: boolean;
   isLoading: boolean;
@@ -53,6 +59,7 @@ const initialState: AuthState = {
   pendingEmail: null,
   pendingAuth: null,
   setupComplete: null,
+  needsPart2: null,
   authProvider: null,
   isHydrating: true,
   isLoading: false,
@@ -92,6 +99,29 @@ const clearAuthHeader = () => {
 
 const hasRegistrationStat = (profileUser: any): boolean =>
   !!profileUser?.meta_data?.user_registration_stat;
+
+// Marks Part 2 (PostOnboardingChatScreen) as done — written to meta_data
+// alongside user_registration_stat in that screen's finish(), see
+// PostOnboardingChatScreen.tsx.
+const ONBOARDING_STAGE_PART_2 = 'part_2';
+
+// Accounts created before this shipped already completed Part 2 the old way
+// (no onboarding_stage marker at all) — this cutoff keeps them from being
+// bounced back into Setup to redo it. Every account created after it is
+// expected to carry the marker once Part 2 is actually done.
+const ONBOARDING_STAGE_CUTOFF = new Date('2026-11-19T00:00:00Z');
+
+// True when a profile already has the Part 1 registration stat (so
+// setupComplete reads true — e.g. a web signup) but hasn't completed this
+// app's own Part 2 yet. Scoped to accounts created after
+// ONBOARDING_STAGE_CUTOFF so pre-existing fully-onboarded accounts, which
+// predate the onboarding_stage marker, are never forced back through it.
+const needsOnboardingPart2 = (profileUser: any): boolean => {
+  if (!hasRegistrationStat(profileUser)) return false;
+  if (profileUser?.meta_data?.onboarding_stage === ONBOARDING_STAGE_PART_2) return false;
+  const createdAt = profileUser?.created_at ? new Date(profileUser.created_at) : null;
+  return !!createdAt && createdAt > ONBOARDING_STAGE_CUTOFF;
+};
 
 // Old "delete" flow only ever flagged meta_data.deleted without actually
 // erasing data server-side (see deleteAccount below). Any account still
@@ -178,18 +208,20 @@ export const hydrateAuth = createAsyncThunk(
 // Slow — fetches profile to check setup status; dispatched after hydration
 export const checkSetup = createAsyncThunk(
   'auth/checkSetup',
-  async (): Promise<boolean> => {
+  async (): Promise<{ setupComplete: boolean; needsPart2: boolean }> => {
     try {
       const { data } = await accountApi.getProfile();
-      return hasRegistrationStat(data.data?.user);
+      const profile = data.data?.user;
+      return { setupComplete: hasRegistrationStat(profile), needsPart2: needsOnboardingPart2(profile) };
     } catch {
-      return true; // assume complete on network failure — don't block the user
+      // assume complete on network failure — don't block the user
+      return { setupComplete: true, needsPart2: false };
     }
   },
 );
 
 export const login = createAsyncThunk<
-  LoginData & { setupComplete: boolean; needsVerification?: boolean },
+  LoginData & { setupComplete: boolean; needsPart2: boolean; needsVerification?: boolean },
   LoginPayload
 >(
   'auth/login',
@@ -211,7 +243,7 @@ export const login = createAsyncThunk<
       // confirmed — don't establish a session, send them through the same
       // code-verification flow signup uses instead (see verifyCode below).
       if (result.user?.status === 'pending') {
-        return { ...result, setupComplete: false, needsVerification: true };
+        return { ...result, setupComplete: false, needsPart2: false, needsVerification: true };
       }
       setAuthHeader(result.token);
       await Promise.all([
@@ -221,16 +253,18 @@ export const login = createAsyncThunk<
         secureStore.saveAuthProvider('password'),
       ]);
       let setupComplete = true;
+      let needsPart2 = false;
       try {
         const { data: profileData } = await accountApi.getProfile();
         const profile = profileData.data?.user;
         console.log('[Auth] User profile on login:', JSON.stringify(profile, null, 2));
         setupComplete = hasRegistrationStat(profile);
+        needsPart2 = needsOnboardingPart2(profile);
       } catch {}
       identifyUser(result.user);
       identifyCioUser(result.user);
       identifySentryUser(result.user);
-      return { ...result, setupComplete };
+      return { ...result, setupComplete, needsPart2 };
     } catch (error: any) {
       return rejectWithValue(
         error.response?.data?.message ?? 'Login failed',
@@ -433,7 +467,7 @@ export const syncNotificationPrefsMeta = createAsyncThunk<NotificationPrefsMeta,
 );
 
 export const loginWithGoogle = createAsyncThunk<
-  LoginData & { setupComplete: boolean },
+  LoginData & { setupComplete: boolean; needsPart2: boolean },
   { token: string; sessionId?: string }
 >(
   'auth/loginWithGoogle',
@@ -453,6 +487,7 @@ export const loginWithGoogle = createAsyncThunk<
         return rejectWithValue('This account has been deleted. Contact presence@reviel.app if this is a mistake.');
       }
       const setupComplete = hasRegistrationStat(data.data?.user);
+      const needsPart2 = needsOnboardingPart2(data.data?.user);
       console.log('[Auth] User profile on Google login:', JSON.stringify(data.data?.user, null, 2));
       await Promise.all([
         secureStore.saveToken(token),
@@ -472,7 +507,7 @@ export const loginWithGoogle = createAsyncThunk<
       }
       identifyCioUser(user);
       identifySentryUser(user);
-      return { token, session_id: sessionId ?? '', expires_in: 0, user, setupComplete };
+      return { token, session_id: sessionId ?? '', expires_in: 0, user, setupComplete, needsPart2 };
     } catch (error: any) {
       logAuthRequestFailure('Google sign-in (getProfile)', error);
       // Restore the previous token header if one existed so we don't silently break
@@ -533,7 +568,7 @@ export const loginWithGoogle = createAsyncThunk<
 // hands back a bare token via the .../apple/authentication redirect, so profile
 // still needs a follow-up fetch here.
 export const loginWithApple = createAsyncThunk<
-  LoginData & { setupComplete: boolean },
+  LoginData & { setupComplete: boolean; needsPart2: boolean },
   { token: string; sessionId?: string }
 >(
   'auth/loginWithApple',
@@ -550,6 +585,7 @@ export const loginWithApple = createAsyncThunk<
         return rejectWithValue('This account has been deleted. Contact presence@reviel.app if this is a mistake.');
       }
       const setupComplete = hasRegistrationStat(data.data?.user);
+      const needsPart2 = needsOnboardingPart2(data.data?.user);
       await Promise.all([
         secureStore.saveToken(token),
         secureStore.saveUser(user),
@@ -566,7 +602,7 @@ export const loginWithApple = createAsyncThunk<
       }
       identifyCioUser(user);
       identifySentryUser(user);
-      return { token, session_id: sessionId ?? '', expires_in: 0, user, setupComplete };
+      return { token, session_id: sessionId ?? '', expires_in: 0, user, setupComplete, needsPart2 };
     } catch (error: any) {
       logAuthRequestFailure('Apple sign-in (getProfile)', error);
       if (existingToken) setAuthHeader(existingToken);
@@ -684,6 +720,14 @@ const authSlice = createSlice({
       state.setupComplete = true;
     },
 
+    // Called from PostOnboardingChatScreen once its accountApi.setup call
+    // (which also writes meta_data.onboarding_stage) succeeds — optimistic
+    // client-side flip so RootNavigator doesn't bounce back into Setup before
+    // the next profile refetch would confirm it server-side.
+    markPart2Complete: (state) => {
+      state.needsPart2 = false;
+    },
+
     setPendingPasswordReset: (state, action: PayloadAction<PendingPasswordReset>) => {
       state.pendingPasswordReset = action.payload;
     },
@@ -703,6 +747,7 @@ const authSlice = createSlice({
       state.verificationToken = null;
       state.devCode           = null;
       state.setupComplete     = null;
+      state.needsPart2        = null;
       state.authProvider      = null;
     },
   },
@@ -722,7 +767,8 @@ const authSlice = createSlice({
 
       // ── Check setup (profile fetch — runs after hydration) ───────────────────
       .addCase(checkSetup.fulfilled, (state, action) => {
-        state.setupComplete = action.payload;
+        state.setupComplete = action.payload.setupComplete;
+        state.needsPart2    = action.payload.needsPart2;
       })
 
       // ── Login ───────────────────────────────────────────────────────────────
@@ -741,6 +787,7 @@ const authSlice = createSlice({
         state.sessionId    = action.payload.session_id;
         state.user         = action.payload.user;
         state.setupComplete = action.payload.setupComplete;
+        state.needsPart2   = action.payload.needsPart2;
         state.authProvider = 'password';
       })
       .addCase(login.rejected,  (state, action) => {
@@ -770,6 +817,7 @@ const authSlice = createSlice({
         if (action.payload.loginData) {
           state.pendingAuth   = action.payload.loginData;
           state.setupComplete = false; // new signup — always needs onboarding
+          state.needsPart2    = false;
           state.authProvider  = 'password';
         }
       })
@@ -786,6 +834,7 @@ const authSlice = createSlice({
         state.sessionId    = action.payload.session_id;
         state.user         = action.payload.user;
         state.setupComplete = action.payload.setupComplete;
+        state.needsPart2   = action.payload.needsPart2;
         state.authProvider = 'google';
       })
       .addCase(loginWithGoogle.rejected,  (state, action) => {
@@ -801,6 +850,7 @@ const authSlice = createSlice({
         state.sessionId    = action.payload.session_id;
         state.user         = action.payload.user;
         state.setupComplete = action.payload.setupComplete;
+        state.needsPart2   = action.payload.needsPart2;
         state.authProvider = 'apple';
       })
       .addCase(loginWithApple.rejected,  (state, action) => {
@@ -869,6 +919,7 @@ const authSlice = createSlice({
         state.verificationToken = null;
         state.devCode           = null;
         state.setupComplete     = null;
+        state.needsPart2        = null;
         state.authProvider      = null;
         state.isHydrating       = false;
       })
@@ -887,7 +938,7 @@ const authSlice = createSlice({
 });
 
 export const {
-  clearError, confirmAuth, markSetupComplete, setVerificationToken, accountDeleted,
+  clearError, confirmAuth, markSetupComplete, markPart2Complete, setVerificationToken, accountDeleted,
   setPendingPasswordReset, clearPendingPasswordReset,
 } = authSlice.actions;
 export default authSlice.reducer;

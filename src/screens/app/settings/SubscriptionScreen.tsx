@@ -133,15 +133,15 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
   // status in Redux is already refreshed once this resolves.
   const resubscribeWithStore = async (plan: string) => {
     setBusy(true);
-    const { outcome, message } = await subscribe(plan);
+    const { outcome, title, message } = await subscribe(plan);
     setBusy(false);
     if (outcome === 'cancelled') return;
     if (outcome === 'pending') {
       showError('Payment pending', "Your payment is still being processed. We'll update this as soon as it clears.");
       return;
     }
-    if (outcome === 'failed') {
-      showError('Subscription failed', message ?? 'Something went wrong. Please try again.');
+    if (outcome === 'failed' || outcome === 'account_mismatch' || outcome === 'already_owned') {
+      showError(title ?? 'Subscription failed', message ?? 'Something went wrong. Please try again.');
     }
   };
 

@@ -48,6 +48,13 @@ export default function AppBackground() {
   const backgroundThemeId = useAppSelector((s) => s.app.backgroundTheme);
   const theme = getThemeById(backgroundThemeId);
   const isInApp = useAppSelector(selectIsInApp);
+  // WelcomeScreen's zoom-into-wordmark reveal is built around this video (or
+  // whatever theme a prior session on this device left set) showing through a
+  // text-shaped cutout from its very first frame — it's the one pre-app screen
+  // that's deliberately NOT a flat seaDeep overlay, so the gate below has to
+  // let it through.
+  const currentRouteName = useAppSelector((s) => s.app.currentRouteName);
+  const showPersonalizedBackground = isInApp || currentRouteName === 'Welcome';
 
   // The currently-displayed video keeps playing until the next theme's video
   // has actually decoded a frame (onReadyForDisplay), so switching themes
@@ -109,10 +116,11 @@ export default function AppBackground() {
   // Onboarding, sign-in, the paywall, and the post-onboarding wizard all keep
   // a fixed solid color behind them, regardless of whatever personalized
   // theme (including a video) the account last had set — that only takes
-  // over once the person actually reaches the app. Prefetching above still
-  // runs the whole time, so the real theme is already decoded and ready the
-  // moment isInApp flips true.
-  if (!isInApp) {
+  // over once the person actually reaches the app (or is being shown as
+  // WelcomeScreen's hero reveal, see above). Prefetching above still runs the
+  // whole time, so the real theme is already decoded and ready the moment
+  // showPersonalizedBackground flips true.
+  if (!showPersonalizedBackground) {
     return <View style={[StyleSheet.absoluteFillObject, { backgroundColor: colors.seaDeep }]} />;
   }
 

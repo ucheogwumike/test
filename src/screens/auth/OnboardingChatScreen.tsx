@@ -10,6 +10,7 @@ import { markFromOnboarding, markOnboardingSignupInProgress, markPartOneJustFini
 import { useOnboardingStepTracking } from '../../hooks/useOnboardingStepTracking';
 import { capture, markOnboardingStartedIfNeeded } from '../../lib/analytics/posthog';
 import NeedHelpButton from '../../components/onboarding/NeedHelpButton';
+import colors from '../../constants/colors';
 import { BreathingPause } from '../../components/onboarding/BreathingPause';
 import { ReadingStory } from '../../components/onboarding/ReadingStory';
 import { SHOW_UP_CHOICES } from '../../components/onboarding/storyData';
@@ -326,7 +327,10 @@ function MoreMetricsModal({ c, visible, page, onPage, onClose }: {
   const Metric = [StatAI, Stat46, Stat3][page];
   return (
     <Modal visible={visible} animationType={reduce ? 'none' : 'slide'} presentationStyle="fullScreen" statusBarTranslucent onRequestClose={onClose}>
-      <View testID="onboarding-more-metrics-modal" accessibilityViewIsModal style={st.screen}>
+      {/* <Modal> renders in its own native layer, never over AppBackground —
+          unlike every other scene here, so it needs its own solid backdrop
+          instead of relying on SceneBackground's tint-only overlay. */}
+      <View testID="onboarding-more-metrics-modal" accessibilityViewIsModal style={[st.screen, { backgroundColor: colors.seaDeep }]}>
         <SceneBackground tone="stat" />
         <StatusBar style="light" />
         <View style={{ paddingTop: Math.max(insets.top, Platform.OS === 'web' ? 67 : 0) + c.fit.v(8) }}>

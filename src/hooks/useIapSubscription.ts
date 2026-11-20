@@ -36,9 +36,10 @@ interface PendingPurchaseEventInfo {
   currency: string;
 }
 
-export type IapOutcome = 'success' | 'cancelled' | 'pending' | 'failed';
+export type IapOutcome = 'success' | 'cancelled' | 'pending' | 'failed' | 'account_mismatch' | 'already_owned';
 export interface IapResult {
   outcome: IapOutcome;
+  title?: string;
   message?: string;
 }
 
@@ -66,6 +67,66 @@ function selectOfferAndroid(product: ProductSubscription, basePlanId: string) {
   );
   const free = offers.find(o => o.pricingPhasesAndroid?.pricingPhaseList[0]?.priceAmountMicros === '0');
   return free ?? offers[0];
+}
+
+/**
+ * Translates a raw PurchaseError (from requestPurchase()'s rejection or the
+ * onPurchaseError listener) into copy a user can act on. The raw SDK message
+ * ("Invalid arguments provided to the API") and debugMessage are never shown
+ * on screen — only logged and sent to Sentry by the caller — since they're
+ * meaningless to a user and don't say whether they were charged.
+ */
+function mapStoreError(error: any): IapResult {
+  const code = String(error?.code ?? '').toLowerCase();
+  const rawMessage = `${error?.debugMessage ?? ''} ${error?.message ?? ''}`.toLowerCase();
+  const storeName = Platform.OS === 'ios' ? 'the App Store' : 'Google Play';
+
+  // 1. User backed out of the sheet — never show an error
+  if (code === ErrorCode.UserCancelled || code === 'e_user_cancelled' || code === 'user-cancelled') {
+    return { outcome: 'cancelled' };
+  }
+
+  // 2. Android Google Play account already owns a subscription tied to a different Reviel userId
+  if (rawMessage.includes("account identifiers don't match")) {
+    return {
+      outcome: 'account_mismatch',
+      title: 'Subscription linked to another account',
+      message:
+        'This Google Play account already has a subscription tied to a different Reviel profile. You have not been charged—sign in to your original account or restore your purchase.',
+    };
+  }
+
+  // 3. User already owns this subscription on their Apple ID / Google account
+  if (code === ErrorCode.AlreadyOwned || code === 'already-owned' || rawMessage.includes('already own')) {
+    return {
+      outcome: 'already_owned',
+      title: 'Already subscribed',
+      message: `Your ${storeName} account already owns this subscription. Tap "Restore Purchase" to unlock your access.`,
+    };
+  }
+
+  // 4. Technical / SDK / Connection issues (never expose raw API errors)
+  if (
+    code === 'developer-error' ||
+    code === 'service-disconnected' ||
+    code === 'billing-unavailable' ||
+    code === 'service-unavailable' ||
+    code === 'network-error' ||
+    rawMessage.includes('invalid arguments')
+  ) {
+    return {
+      outcome: 'failed',
+      title: `Couldn't reach ${storeName}`,
+      message: `We couldn't connect to ${storeName} right now. You haven't been charged—please try again in a moment.`,
+    };
+  }
+
+  // 5. Fallback for unexpected store errors
+  return {
+    outcome: 'failed',
+    title: 'Subscription not completed',
+    message: `Something went wrong while connecting to ${storeName}. You haven't been charged—please try again.`,
+  };
 }
 
 /**
@@ -117,11 +178,23 @@ export function useIapSubscription() {
   // happened (possibly on a prior install/session), so they must never re-fire
   // AppsFlyer's af_purchase/af_subscribe/af_start_trial or revenue gets
   // double-counted every time the app resumes.
-  const finalise = useCallback(async (purchase: Purchase, opts?: { fireEvents?: boolean }) => {
+  // `onDone` is how the caller gets this purchase's outcome — it must NOT
+  // assume `pending.current` belongs to it. reconcilePurchases() and restore()
+  // call this for purchases that have nothing to do with whatever the user is
+  // actively buying right now, so resolving the *shared* pending slot here
+  // would steal (or starve) a concurrent subscribe() call's promise, leaving
+  // its `busy` state stuck forever even though this unrelated purchase's own
+  // result already landed. Only onPurchaseSuccess passes the shared `settle`,
+  // since that callback genuinely is the live, single in-flight purchase.
+  const finalise = useCallback(async (
+    purchase: Purchase,
+    onDone: (result: IapResult) => void,
+    opts?: { fireEvents?: boolean },
+  ) => {
     // Android slow payment methods (bank transfer, cash) land here before money
     // moves. Nothing to verify yet; the store re-delivers once it clears.
     if (purchase.purchaseState === 'pending') {
-      settle({ outcome: 'pending' });
+      onDone({ outcome: 'pending' });
       return;
     }
 
@@ -143,7 +216,7 @@ export function useIapSubscription() {
       const token = purchase.purchaseToken;
       if (!token) {
         console.log('[IAP] purchase with no token', purchase.productId);
-        settle({ outcome: 'failed', message: "We couldn't read that purchase. Please contact support." });
+        onDone({ outcome: 'failed', message: "We couldn't read that purchase. Please contact support." });
         return;
       }
       res = await dispatch(verifyGooglePlayPurchase(token));
@@ -158,7 +231,7 @@ export function useIapSubscription() {
         tags: { feature: 'payments', platform: Platform.OS, store: Platform.OS === 'ios' ? 'apple' : 'google_play' },
         extra: { product_id: purchase.productId, message: res.payload },
       });
-      settle({ outcome: 'failed', message: (res.payload as string) ?? 'Could not verify your purchase' });
+      onDone({ outcome: 'failed', message: (res.payload as string) ?? 'Could not verify your purchase' });
       return;
     }
 
@@ -188,9 +261,13 @@ export function useIapSubscription() {
       });
     }
 
-    const eventInfo = pendingEventInfo.current;
-    pendingEventInfo.current = null;
-    if (opts?.fireEvents && eventInfo) {
+    // Only the live subscribe() flow (fireEvents) owns pendingEventInfo — a
+    // background reconcile/restore finalise() for some other purchase must not
+    // read or clear it, or it could wipe out the info a concurrent, genuinely
+    // in-flight purchase is waiting to fire its AppsFlyer event with.
+    const eventInfo = opts?.fireEvents ? pendingEventInfo.current : undefined;
+    if (opts?.fireEvents) pendingEventInfo.current = null;
+    if (eventInfo) {
       // Android's isTrial guess (above) is authoritative: it's read off the
       // exact offer token requested, so what was asked for is what was bought.
       // iOS can't use the same guess at request time — product.introductoryPricePaymentModeIOS
@@ -224,23 +301,19 @@ export function useIapSubscription() {
       }
     }
 
-    settle({ outcome: 'success' });
+    onDone({ outcome: 'success' });
   }, [dispatch]);
 
   const { connected, subscriptions, fetchProducts, requestPurchase } = useIAP({
-    onPurchaseSuccess: (purchase) => finalise(purchase, { fireEvents: true }),
+    onPurchaseSuccess: (purchase) => finalise(purchase, settle, { fireEvents: true }),
     onPurchaseError: (error) => {
-      if (error.code === ErrorCode.UserCancelled) { settle({ outcome: 'cancelled' }); return; }
+      const result = mapStoreError(error);
+      if (result.outcome === 'cancelled') { settle(result); return; }
       console.log('[IAP] purchase error', error.code, error.message);
       Sentry.captureException(error, {
         tags: { feature: 'payments', platform: Platform.OS, store_error_code: error.code },
       });
-      settle({
-        outcome: 'failed',
-        message: error.code === ErrorCode.AlreadyOwned
-          ? 'You already own this subscription — try "Restore purchases".'
-          : error.message,
-      });
+      settle(result);
     },
     onError: (error) => console.log('[IAP] store error', error.message),
   });
@@ -354,7 +427,7 @@ export function useIapSubscription() {
         tags: { feature: 'payments', platform: Platform.OS },
         extra: { product_id: productId },
       });
-      settle({ outcome: 'failed', message: e?.message ?? 'Could not start the purchase.' });
+      settle(mapStoreError(e));
     }
     return result;
   }, [connected, subscriptions, requestPurchase, userId, dispatch]);
@@ -379,10 +452,11 @@ export function useIapSubscription() {
     }
 
     // Newest first — if several are owned, the latest one decides the plan.
+    // Each purchase gets its own local resolver rather than the shared
+    // `pending` ref, so this never races with (or gets raced by) a concurrent
+    // subscribe() call or background reconcilePurchases() pass.
     for (const purchase of owned.sort((a, b) => b.transactionDate - a.transactionDate)) {
-      const result = new Promise<IapResult>(resolve => { pending.current = resolve; });
-      await finalise(purchase);
-      const { outcome, message } = await result;
+      const { outcome, message } = await new Promise<IapResult>(resolve => { finalise(purchase, resolve); });
       if (outcome === 'success') return { outcome };
       if (outcome === 'failed') return { outcome, message };
     }
@@ -399,6 +473,13 @@ export function useIapSubscription() {
    * Call this on screen mount/refresh rather than only at purchase time.
    */
   const reconcilePurchases = useCallback(async () => {
+    // A subscribe() call is actively waiting on the store — don't go digging
+    // through unrelated purchases while that's happening. This is a courtesy
+    // skip, not the safety mechanism: finalise() below never touches the
+    // shared `pending` ref regardless, so even a purchase that starts the
+    // instant after this check can't be stolen or starved by this loop.
+    if (pending.current) return;
+
     let purchases: Purchase[] = [];
     try {
       purchases = (await getAvailablePurchases()) ?? [];
@@ -409,8 +490,15 @@ export function useIapSubscription() {
     }
     console.log('[IAP] reconcile getAvailablePurchases ->', JSON.stringify(purchases));
 
+    // Background bookkeeping — nobody is awaiting this purchase's outcome, and
+    // critically it must never touch the shared `pending` ref: these purchases
+    // are unrelated to whatever the user may be actively buying right now, and
+    // resolving a foreground subscribe() call with an unrelated result here is
+    // exactly what used to leave the purchase button stuck in its loading
+    // state after a real, unrelated purchase error had already fired.
     for (const purchase of purchases) {
-      await finalise(purchase);
+      if (pending.current) return; // a purchase started mid-loop — stop, don't step on it
+      await new Promise<void>(resolve => { finalise(purchase, () => resolve()); });
     }
   }, [finalise]);
 

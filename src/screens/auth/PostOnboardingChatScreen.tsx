@@ -6,8 +6,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { accountApi } from '../../api/account';
 // TODO(backend): re-enable along with the commented-out calls below, once
 // there's an anonymous-start API contract.
-// import { useAppSelector } from '../../hooks/useAppSelector';
 // import { intelligenceApi } from '../../api/intelligence';
+import { useAppSelector } from '../../hooks/useAppSelector';
+import { useAppDispatch } from '../../hooks/useAppDispatch';
+import { markPart2Complete } from '../../store/slices/authSlice';
 import ContactPicker from '../../components/ContactPicker';
 import NeedHelpButton from '../../components/onboarding/NeedHelpButton';
 import { setOnboardingWizardData } from '../../store/onboardingWizardData';
@@ -324,6 +326,13 @@ function SecondTestimonialPage({ c, active, onClose }: { c: Ctx; active: boolean
 export default function PostOnboardingChatScreen({ navigation }: PostOnboardingChatScreenProps) {
   const insets = useSafeAreaInsets();
   const fit = useFit();
+  const dispatch = useAppDispatch();
+
+  // True for an account whose Part 1 already happened elsewhere (e.g. the
+  // web app) — see navigation/index.tsx's SetupNavigator, which opens
+  // straight on this screen for that cohort. They skip the Paywall screen
+  // below, going straight to PostOnboardingWow instead (see finish()).
+  const needsPart2 = useAppSelector(s => s.auth.needsPart2);
 
   // TODO(backend): re-enable (and the accountApi.setup/runCadenceAnalysis
   // calls below) once there's an anonymous-start API contract.
@@ -405,8 +414,13 @@ export default function PostOnboardingChatScreen({ navigation }: PostOnboardingC
           user_energy_level: a.energy,
           user_hardest_hours: hardestLabel,
         },
+        // Marks Part 2 itself as done — see authSlice's needsOnboardingPart2,
+        // which reads this back to stop asking a web-onboarded account to
+        // redo this screen on a later login.
+        onboarding_stage: 'part_2',
       },
     }).catch(() => {});
+    dispatch(markPart2Complete());
 
     // Stashed regardless of the request above — PostOnboardingWowScreen needs
     // the answers, not the submission outcome, to build its /v2/reviel/wow call.
@@ -418,8 +432,11 @@ export default function PostOnboardingChatScreen({ navigation }: PostOnboardingC
       reachOutContact,
     });
 
-    navigation.navigate('Paywall');
-  }, [a, reachOutContact, navigation]);
+    // Web-onboarded accounts (Part 1 done elsewhere) only came here to catch
+    // up on Part 2 — they skip the Paywall screen and go straight on to the
+    // post-onboarding wizard.
+    navigation.navigate(needsPart2 ? 'PostOnboardingWow' : 'Paywall');
+  }, [a, reachOutContact, navigation, needsPart2, dispatch]);
 
   const next = () => {
     if (busyRef.current) return;

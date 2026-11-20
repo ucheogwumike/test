@@ -15,6 +15,12 @@ interface AppState {
   theme: 'light' | 'dark';
   backgroundTheme: BackgroundTheme;
   backgroundLoading: boolean;
+  /** Mirrors the root navigator's current route name (see navigation/index.tsx's
+   * onReady/onStateChange) purely so AppBackground — mounted once outside the
+   * navigator — can special-case WelcomeScreen's deliberate hero video reveal
+   * without otherwise showing a personalized theme pre-login. See
+   * AppBackground.tsx. */
+  currentRouteName: string | null;
 }
 
 const initialState: AppState = {
@@ -22,6 +28,7 @@ const initialState: AppState = {
   theme: 'dark',
   backgroundTheme: DEFAULT_THEME_ID,
   backgroundLoading: false,
+  currentRouteName: null,
 };
 
 export const hydrateBackgroundTheme = createAsyncThunk(
@@ -54,6 +61,9 @@ const appSlice = createSlice({
     setBackgroundLoading: (state, action: PayloadAction<boolean>) => {
       state.backgroundLoading = action.payload;
     },
+    setCurrentRouteName: (state, action: PayloadAction<string | null>) => {
+      state.currentRouteName = action.payload;
+    },
   },
   extraReducers: (builder) => {
     builder
@@ -69,5 +79,5 @@ const appSlice = createSlice({
   },
 });
 
-export const { setOnboarded, setTheme, setBackgroundLoading } = appSlice.actions;
+export const { setOnboarded, setTheme, setBackgroundLoading, setCurrentRouteName } = appSlice.actions;
 export default appSlice.reducer;

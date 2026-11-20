@@ -232,7 +232,7 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
 
   const plans = useAppSelector(s => s.billing.plans);
   const plansLoading = useAppSelector(s => s.billing.plansLoading);
-  const { iapReady, subscribe, redeemCode, reconcilePurchases } = useIapSubscription();
+  const { iapReady, subscribe, restore, redeemCode, reconcilePurchases } = useIapSubscription();
   const [refreshing, setRefreshing] = useState(false);
   const [plan, setPlan] = useState<string>('');
   useEffect(() => {
@@ -429,11 +429,22 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
   // there's no browser round-trip and no webhook to wait for: the hook only
   // resolves 'success' after the backend has validated the receipt, so the
   // status in Redux is already correct by the time we get here.
+  // Re-runs restore() from inside the "you already own this" alert below —
+  // the user already went through the store's purchase sheet once, so this is
+  // the quickest way back to an unlocked account without re-buying.
+  const restoreFromPaywall = async () => {
+    setBusy(true);
+    const { outcome, message } = await restore();
+    setBusy(false);
+    if (outcome === 'success') { setPaymentSuccess(true); return; }
+    showAlert('Restore purchases', message ?? 'No previous subscription found on this account.');
+  };
+
   const subscribeWithStore = async () => {
     if (!plan) { showAlert('Subscribe', 'Plans are still loading — try again in a moment.'); return; }
     setBusy(true);
     capture('purchase_started', { plan, method: 'store' });
-    const { outcome, message } = await subscribe(plan);
+    const { outcome, title, message } = await subscribe(plan);
     setBusy(false);
 
     if (outcome === 'cancelled') {
@@ -449,10 +460,22 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
       );
       return;
     }
-    if (outcome === 'failed') {
-      capture('purchase_failed', { plan, method: 'store', reason: message ?? 'unknown' });
-      trackCio('purchase_failed', { plan, method: 'store', reason: message ?? 'unknown' });
-      showAlert('Subscription failed', message ?? 'Something went wrong. Please try again.');
+    if (outcome === 'failed' || outcome === 'account_mismatch' || outcome === 'already_owned') {
+      capture('purchase_failed', { plan, method: 'store', reason: message ?? outcome });
+      trackCio('purchase_failed', { plan, method: 'store', reason: message ?? outcome });
+      if (outcome === 'already_owned') {
+        setModal({
+          visible: true,
+          title: title ?? 'Already subscribed',
+          message: message ?? 'Something went wrong. Please try again.',
+          buttons: [
+            { label: 'Restore Purchase', onPress: restoreFromPaywall },
+            { label: 'OK', cancel: true },
+          ],
+        });
+      } else {
+        showAlert(title ?? 'Subscription failed', message ?? 'Something went wrong. Please try again.');
+      }
       return;
     }
     capture('purchase_completed', { plan, method: 'store' });

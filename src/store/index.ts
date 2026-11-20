@@ -29,11 +29,18 @@ const combinedReducer = combineReducers({
 // clears auth on its own, but without a full reset the next user to sign in on
 // this device would inherit the deleted account's cached integrations, chat
 // history, notifications and billing state.
+//
+// `app` is deliberately carried over rather than reset: it holds device-level
+// UI prefs (background theme, light/dark mode) that aren't scoped to the
+// account, aren't re-hydrated on logout (AppBackground only dispatches
+// hydrateBackgroundTheme from a mount-once effect — see AppBackground.tsx),
+// and so would otherwise get stuck showing the default theme after sign-out.
 const SESSION_END_ACTIONS = new Set(['auth/logout/fulfilled', 'auth/accountDeleted']);
 
 function rootReducer(state: ReturnType<typeof combinedReducer> | undefined, action: AnyAction) {
   if (SESSION_END_ACTIONS.has(action.type)) {
-    return combinedReducer(undefined, action);
+    const resetState = combinedReducer(undefined, action);
+    return state ? { ...resetState, app: state.app } : resetState;
   }
   return combinedReducer(state, action);
 }

@@ -8,6 +8,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAppSelector } from '../hooks/useAppSelector';
 import { useAppDispatch } from '../hooks/useAppDispatch';
 import { hydrateAuth, loginWithGoogle, loginWithApple, checkSetup, logout, syncIntegrationMeta, setPendingPasswordReset } from '../store/slices/authSlice';
+import { setCurrentRouteName } from '../store/slices/appSlice';
 // import { secureStore } from '../utils/secureStore';
 import {
   fetchGoogleHealthStatus,
@@ -59,7 +60,14 @@ function SetupNavigator() {
   // after OnboardingChatScreen's finish(). When that's what just happened,
   // open on the Part One -> Part Two bridge instead of the default YoureIn
   // (which would restart onboarding from scratch). Read once, at mount.
-  const [initialRouteName] = React.useState(() => takePartOneJustFinished() ? 'OnboardingLoading' : 'YoureIn');
+  //
+  // needsPart2 (checked next) means Part 1 already happened elsewhere (e.g.
+  // the web app) — those accounts skip straight to Part 2 itself, never
+  // seeing YoureIn/OnboardingChat/OnboardingLoading at all.
+  const needsPart2 = useAppSelector((s) => s.auth.needsPart2);
+  const [initialRouteName] = React.useState(() =>
+    takePartOneJustFinished() ? 'OnboardingLoading' : needsPart2 ? 'PostOnboardingChat' : 'YoureIn',
+  );
   return (
     <SetupStack.Navigator initialRouteName={initialRouteName} screenOptions={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' }, gestureEnabled: false }}>
       <SetupStack.Screen name="YoureIn"                  component={YoureInScreen as any} />
@@ -129,7 +137,7 @@ function parseOAuthCallback(url: string): { token?: string; sessionId?: string; 
 
 export default function RootNavigator() {
   const dispatch = useAppDispatch();
-  const { token, setupComplete, isHydrating } = useAppSelector((s) => s.auth);
+  const { token, setupComplete, needsPart2, isHydrating } = useAppSelector((s) => s.auth);
   const { status: billingStatus, unifiedChecked } = useAppSelector((s) => s.billing);
 
   // Manual screen tracking — autocapture's captureScreens is off (App.tsx),
@@ -416,7 +424,8 @@ export default function RootNavigator() {
   if (
     isHydrating
     || (token && setupComplete === null)
-    || (token && setupComplete === true && !unifiedChecked)
+    || (token && setupComplete === true && needsPart2 === null)
+    || (token && setupComplete === true && needsPart2 === false && !unifiedChecked)
   ) return null;
 
   return (
@@ -424,7 +433,11 @@ export default function RootNavigator() {
       theme={TransparentTheme}
       ref={navigationRef}
       onReady={() => {
-        currentRouteNameRef.current = navigationRef.current?.getCurrentRoute()?.name;
+        const initialRouteName = navigationRef.current?.getCurrentRoute()?.name;
+        currentRouteNameRef.current = initialRouteName;
+        // AppBackground (mounted once outside this navigator) needs this from
+        // the very first frame too — see setCurrentRouteName below.
+        dispatch(setCurrentRouteName(initialRouteName ?? null));
         // Turns on automatic screen-load (Time to Initial Display) tracing and
         // navigation breadcrumbs — must happen after the container mounts.
         navigationIntegration.registerNavigationContainer(navigationRef);
@@ -438,6 +451,9 @@ export default function RootNavigator() {
           // Queryable alongside every other tag on an error — the navigation
           // integration's own breadcrumbs cover the "what led here" trail.
           Sentry.setTag('screen', currentRouteName);
+          // Lets AppBackground (mounted once outside this navigator) special-case
+          // WelcomeScreen's hero video reveal — see AppBackground.tsx.
+          dispatch(setCurrentRouteName(currentRouteName));
         }
         currentRouteNameRef.current = currentRouteName;
       }}
@@ -446,8 +462,10 @@ export default function RootNavigator() {
         {!token
           // Not logged in — auth flow (login, signup, YoureIn → OnboardingChat for new signups)
           ? <Root.Screen name="Auth" component={AuthNavigator} />
-          // Logged in but registration stats missing — gate with onboarding
-          : setupComplete === false
+          // Logged in but registration stats missing, or Part 1 was completed
+          // elsewhere (e.g. the web app) and this app's own Part 2 still isn't
+          // done — gate with onboarding
+          : (setupComplete === false || needsPart2 === true)
             ? <Root.Screen name="Setup" component={SetupNavigator} />
             // Fully set up but no active subscription (never subscribed, or a
             // cancellation's period end has passed) — paywall only, no app access
