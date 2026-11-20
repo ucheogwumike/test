@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Mirrors this repo's committed tree (HEAD) into the mobileApp/ subdirectory
+# of the Reviel-Technologies- monorepo, on a dedicated branch there, as a
+# local commit. Never pushes — review and push that branch yourself.
+#
+# Run manually, or let the post-commit hook (scripts/install-sync-hook.sh)
+# fire it after every commit here.
+set -euo pipefail
+
+SRC="${SYNC_SRC:-/Users/ucheogwumike/Documents/test-v2}"
+DST_REPO_ROOT="${SYNC_DST_REPO_ROOT:-/Users/ucheogwumike/Documents/Reviel-Technologies-}"
+DST_SUBDIR="${SYNC_DST_SUBDIR:-mobileApp}"
+DST_BRANCH="${SYNC_DST_BRANCH:-mobile-production}"
+DST_BASE_BRANCH="${SYNC_DST_BASE_BRANCH:-Development}"
+
+DST="$DST_REPO_ROOT/$DST_SUBDIR"
+
+log() { echo "[sync-to-mobileapp] $*"; }
+
+if [ ! -d "$SRC/.git" ]; then
+  log "source repo not found at $SRC, skipping"
+  exit 0
+fi
+if [ ! -d "$DST_REPO_ROOT/.git" ]; then
+  log "destination repo not found at $DST_REPO_ROOT, skipping"
+  exit 0
+fi
+
+SRC_SHA="$(git -C "$SRC" rev-parse HEAD)"
+SRC_SHORT="$(git -C "$SRC" rev-parse --short HEAD)"
+SRC_SUBJECT="$(git -C "$SRC" log -1 --format=%s)"
+SRC_BRANCH="$(git -C "$SRC" rev-parse --abbrev-ref HEAD)"
+
+# Skip no-op reruns: if this exact source commit was already synced, don't
+# create an empty/duplicate commit on the destination branch.
+LAST_SYNCED_FILE="$DST_REPO_ROOT/.git/sync-to-mobileapp.last-synced-sha"
+if [ -f "$LAST_SYNCED_FILE" ] && [ "$(cat "$LAST_SYNCED_FILE")" = "$SRC_SHA" ]; then
+  log "already synced $SRC_SHORT, nothing to do"
+  exit 0
+fi
+
+# Make sure the destination repo has no unrelated work in progress that this
+# would clobber or get tangled up with.
+if [ -n "$(git -C "$DST_REPO_ROOT" status --porcelain)" ]; then
+  log "destination repo has uncommitted changes, refusing to touch it:"
+  git -C "$DST_REPO_ROOT" status --short | sed 's/^/[sync-to-mobileapp]   /'
+  exit 1
+fi
+
+# Switch to (or create) the sync branch in the destination repo.
+if git -C "$DST_REPO_ROOT" show-ref --verify --quiet "refs/heads/$DST_BRANCH"; then
+  git -C "$DST_REPO_ROOT" checkout -q "$DST_BRANCH"
+else
+  log "creating $DST_BRANCH off $DST_BASE_BRANCH"
+  git -C "$DST_REPO_ROOT" checkout -q -b "$DST_BRANCH" "$DST_BASE_BRANCH"
+fi
+
+# Full mirror: wipe the subdirectory and re-extract the source repo's
+# tracked tree at HEAD. This is what keeps secrets (.env, credentials.json,
+# release.keystore, ...) and generated output (node_modules, Pods, ...) out
+# — they were never tracked in the source repo, so git archive never sees
+# them, regardless of what .gitignore does on the destination side.
+git -C "$DST_REPO_ROOT" rm -rq "$DST_SUBDIR"
+mkdir -p "$DST"
+git -C "$SRC" archive "$SRC_SHA" | tar -x -C "$DST"
+
+git -C "$DST_REPO_ROOT" add -A "$DST_SUBDIR"
+
+if git -C "$DST_REPO_ROOT" diff --cached --quiet; then
+  log "no changes to sync from $SRC_SHORT"
+  echo "$SRC_SHA" > "$LAST_SYNCED_FILE"
+  exit 0
+fi
+
+git -C "$DST_REPO_ROOT" commit -q -m "Sync mobileApp/ from test-v2@$SRC_SHORT
+
+$SRC_SUBJECT
+
+Mirrored from ucheogwumike/test branch '$SRC_BRANCH' commit $SRC_SHA.
+Local commit only — not pushed.
+
+Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
+
+echo "$SRC_SHA" > "$LAST_SYNCED_FILE"
+log "synced $SRC_SHORT -> $DST_BRANCH ($(git -C "$DST_REPO_ROOT" rev-parse --short HEAD)), committed locally (not pushed)"
