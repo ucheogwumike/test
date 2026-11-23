@@ -50,11 +50,19 @@ const OWNED_KEYS = [
 
 const OWNED_PREFIXES = ['reviel_', '@reviel:', '@reviel/'];
 
+const STEP_TIMEOUT_MS = 5000;
+
 /** Every step is independently best-effort: a device where one teardown throws
- * must still get all the others. */
+ * — or hangs, as native calls like messaging().deleteToken() have been known
+ * to on some devices — must still get all the others, and finalizeAccountDeletion
+ * must still reach accountDeleted() instead of leaving the session stranded. */
 async function attempt(label: string, fn: () => Promise<unknown> | unknown): Promise<boolean> {
   try {
-    await fn();
+    await Promise.race([
+      Promise.resolve(fn()),
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('timed out')), STEP_TIMEOUT_MS)),
+    ]);
     return true;
   } catch (e: any) {
     console.log(`${TAG} ${label} failed:`, e?.message ?? e);

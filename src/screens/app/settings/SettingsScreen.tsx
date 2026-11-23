@@ -127,7 +127,7 @@ export default function SettingsScreen({ navigate, goBack }: Props) {
   const setScreenTimeAlerts = (value: boolean) => dispatch(syncNotificationPrefsMeta({ screen_time_alerts: value }));
 
   const [modal, setModal] = useState<{
-    visible: boolean; title: string; message: string; buttons: ModalButton[];
+    visible: boolean; title: string; message: string; buttons: ModalButton[]; onDismiss?: () => void;
   }>({ visible: false, title: '', message: '', buttons: [] });
   const closeModal = () => setModal(m => ({ ...m, visible: false }));
 
@@ -175,12 +175,15 @@ export default function SettingsScreen({ navigate, goBack }: Props) {
               // Auth state stays intact until the user dismisses this — clearing
               // it immediately would flip RootNavigator back to Welcome and
               // unmount this screen before the confirmation could be shown.
-              // Dismissing scrubs the device and then clears the session.
+              // The account is already gone server-side at this point, so any
+              // way of dismissing (OK, backdrop tap, Android back) must finalize —
+              // not just an OK press, or the session is left stranded.
               setModal({
                 visible: true,
                 title: 'Account Deleted',
                 message,
-                buttons: [{ label: 'OK', onPress: () => dispatch(finalizeAccountDeletion()) }],
+                buttons: [{ label: 'OK' }],
+                onDismiss: () => dispatch(finalizeAccountDeletion()),
               });
             } catch (message) {
               setModal({
@@ -296,7 +299,7 @@ export default function SettingsScreen({ navigate, goBack }: Props) {
         title={modal.title}
         message={modal.message}
         buttons={modal.buttons}
-        onDismiss={closeModal}
+        onDismiss={() => { closeModal(); modal.onDismiss?.(); }}
       />
     </>
   );

@@ -3,6 +3,7 @@ import { Animated, AppState, LayoutChangeEvent, Platform, Pressable, StyleSheet,
 import Svg, { Circle, Path } from 'react-native-svg';
 import { buzz, EASE_SRC, T, useReduce } from './kit';
 import { buildStory, Chapter, NOTICE_STOPS, StoryAnswers } from './storyData';
+import type { OnboardingInsightCard } from '../../types/api';
 
 /* Your Reviel profile, told as an automatic three-chapter motion story.
    All chapters live in the scrollable document. The camera brings each into view, then returns to the top.
@@ -235,11 +236,21 @@ function ChapterDetails({ ch }: { ch: Chapter }) {
 }
 
 /** Automatic story. `interrupted` (user touched the scroll) or reduced motion reveal everything at once. */
-export function ReadingStory({ answers, lines, interrupted, onComplete, onFocus }: {
+export function ReadingStory({ answers, lines, interrupted, onComplete, onFocus, insights }: {
   answers: StoryAnswers; lines: string[]; interrupted: boolean; onComplete: () => void; onFocus?: (y: number | 'top') => void;
+  /** 3 cards from POST /onboarding/insights, same order as the local chapters
+   * (heavy/carry/helps) — when present, their headline/meaning replace the
+   * locally-computed sentence/meaning text; everything else (visuals, own
+   * words, counts) still comes from `answers` either way. Null/omitted falls
+   * back to the fully local copy, e.g. while the request is in flight. */
+  insights?: OnboardingInsightCard[] | null;
 }) {
   const reduce = useReduce();
-  const chapters = useMemo(() => buildStory(answers, lines), [answers, lines]);
+  const chapters = useMemo(() => {
+    const base = buildStory(answers, lines);
+    if (!insights) return base;
+    return base.map((ch, i) => (insights[i] ? { ...ch, sentence: insights[i].headline, meaning: insights[i].meaning } : ch));
+  }, [answers, lines, insights]);
   const [stage, setStage] = useState(reduce ? 3 : 0);
   const ys = useRef<number[]>([]);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);

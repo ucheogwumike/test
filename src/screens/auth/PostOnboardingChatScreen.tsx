@@ -4,15 +4,16 @@ import { StatusBar } from 'expo-status-bar';
 import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { accountApi } from '../../api/account';
+import { intelligenceApi } from '../../api/intelligence';
 // TODO(backend): re-enable along with the commented-out calls below, once
 // there's an anonymous-start API contract.
-// import { intelligenceApi } from '../../api/intelligence';
 import { useAppSelector } from '../../hooks/useAppSelector';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { markPart2Complete } from '../../store/slices/authSlice';
 import ContactPicker from '../../components/ContactPicker';
 import NeedHelpButton from '../../components/onboarding/NeedHelpButton';
-import { setOnboardingWizardData } from '../../store/onboardingWizardData';
+import { getOnboardingWizardData, setOnboardingWizardData } from '../../store/onboardingWizardData';
+import { toInsightsAnswers } from '../../components/onboarding/insightsAnswers';
 import { useOnboardingStepTracking } from '../../hooks/useOnboardingStepTracking';
 import { isQuestionAnswered } from '../../components/onboarding/answerGates';
 import {
@@ -338,6 +339,22 @@ export default function PostOnboardingChatScreen({ navigation }: PostOnboardingC
   // calls below) once there's an anonymous-start API contract.
   // const authState = useAppSelector(s => s.auth);
   // const userId = authState.pendingAuth?.user?.user_id ?? authState.user?.user_id ?? '';
+
+  // Part One's insight-card answers (OnboardingChatScreen) only have a
+  // user_id to save against once this screen is reached — VerifyEmail has
+  // already run by this point, see the comment on pickReachOutContact below.
+  // Fire-and-forget: shouldn't block anything the reading screen already
+  // showed. Skipped for the needsPart2 cohort, whose Part One happened
+  // elsewhere (e.g. the web app) — getOnboardingWizardData() would be empty here.
+  const authStateForInsights = useAppSelector(s => s.auth);
+  useEffect(() => {
+    if (needsPart2) return;
+    const userId = authStateForInsights.pendingAuth?.user?.user_id ?? authStateForInsights.user?.user_id ?? '';
+    if (!userId) return;
+    const answers = toInsightsAnswers(getOnboardingWizardData());
+    intelligenceApi.saveOnboardingInsightsAnswers(userId, answers).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const reduce = useReduce();
   const [idx, setIdx] = useState(0);

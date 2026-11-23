@@ -315,6 +315,7 @@ const styles = StyleSheet.create({
     height: 48,
     alignItems: "center",
     justifyContent: "center",
+    marginTop: 16,
     marginBottom: 20,
   },
   disabled: { opacity: 0.55 },

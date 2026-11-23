@@ -1,6 +1,6 @@
 import apiClient from './client';
 import type {
-  ApiEnvelope, IntelligenceResponse, OnboardingReflectionEnvelope, WeeklyReflection,
+  ApiEnvelope, IntelligenceResponse, OnboardingInsightCard, OnboardingInsightsAnswers, OnboardingReflectionEnvelope, WeeklyReflection,
   PatternsRequest, PatternsSuccessResponse, ReachoutLink, ReachoutVoiceNote, WowReflectionResponse,
 } from '../types/api';
 
@@ -69,6 +69,27 @@ export const intelligenceApi = {
     apiClient.get<ApiEnvelope<{ data: WeeklyReflection; updated_at: string }>>(
       '/api/companion/v2/reviel/weekly_reflection',
       { params: { user_id } },
+    ),
+
+  // The 3 reading-screen insight cards (title/headline/meaning), computed
+  // instantly from the q1–q8 answers — no AI call behind it, unlike the
+  // other endpoints here. Replaces OnboardingChatScreen's locally-computed
+  // chapter headline/meaning text (see toInsightsAnswers in
+  // src/components/onboarding/insightsAnswers.ts for the answers mapping).
+  getOnboardingInsights: (answers: OnboardingInsightsAnswers) =>
+    apiClient.post<ApiEnvelope<{ insights: OnboardingInsightCard[] }>>(
+      '/api/intelligence/v2/reviel/onboarding/insights',
+      { answers },
+    ),
+
+  // Persists the same q1–q8 answers onto the user's profile — independent of
+  // getOnboardingInsights above, so call it once a user_id exists (not
+  // during the unauthenticated Part One). A failure here shouldn't block
+  // anything the cards already showed.
+  saveOnboardingInsightsAnswers: (user_id: string, answers: OnboardingInsightsAnswers) =>
+    apiClient.post<{ success: boolean; message: string }>(
+      '/api/intelligence/v2/reviel/onboarding/insights/answers',
+      { user_id, answers },
     ),
 
   // One-shot patterns call: send today's signals, receive a short overview of

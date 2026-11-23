@@ -355,6 +355,28 @@ export default function RootNavigator() {
     // ever arrives here (no openAuthSessionAsync involved), in the foreground.
     const handleDeepLink = (url: string, allowAuthCallback: boolean) => {
       if (url.startsWith('https://server.reviel.app/auth/bridge')) {
+        // The bridge also carries the password-reset email link, which has its
+        // own `token` param — identical in shape to an OAuth callback's. Check
+        // `to=` before assuming OAuth, or a reset-password tap gets dispatched
+        // as a Google/Apple token, fails the profile fetch silently, and never
+        // reaches the reset-password branch further down (unreachable for any
+        // /auth/bridge URL, since this is a plain if/else-if chain).
+        let to = '';
+        try { to = new URL(url).searchParams.get('to') ?? ''; } catch { /* ignore malformed url */ }
+        if (to.startsWith('auth/reset-password')) {
+          const query = url.split('?')[1] ?? '';
+          const params: Record<string, string> = {};
+          query.split('&').forEach(pair => {
+            const [k, v] = pair.split('=');
+            if (k) params[decodeURIComponent(k)] = decodeURIComponent(v ?? '');
+          });
+          if (params.token) {
+            dispatch(setPendingPasswordReset({ token: params.token, userId: params.user_id ?? params.userId ?? '' }));
+          } else {
+            console.warn('[DeepLink] reset-password bridge link matched but had no token param:', url);
+          }
+          return;
+        }
         // Google and Apple both terminate at this same bridge URL (Apple's own
         // /apple/authentication is just where Apple posts its result to our
         // backend — never the client-facing redirect), disambiguated by ?provider=.

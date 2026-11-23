@@ -20,7 +20,7 @@ export default function DeleteAccountConfirmScreen({ goBack }: SettingsNavProps)
   const [loading, setLoading] = useState(false);
 
   const [modal, setModal] = useState<{
-    visible: boolean; title: string; message: string; buttons: ModalButton[];
+    visible: boolean; title: string; message: string; buttons: ModalButton[]; onDismiss?: () => void;
   }>({ visible: false, title: '', message: '', buttons: [] });
   const closeModal = () => setModal(m => ({ ...m, visible: false }));
   const showAlert = (title: string, message: string) =>
@@ -36,13 +36,16 @@ export default function DeleteAccountConfirmScreen({ goBack }: SettingsNavProps)
       const message = await dispatch(deleteAccount({ password })).unwrap();
       // Auth state stays intact until the user dismisses this — clearing it
       // immediately would flip RootNavigator back to Welcome and unmount this
-      // screen before the confirmation could be shown. Dismissing scrubs the
-      // device (permissions, prefs, stored data) and then clears the session.
+      // screen before the confirmation could be shown. The account is already
+      // gone server-side at this point, so any way of dismissing (OK, backdrop
+      // tap, Android back) must finalize — not just an OK press, or the
+      // session is left stranded on an authenticated screen.
       setModal({
         visible: true,
         title: 'Account Deleted',
         message,
-        buttons: [{ label: 'OK', onPress: () => dispatch(finalizeAccountDeletion()) }],
+        buttons: [{ label: 'OK' }],
+        onDismiss: () => dispatch(finalizeAccountDeletion()),
       });
     } catch (message) {
       showAlert("Couldn't Delete Account", typeof message === 'string' ? message : 'Something went wrong. Please try again.');
@@ -111,7 +114,7 @@ export default function DeleteAccountConfirmScreen({ goBack }: SettingsNavProps)
         title={modal.title}
         message={modal.message}
         buttons={modal.buttons}
-        onDismiss={closeModal}
+        onDismiss={() => { closeModal(); modal.onDismiss?.(); }}
       />
     </KeyboardAvoidingView>
   );

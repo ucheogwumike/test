@@ -610,6 +610,33 @@ export interface OnboardingReflectionEnvelope {
 }
 
 /**
+ * Request body for POST /api/intelligence/v2/reviel/onboarding/insights and
+ * its …/insights/answers sibling — a separate, fixed q1–q8 schema (not the
+ * free-form `answers` map the /onboarding endpoint above takes). q8 has no
+ * corresponding question anywhere in this app's onboarding flow, so it is
+ * always sent as ''.
+ */
+export interface OnboardingInsightsAnswers {
+  q1: string;
+  q2: string[];
+  q3: string[];
+  q4: string[];
+  q5: string[];
+  q6: string;
+  q6_text: string;
+  q7: string;
+  q8: string;
+}
+
+/** One of the 3 always-present cards from /onboarding/insights. Render as-is — don't truncate or parse. */
+export interface OnboardingInsightCard {
+  id: string;
+  title: string;
+  headline: string;
+  meaning: string;
+}
+
+/**
  * Response from POST /api/intelligence/v2/reviel/wow — the "now that I've
  * heard you" reflection shown on PostOnboardingWizardScreen's first step,
  * generated from name + profession + the reflective pre-onboarding answers.

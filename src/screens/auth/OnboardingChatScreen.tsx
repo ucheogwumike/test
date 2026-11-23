@@ -15,13 +15,15 @@ import { BreathingPause } from '../../components/onboarding/BreathingPause';
 import { ReadingStory } from '../../components/onboarding/ReadingStory';
 import { SHOW_UP_CHOICES } from '../../components/onboarding/storyData';
 import { isQuestionAnswered } from '../../components/onboarding/answerGates';
+import { toInsightsAnswers } from '../../components/onboarding/insightsAnswers';
+import { intelligenceApi } from '../../api/intelligence';
 import {
   Area, Bubble, buzz, Chip, Cta, EASE_SRC, FadeTo, Logo, Opt, Rise, s as k, SceneBackground, SceneTone, Skip, T, TypeText, useFit, useLater, useReduce, Scene, qz,
 } from '../../components/onboarding/kit';
 import { CountUp, DayCircle, DotGrid, Ring, StatOrb, StressWave, Threads, Track } from '../../components/onboarding/visuals';
 import { QuestionnaireAtmosphere } from '../../components/onboarding/QuestionnaireAtmosphere';
 import type { OnboardingChatScreenProps } from '../../types/navigation';
-import type { OnboardingReflection } from '../../types/api';
+import type { OnboardingInsightCard, OnboardingReflection } from '../../types/api';
 
 /* Part One — ported from the Replit "reviel" onboarding (questions, order, copy,
  * visuals and animations adopted as-is). Content/flow and the animation kit live
@@ -146,6 +148,7 @@ type Ctx = {
   scrollTo?: (y: number) => void;
   readTouched?: boolean;
   onReadDone?: () => void;
+  insightCards?: OnboardingInsightCard[] | null;
 };
 
 function TopBar({ count, back, onSkip, busy, skipLabel = 'Skip', skipAccessibilityLabel }: {
@@ -539,7 +542,7 @@ function ReadingStep({ c }: { c: Ctx }) {
       </Rise>
       <Rise d={0.45}><Text style={[st.readNote, { marginTop: 10, marginHorizontal: 26 }]}>Three glimpses of what matters to you. Tap See more whenever you'd like a closer look.</Text></Rise>
       <View onLayout={(e) => { storyY.current = e.nativeEvent.layout.y; }}>
-        <Rise d={0.55}><ReadingStory answers={c.a} lines={lines} interrupted={!!c.readTouched} onComplete={() => c.onReadDone?.()}
+        <Rise d={0.55}><ReadingStory answers={c.a} lines={lines} interrupted={!!c.readTouched} onComplete={() => c.onReadDone?.()} insights={c.insightCards}
           onFocus={(y) => c.scrollTo?.(y === 'top' ? 0 : storyY.current + y - c.fit.v(32))} /></Rise>
       </View>
       <Text style={[st.readNote, { marginTop: c.fit.v(16), marginHorizontal: 26, opacity: reduce ? 0.72 : 0.6 }]}>This comes only from what you've told me so far. It is not a diagnosis, and it gets more specific once I can see your week.</Text>
@@ -570,6 +573,7 @@ export default function OnboardingChatScreen({ navigation }: OnboardingChatScree
   const [readTouched, setReadTouched] = useState(false);
   const [readDone, setReadDone] = useState(false);
   const [quitModalVisible, setQuitModalVisible] = useState(false);
+  const [insightCards, setInsightCards] = useState<OnboardingInsightCard[] | null>(null);
   const id = STEP_IDS[idx];
 
   const trackingLabel = `Q${idx + 1}: ${STEP_LABELS[id]}`;
@@ -616,6 +620,22 @@ export default function OnboardingChatScreen({ navigation }: OnboardingChatScree
     if (busyRef.current || !isQuestionAnswered(id, a as unknown as Parameters<typeof isQuestionAnswered>[1])) return;
     stepCompleted();
     if (idx === STEP_IDS.length - 1) { finish(); return; }
+    // Fetch the reading screen's 3 insight cards right as we leave the last
+    // question, so they're ready before ReadingStep renders. No AI call
+    // behind this endpoint (instant), but still await it rather than racing
+    // the scene transition — a failure just leaves insightCards null, and
+    // ReadingStory falls back to its fully local copy.
+    if (id === 'become') {
+      busyRef.current = true; setBusy(true);
+      intelligenceApi.getOnboardingInsights(toInsightsAnswers({
+        preferredName: a.name, cope: a.cope, copeTxt: a.copeTxt, trig: a.trig, trigTxt: a.trigTxt,
+        wish: a.wish, show: a.show, notice: a.notice, noticeTxt: a.noticeTxt, become: a.become,
+      }))
+        .then(({ data }) => { if (data.success && data.data) setInsightCards(data.data.insights); })
+        .catch((err) => console.warn('[OnboardingChat] insights request failed:', err))
+        .finally(() => { busyRef.current = false; setBusy(false); go(idx + 1, 1); });
+      return;
+    }
     go(idx + 1, 1);
   };
   const SKIP_CLEAR: Partial<Record<StepId, Partial<A>>> = {
@@ -638,7 +658,7 @@ export default function OnboardingChatScreen({ navigation }: OnboardingChatScree
   }, []);
 
   const set = <K extends keyof A>(key: K, v: A[K]) => setA((x) => ({ ...x, [key]: v }));
-  const c: Ctx = { stepId: id, a, set, setA, next, skip, back, goNeedHelp, goQuit, fit, busy, readTouched, onReadDone: () => setReadDone(true), scrollTo: (y) => readingScroll.current?.scrollTo({ y: Math.max(0, y), animated: !reduce }) };
+  const c: Ctx = { stepId: id, a, set, setA, next, skip, back, goNeedHelp, goQuit, fit, busy, readTouched, insightCards, onReadDone: () => setReadDone(true), scrollTo: (y) => readingScroll.current?.scrollTo({ y: Math.max(0, y), animated: !reduce }) };
 
   const render = (sid: StepId, leaving: boolean) => {
     switch (sid) {
