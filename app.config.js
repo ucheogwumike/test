@@ -240,6 +240,32 @@ const withAndroidPermissions = (config) => {
   });
 };
 
+// expo-dev-launcher pulls in Google's ML Kit barcode scanner (used for its
+// "scan to connect" dev-client flow) via a plain `implementation` dependency
+// in its build.gradle, not scoped to debug — so the scanner's own AAR
+// manifest, which hardcodes android:screenOrientation="portrait" on its
+// delegate activity, leaks into the release manifest too. Android's build
+// tooling infers a required android.hardware.screen.portrait feature from
+// that, which blocks install on tablets, Desktop, and Android XR devices
+// (flagged by Play Console under "Required hardware feature declarations").
+// Our own orientation is already 'default'/unspecified — this just overrides
+// the inferred requirement to match.
+const withOptionalScreenOrientationFeature = (config) => {
+  return withAndroidManifest(config, (mod) => {
+    const manifest = mod.modResults.manifest;
+    if (!manifest['uses-feature']) manifest['uses-feature'] = [];
+    const already = manifest['uses-feature'].some(
+      (f) => f.$?.['android:name'] === 'android.hardware.screen.portrait',
+    );
+    if (!already) {
+      manifest['uses-feature'].push({
+        $: { 'android:name': 'android.hardware.screen.portrait', 'android:required': 'false' },
+      });
+    }
+    return mod;
+  });
+};
+
 const withReleaseSigning = (config) => {
   return withAppBuildGradle(config, (mod) => {
     let contents = mod.modResults.contents;
@@ -751,6 +777,7 @@ module.exports = {
         },
       ],
       withAndroidPermissions,
+      withOptionalScreenOrientationFeature,
       withFirebaseDefaultChannelManifestFix,
       withSingleTaskLaunchMode,
       withOnNewIntent,
