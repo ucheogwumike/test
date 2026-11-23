@@ -7,6 +7,10 @@ on:
         description: 'Android versionCode — must be higher than the last one uploaded to Play'
         required: true
         default: '3'
+      track:
+        description: 'Play Store track to publish to (internal, alpha, beta, production) — leave blank to just build, not publish'
+        required: false
+        default: ''
 
 jobs:
   build-android:
@@ -96,6 +100,18 @@ jobs:
         with:
           name: app-release-apk
           path: android/app/build/outputs/apk/release/app-release.apk
+
+      # Only runs when a track is given — a bare "Run workflow" with no track
+      # still builds the AAB/APK above without publishing anywhere.
+      - name: Publish to Play Store
+        if: ${{ success() && inputs.track != '' }}
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_STORE_SERVICE_ACCOUNT_JSON }}
+          packageName: com.reviel.android
+          releaseFiles: android/app/build/outputs/bundle/release/app-release.aab
+          track: ${{ inputs.track }}
+          status: completed
 # name: react-native-android-build-apk
 # on:
 #   push:
