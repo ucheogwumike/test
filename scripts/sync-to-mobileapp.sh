@@ -17,11 +17,11 @@ DST="$DST_REPO_ROOT/$DST_SUBDIR"
 
 log() { echo "[sync-to-mobileapp] $*"; }
 
-if [ ! -d "$SRC/.git" ]; then
+if [ ! -e "$SRC/.git" ]; then
   log "source repo not found at $SRC, skipping"
   exit 0
 fi
-if [ ! -d "$DST_REPO_ROOT/.git" ]; then
+if [ ! -e "$DST_REPO_ROOT/.git" ]; then
   log "destination repo not found at $DST_REPO_ROOT, skipping"
   exit 0
 fi
@@ -39,11 +39,11 @@ if [ -f "$LAST_SYNCED_FILE" ] && [ "$(cat "$LAST_SYNCED_FILE")" = "$SRC_SHA" ]; 
   exit 0
 fi
 
-# Make sure the destination repo has no unrelated work in progress that this
-# would clobber or get tangled up with.
-if [ -n "$(git -C "$DST_REPO_ROOT" status --porcelain)" ]; then
-  log "destination repo has uncommitted changes, refusing to touch it:"
-  git -C "$DST_REPO_ROOT" status --short | sed 's/^/[sync-to-mobileapp]   /'
+# Make sure mobileApp/ itself has no unrelated work in progress that this
+# would clobber — other parts of the monorepo (e.g. server/) are fine.
+if [ -n "$(git -C "$DST_REPO_ROOT" status --porcelain -- "$DST_SUBDIR")" ]; then
+  log "$DST_SUBDIR has uncommitted changes, refusing to touch it:"
+  git -C "$DST_REPO_ROOT" status --short -- "$DST_SUBDIR" | sed 's/^/[sync-to-mobileapp]   /'
   exit 1
 fi
 

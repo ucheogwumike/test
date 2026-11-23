@@ -16,7 +16,7 @@ import {
   fetchSpotifyStatus,
   fetchYoutubeMusicStatus,
 } from '../store/slices/integrationsSlice';
-import { fetchSubscriptionStatus, fetchUnifiedStatus } from '../store/slices/billingSlice';
+import { fetchUnifiedStatus } from '../store/slices/billingSlice';
 import { useFocusMode } from '../hooks/useFocusMode';
 import {
   registerForPushNotifications,
@@ -194,9 +194,25 @@ export default function RootNavigator() {
   // Must be the *unified* status, not the Stripe one: a Google Play subscriber
   // has no Stripe subscription at all, so /billing/status reports them inactive
   // and would strand a paying user on the paywall.
+  //
+  // A single check can also race a just-paid web signup: the entitlement write
+  // (webhook/cache propagation) can land seconds after the user downloads the
+  // app and logs in, so one unlucky fetch would wrongly commit them to the
+  // paywall for the rest of the session. Retry with backoff instead — same
+  // reasoning as confirmSubscriptionActive for in-app purchases, just with
+  // fewer attempts since this runs on every login, not only right after checkout.
   useEffect(() => {
     if (token && setupComplete === true && !unifiedChecked) {
-      dispatch(fetchUnifiedStatus());
+      (async () => {
+        const attempts = 4;
+        for (let i = 0; i < attempts; i++) {
+          const res = await dispatch(fetchUnifiedStatus());
+          if ((res.payload as any)?.subscription_status) return;
+          if (i < attempts - 1) {
+            await new Promise(r => setTimeout(r, Math.min(1000 * 2 ** i, 8000)));
+          }
+        }
+      })();
     }
   }, [token, setupComplete, unifiedChecked]);
 
@@ -354,9 +370,14 @@ export default function RootNavigator() {
         } else {
           // Stripe billing redirect (?to=payment/success|cancelled) — re-sync the
           // subscription so entitlement (webhook-written) is reflected app-wide.
+          // Must be the *unified* status, not the Stripe-only one: a Google Play
+          // or Apple subscriber has no Stripe subscription at all, so the
+          // Stripe-only fetch would report them inactive and overwrite their
+          // correct status with a false negative (see comment above on the
+          // initial subscription check for the same reasoning).
           try {
             const to = new URL(url).searchParams.get('to') ?? '';
-            if (to.startsWith('payment/')) dispatch(fetchSubscriptionStatus(true));
+            if (to.startsWith('payment/')) dispatch(fetchUnifiedStatus());
           } catch { /* ignore malformed url */ }
         }
       } else if (url.startsWith('reviel://integrations/callback')) {

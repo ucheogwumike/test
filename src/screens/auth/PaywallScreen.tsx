@@ -246,23 +246,35 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
     trackCio('paywall_viewed', { setup_complete: setupComplete === true });
   }, []);
 
-  // DEBUG: log both status endpoints to compare what the unified view and the
+  // Also logs both status endpoints to compare what the unified view and the
   // raw Google Play record report for this user. Runs on load and again on
   // pull-to-refresh, so you can drag-to-reload right after a purchase/redeem
-  // attempt and see fresh log lines without leaving the screen.
-  const logDebugStatus = async () => {
+  // attempt and see fresh log lines without leaving the screen. Returns
+  // whether the unified fetch found an active subscription on *any* provider,
+  // so callers can skip the paywall for a user who already paid somewhere
+  // else (e.g. the web app) instead of stranding them here forever.
+  const checkAlreadyActive = async () => {
+    let active = false;
     await dispatch(fetchUnifiedStatus())
-      .then(res => console.log('[Paywall] GET /subscription/status ->', JSON.stringify(res.payload ?? (res as any).error)))
+      .then(res => {
+        console.log('[Paywall] GET /subscription/status ->', JSON.stringify(res.payload ?? (res as any).error));
+        active = (res.payload as any)?.subscription_status === true;
+      })
       .catch(e => console.log('[Paywall] GET /subscription/status error', e));
     await googlePlayApi.getStatus(true)
       .then(res => console.log('[Paywall] GET /google-play/status?refresh=true ->', JSON.stringify(res.data)))
       .catch(e => console.log('[Paywall] GET /google-play/status error', e?.response?.data ?? e?.message ?? e));
+    return active;
   };
-  useEffect(() => { logDebugStatus(); reconcilePurchases(); }, [dispatch]);
+  useEffect(() => {
+    checkAlreadyActive().then(active => { if (active) goToPatterns(); });
+    reconcilePurchases();
+  }, [dispatch]);
   const onRefresh = async () => {
     setRefreshing(true);
-    await Promise.all([logDebugStatus(), reconcilePurchases()]);
+    const [active] = await Promise.all([checkAlreadyActive(), reconcilePurchases()]);
     setRefreshing(false);
+    if (active) goToPatterns();
   };
 
   // Live catalogue, paid plans only, cheapest first. Accent labels follow the
