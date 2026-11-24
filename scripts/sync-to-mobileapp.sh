@@ -7,6 +7,15 @@
 # fire it after every commit here.
 set -euo pipefail
 
+# Git hooks run inside the calling git process's environment, which can
+# carry GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE pointing at *this* (source)
+# repo. Those env vars override `-C <dir>` repo discovery, so every
+# "destination" git command below could silently operate on the wrong
+# repo — explains refs that mysteriously "don't exist" only when run via
+# the post-commit hook, never when run by hand. Strip them before anything
+# else runs.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR GIT_PREFIX 2>/dev/null || true
+
 SRC="${SYNC_SRC:-/Users/ucheogwumike/Documents/test-v2}"
 DST_REPO_ROOT="${SYNC_DST_REPO_ROOT:-/Users/ucheogwumike/Documents/Reviel-Technologies-}"
 DST_SUBDIR="${SYNC_DST_SUBDIR:-mobileApp}"
