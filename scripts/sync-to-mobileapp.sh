@@ -39,43 +39,50 @@ if [ -f "$LAST_SYNCED_FILE" ] && [ "$(cat "$LAST_SYNCED_FILE")" = "$SRC_SHA" ]; 
   exit 0
 fi
 
-# Switch to (or create) the sync branch in the destination repo *before*
-# checking its status below — checking on whatever branch happened to be
-# checked out otherwise risks a false positive (mobileApp/ can look fully
-# untracked on a branch where it isn't tracked the same way).
-if git -C "$DST_REPO_ROOT" show-ref --verify --quiet "refs/heads/$DST_BRANCH"; then
-  git -C "$DST_REPO_ROOT" checkout -q "$DST_BRANCH"
-else
-  log "creating $DST_BRANCH off $DST_BASE_BRANCH"
-  git -C "$DST_REPO_ROOT" checkout -q -b "$DST_BRANCH" "$DST_BASE_BRANCH"
-fi
+# Wrapped in a retry loop below: something external occasionally touches
+# this repo's refs at exactly the wrong moment (ref lookups transiently
+# fail, then succeed moments later on their own) — most likely a background
+# git process (an editor's git integration doing an auto-fetch/gc, Spotlight
+# indexing, etc.) racing with these commands rather than anything wrong with
+# the repo itself. Retrying is cheaper than diagnosing that race precisely.
+do_sync() {
+  # Switch to (or create) the sync branch in the destination repo *before*
+  # checking its status below — checking on whatever branch happened to be
+  # checked out otherwise risks a false positive (mobileApp/ can look fully
+  # untracked on a branch where it isn't tracked the same way).
+  if git -C "$DST_REPO_ROOT" show-ref --verify --quiet "refs/heads/$DST_BRANCH"; then
+    git -C "$DST_REPO_ROOT" checkout -q "$DST_BRANCH"
+  else
+    log "creating $DST_BRANCH off $DST_BASE_BRANCH"
+    git -C "$DST_REPO_ROOT" checkout -q -b "$DST_BRANCH" "$DST_BASE_BRANCH"
+  fi
 
-# Make sure mobileApp/ itself has no unrelated work in progress that this
-# would clobber — other parts of the monorepo (e.g. server/) are fine.
-if [ -n "$(git -C "$DST_REPO_ROOT" status --porcelain -- "$DST_SUBDIR")" ]; then
-  log "$DST_SUBDIR has uncommitted changes, refusing to touch it:"
-  git -C "$DST_REPO_ROOT" status --short -- "$DST_SUBDIR" | sed 's/^/[sync-to-mobileapp]   /'
-  exit 1
-fi
+  # Make sure mobileApp/ itself has no unrelated work in progress that this
+  # would clobber — other parts of the monorepo (e.g. server/) are fine.
+  if [ -n "$(git -C "$DST_REPO_ROOT" status --porcelain -- "$DST_SUBDIR")" ]; then
+    log "$DST_SUBDIR has uncommitted changes, refusing to touch it:"
+    git -C "$DST_REPO_ROOT" status --short -- "$DST_SUBDIR" | sed 's/^/[sync-to-mobileapp]   /'
+    return 1
+  fi
 
-# Full mirror: wipe the subdirectory and re-extract the source repo's
-# tracked tree at HEAD. This is what keeps secrets (.env, credentials.json,
-# release.keystore, ...) and generated output (node_modules, Pods, ...) out
-# — they were never tracked in the source repo, so git archive never sees
-# them, regardless of what .gitignore does on the destination side.
-git -C "$DST_REPO_ROOT" rm -rq "$DST_SUBDIR"
-mkdir -p "$DST"
-git -C "$SRC" archive "$SRC_SHA" | tar -x -C "$DST"
+  # Full mirror: wipe the subdirectory and re-extract the source repo's
+  # tracked tree at HEAD. This is what keeps secrets (.env, credentials.json,
+  # release.keystore, ...) and generated output (node_modules, Pods, ...) out
+  # — they were never tracked in the source repo, so git archive never sees
+  # them, regardless of what .gitignore does on the destination side.
+  git -C "$DST_REPO_ROOT" rm -rq "$DST_SUBDIR"
+  mkdir -p "$DST"
+  git -C "$SRC" archive "$SRC_SHA" | tar -x -C "$DST"
 
-git -C "$DST_REPO_ROOT" add -A "$DST_SUBDIR"
+  git -C "$DST_REPO_ROOT" add -A "$DST_SUBDIR"
 
-if git -C "$DST_REPO_ROOT" diff --cached --quiet; then
-  log "no changes to sync from $SRC_SHORT"
-  echo "$SRC_SHA" > "$LAST_SYNCED_FILE"
-  exit 0
-fi
+  if git -C "$DST_REPO_ROOT" diff --cached --quiet; then
+    log "no changes to sync from $SRC_SHORT"
+    echo "$SRC_SHA" > "$LAST_SYNCED_FILE"
+    return 0
+  fi
 
-git -C "$DST_REPO_ROOT" commit -q -m "Sync mobileApp/ from test-v2@$SRC_SHORT
+  git -C "$DST_REPO_ROOT" commit -q -m "Sync mobileApp/ from test-v2@$SRC_SHORT
 
 $SRC_SUBJECT
 
@@ -84,5 +91,20 @@ Local commit only — not pushed.
 
 Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 
-echo "$SRC_SHA" > "$LAST_SYNCED_FILE"
-log "synced $SRC_SHORT -> $DST_BRANCH ($(git -C "$DST_REPO_ROOT" rev-parse --short HEAD)), committed locally (not pushed)"
+  echo "$SRC_SHA" > "$LAST_SYNCED_FILE"
+  log "synced $SRC_SHORT -> $DST_BRANCH ($(git -C "$DST_REPO_ROOT" rev-parse --short HEAD)), committed locally (not pushed)"
+}
+
+ATTEMPTS=3
+for attempt in $(seq 1 "$ATTEMPTS"); do
+  if do_sync; then
+    exit 0
+  fi
+  if [ "$attempt" -lt "$ATTEMPTS" ]; then
+    log "attempt $attempt/$ATTEMPTS failed, retrying in 2s..."
+    sleep 2
+  fi
+done
+
+log "sync failed after $ATTEMPTS attempts, see output above (commit was not affected)"
+exit 1
