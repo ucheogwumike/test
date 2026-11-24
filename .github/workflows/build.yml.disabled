@@ -16,6 +16,9 @@ jobs:
   build-android:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write # lets this job mint a short-lived GitHub OIDC token for Google's Workload Identity Federation — no stored service-account key needed
 
     steps:
       - name: Free disk space
@@ -103,11 +106,24 @@ jobs:
 
       # Only runs when a track is given — a bare "Run workflow" with no track
       # still builds the AAB/APK above without publishing anywhere.
+      #
+      # Auth is keyless: Workload Identity Federation (WIF) exchanges this
+      # job's GitHub OIDC token for short-lived Google credentials, set up by
+      # the backend team's GCP project — pool/provider/service-account below
+      # are identifiers, not secrets, and are safe to commit.
+      - name: Authenticate to Google Cloud
+        id: auth
+        if: ${{ success() && inputs.track != '' }}
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: 'projects/962995625919/locations/global/workloadIdentityPools/playstore-cicd-pool/providers/github'
+          service_account: 'play-store-cicd-gserviceaccoun@reviel-model.iam.gserviceaccount.com'
+
       - name: Publish to Play Store
         if: ${{ success() && inputs.track != '' }}
         uses: r0adkll/upload-google-play@v1
         with:
-          serviceAccountJsonPlainText: ${{ secrets.PLAY_STORE_SERVICE_ACCOUNT_JSON }}
+          serviceAccountJson: ${{ steps.auth.outputs.credentials_file_path }}
           packageName: com.reviel.android
           releaseFiles: android/app/build/outputs/bundle/release/app-release.aab
           track: ${{ inputs.track }}
