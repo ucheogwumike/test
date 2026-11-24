@@ -39,20 +39,23 @@ if [ -f "$LAST_SYNCED_FILE" ] && [ "$(cat "$LAST_SYNCED_FILE")" = "$SRC_SHA" ]; 
   exit 0
 fi
 
+# Switch to (or create) the sync branch in the destination repo *before*
+# checking its status below — checking on whatever branch happened to be
+# checked out otherwise risks a false positive (mobileApp/ can look fully
+# untracked on a branch where it isn't tracked the same way).
+if git -C "$DST_REPO_ROOT" show-ref --verify --quiet "refs/heads/$DST_BRANCH"; then
+  git -C "$DST_REPO_ROOT" checkout -q "$DST_BRANCH"
+else
+  log "creating $DST_BRANCH off $DST_BASE_BRANCH"
+  git -C "$DST_REPO_ROOT" checkout -q -b "$DST_BRANCH" "$DST_BASE_BRANCH"
+fi
+
 # Make sure mobileApp/ itself has no unrelated work in progress that this
 # would clobber — other parts of the monorepo (e.g. server/) are fine.
 if [ -n "$(git -C "$DST_REPO_ROOT" status --porcelain -- "$DST_SUBDIR")" ]; then
   log "$DST_SUBDIR has uncommitted changes, refusing to touch it:"
   git -C "$DST_REPO_ROOT" status --short -- "$DST_SUBDIR" | sed 's/^/[sync-to-mobileapp]   /'
   exit 1
-fi
-
-# Switch to (or create) the sync branch in the destination repo.
-if git -C "$DST_REPO_ROOT" show-ref --verify --quiet "refs/heads/$DST_BRANCH"; then
-  git -C "$DST_REPO_ROOT" checkout -q "$DST_BRANCH"
-else
-  log "creating $DST_BRANCH off $DST_BASE_BRANCH"
-  git -C "$DST_REPO_ROOT" checkout -q -b "$DST_BRANCH" "$DST_BASE_BRANCH"
 fi
 
 # Full mirror: wipe the subdirectory and re-extract the source repo's
