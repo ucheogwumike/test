@@ -83,7 +83,19 @@ do_sync() {
   mkdir -p "$DST"
   git -C "$SRC" archive "$SRC_SHA" | tar -x -C "$DST"
 
-  git -C "$DST_REPO_ROOT" add -A "$DST_SUBDIR"
+  # GitHub Actions only ever reads workflows from the repo ROOT's
+  # .github/workflows/ — a copy nested under mobileApp/ is invisible to it.
+  # Relocate them there, prefixed so they're obviously this app's alongside
+  # whatever else the monorepo already runs (e.g. the server's workflows).
+  if [ -d "$DST/.github/workflows" ]; then
+    mkdir -p "$DST_REPO_ROOT/.github/workflows"
+    for f in "$DST"/.github/workflows/*; do
+      mv "$f" "$DST_REPO_ROOT/.github/workflows/mobile-$(basename "$f")"
+    done
+    rm -rf "$DST/.github"
+  fi
+
+  git -C "$DST_REPO_ROOT" add -A "$DST_SUBDIR" ".github/workflows"
 
   if git -C "$DST_REPO_ROOT" diff --cached --quiet; then
     log "no changes to sync from $SRC_SHORT"
