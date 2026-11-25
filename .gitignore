@@ -59,3 +59,7 @@ credentials.json
 release.keystore
 local-signing.env
 *.zip
+
+# Jest / Maestro local output
+coverage/
+maestro-report.xml

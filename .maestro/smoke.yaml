@@ -1,0 +1,9 @@
+appId: com.reviel.android
+---
+- launchApp:
+    clearState: true
+- assertVisible: "Take a breath. We'll go slowly"
+- assertVisible: "Begin"
+- tapOn: "Sign in"
+- assertVisible: "Welcome Back!"
+- assertVisible: "Email Address"
