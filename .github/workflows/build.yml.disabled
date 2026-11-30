@@ -8,8 +8,14 @@ on:
         required: true
         default: '3'
       track:
-        description: 'Play Store track to publish to (internal, alpha, beta, production) — leave blank to just build, not publish'
+        description: 'Play Store staging track to publish to — leave blank to just build, not publish. Production is not selectable here on purpose: verify on a staging track first, then promote to production manually in Play Console.'
         required: false
+        type: choice
+        options:
+          - ''
+          - internal
+          - alpha
+          - beta
         default: ''
 
 jobs:
@@ -104,8 +110,14 @@ jobs:
           name: app-release-apk
           path: android/app/build/outputs/apk/release/app-release.apk
 
-      # Only runs when a track is given — a bare "Run workflow" with no track
-      # still builds the AAB/APK above without publishing anywhere.
+      # Only runs when a (non-production) track is given — a bare "Run
+      # workflow" with no track still builds the AAB/APK above without
+      # publishing anywhere. The != 'production' check is defense-in-depth:
+      # the dropdown above already excludes it, but this guards against the
+      # workflow being dispatched via the API/CLI with an arbitrary -f
+      # track=production that bypasses the UI. There is deliberately no path
+      # from this workflow straight to the production track — promote there
+      # by hand in Play Console once a staging track looks good.
       #
       # Auth is keyless: Workload Identity Federation (WIF) exchanges this
       # job's GitHub OIDC token for short-lived Google credentials, set up by
@@ -113,14 +125,14 @@ jobs:
       # are identifiers, not secrets, and are safe to commit.
       - name: Authenticate to Google Cloud
         id: auth
-        if: ${{ success() && inputs.track != '' }}
+        if: ${{ success() && inputs.track != '' && inputs.track != 'production' }}
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: 'projects/962995625919/locations/global/workloadIdentityPools/playstore-cicd-pool/providers/github'
           service_account: 'play-store-cicd-gserviceaccoun@reviel-model.iam.gserviceaccount.com'
 
-      - name: Publish to Play Store
-        if: ${{ success() && inputs.track != '' }}
+      - name: Publish to Play Store (staging track)
+        if: ${{ success() && inputs.track != '' && inputs.track != 'production' }}
         uses: r0adkll/upload-google-play@v1
         with:
           serviceAccountJson: ${{ steps.auth.outputs.credentials_file_path }}
