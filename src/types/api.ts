@@ -586,6 +586,44 @@ export interface IntelligenceResponse {
     spotify_uri?: string | null;
   };
   options?: string[];
+  // Present on every chat reply unless saving the turn failed — reactions
+  // are hidden on a reply with no chat_id (see submitReaction in
+  // intelligenceSlice.ts and ReplyReactions in PresenceTab.tsx).
+  chat_id?: string;
+  crisis_support?: { show: boolean };
+}
+
+// ─── Reaction feedback (POST .../chat/reaction) ───────────────────────────────
+// See "Reviel Frontend Integration: Reaction Feedback and Music" (2026-11-30).
+
+export type ReactionValue = 'up' | 'down';
+
+/** Mirrors meta_data.reaction on a chat history row, and the `reaction` field
+ * of a successful (non-undo) POST .../chat/reaction response. */
+export interface SavedReaction {
+  value: ReactionValue;
+  option?: string;
+  sub_option?: string;
+  detail?: string;
+  note?: string;
+  /** Informational only ("setting", etc.) — the app never acts on it. */
+  outcome?: string;
+  at?: string;
+}
+
+export interface SubmitReactionBody {
+  chat_id: string;
+  /** null undoes a previously saved reaction on this turn. */
+  reaction: ReactionValue | null;
+  option?: string;
+  sub_option?: string;
+  detail?: string;
+  note?: string;
+}
+
+export interface SubmitReactionResponse {
+  success: boolean;
+  reaction: SavedReaction | null;
 }
 
 export interface CompletionStatus {

@@ -473,6 +473,12 @@ export function useIapSubscription() {
    * Call this on screen mount/refresh rather than only at purchase time.
    */
   const reconcilePurchases = useCallback(async () => {
+    // Callers fire this from a mount effect, which races the native billing
+    // client's own async startup — on Android, calling getAvailablePurchases()
+    // before `connected` flips true throws "Billing client not ready" instead
+    // of returning an empty/queued result. Nothing to reconcile yet anyway.
+    if (!connected) return;
+
     // A subscribe() call is actively waiting on the store — don't go digging
     // through unrelated purchases while that's happening. This is a courtesy
     // skip, not the safety mechanism: finalise() below never touches the
@@ -500,7 +506,7 @@ export function useIapSubscription() {
       if (pending.current) return; // a purchase started mid-loop — stop, don't step on it
       await new Promise<void>(resolve => { finalise(purchase, () => resolve()); });
     }
-  }, [finalise]);
+  }, [connected, finalise]);
 
   /**
    * Opens the store's own code-redemption UI — Apple's redemption sheet on

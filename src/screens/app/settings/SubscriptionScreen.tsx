@@ -74,7 +74,7 @@ function Row({
 export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
   const dispatch = useAppDispatch();
   const { status, isLoading, isDebugStatus, plans } = useAppSelector(s => s.billing);
-  const { iapReady, subscribe, restore, reconcilePurchases } = useIapSubscription();
+  const { iapReady, connected, subscribe, restore, reconcilePurchases } = useIapSubscription();
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -103,8 +103,14 @@ export default function SubscriptionScreen({ goBack }: SettingsNavProps) {
   // Skip a real refetch on mount while showing the dev "Skip" fake status —
   // otherwise it's immediately overwritten by the server's real (unsubscribed)
   // answer. Pull-to-refresh still always fetches the real one (see below).
-  useEffect(() => { if (!isDebugStatus) refresh(); logDebugStatus(); reconcilePurchases(); }, []);
+  useEffect(() => { if (!isDebugStatus) refresh(); logDebugStatus(); }, []);
   useEffect(() => { dispatch(fetchPlans()); }, [dispatch]);
+
+  // Runs once the store connection is actually up, rather than racing it on
+  // mount — see the matching comment in PaywallScreen.
+  useEffect(() => {
+    if (connected) reconcilePurchases();
+  }, [connected, reconcilePurchases]);
 
   const onPullToRefresh = async () => {
     setRefreshing(true);

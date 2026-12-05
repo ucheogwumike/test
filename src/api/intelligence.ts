@@ -2,6 +2,7 @@ import apiClient from './client';
 import type {
   ApiEnvelope, IntelligenceResponse, OnboardingInsightCard, OnboardingInsightsAnswers, OnboardingReflectionEnvelope, WeeklyReflection,
   PatternsRequest, PatternsSuccessResponse, ReachoutLink, ReachoutVoiceNote, WowReflectionResponse,
+  SubmitReactionBody, SubmitReactionResponse,
 } from '../types/api';
 
 export const intelligenceApi = {
@@ -98,6 +99,13 @@ export const intelligenceApi = {
   // on the device so each re-open doesn't cost a fresh AI request.
   getPatterns: (body: PatternsRequest) =>
     apiClient.post<PatternsSuccessResponse>('/api/intelligence/v2/reviel/patterns', body),
+
+  // Thumbs up/down on a chat reply (chat_id comes from that reply's own
+  // response, or from a chat history row's chat_id — see ReplyReactions in
+  // PresenceTab.tsx). A 404 here means the turn doesn't accept reactions
+  // (wow thread, onboarding chats) and the caller should just hide the buttons.
+  submitReaction: (body: SubmitReactionBody) =>
+    apiClient.post<SubmitReactionResponse>('/api/intelligence/v2/reviel/chat/reaction', body),
 };
 
 // ─── Reach Out voice notes ──────────────────────────────────────────────────

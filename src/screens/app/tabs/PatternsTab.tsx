@@ -45,6 +45,7 @@ import colors from '../../../constants/colors';
 import { CanelaText, Archivo } from '../../../constants/fonts';
 import { buildDailySignals } from './patterns/buildSignals';
 import { buildReflections, formatClock } from './patterns/buildReflections';
+import { CampaignEntry } from './patterns/CampaignEntry';
 import {
   getMusicPatternsInsight, useMusicEngineSync, resolveActiveProvider,
   fromSpotifyListeningData, fromAppleMusicListeningData, emptyProviderData,
@@ -624,6 +625,14 @@ Rules: max 4 insights, only include insights for signals provided, no generic we
           <TabSwitcher active={activeTab} onChange={setActiveTab} />
         </Reveal>
 
+        {/* Always visible here, regardless of which sub-tab is active or
+            whether any signals have loaded yet — campaigns don't depend on
+            connected data sources, so they shouldn't be hidden behind the
+            "still learning" placeholder below. */}
+        <View style={styles.campaignEntryWrap}>
+          <CampaignEntry />
+        </View>
+
         {/* Screen time permission banner (Android only, shown until granted) */}
         {screenTime.supported && screenTime.enabled && !screenTime.hasPermission && (
           <TouchableOpacity style={styles.permissionBanner} onPress={goConnect} activeOpacity={0.8}>
@@ -740,6 +749,7 @@ const styles = StyleSheet.create({
   flex1: { flex: 1 },
   scroll: { flex: 1 },
   scrollContent: { paddingTop: 4, paddingBottom: 32 },
+  campaignEntryWrap: { marginHorizontal: 16, marginTop: 16 },
   loading: { marginTop: 48 },
 
   header: {

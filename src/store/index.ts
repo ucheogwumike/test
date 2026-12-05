@@ -9,6 +9,8 @@ import notificationsReducer from './slices/notificationsSlice';
 import billingReducer      from './slices/billingSlice';
 import checkinReducer      from './slices/checkinSlice';
 import referralReducer     from './slices/referralSlice';
+import campaignReducer     from './slices/campaignSlice';
+import musicV2Reducer      from './slices/musicV2Slice';
 import { setUnauthorizedHandler } from '../api/client';
 import { Sentry } from '../lib/sentry';
 
@@ -22,6 +24,8 @@ const combinedReducer = combineReducers({
   billing:       billingReducer,
   checkin:       checkinReducer,
   referral:      referralReducer,
+  campaign:      campaignReducer,
+  musicV2:       musicV2Reducer,
 });
 
 // End-of-session actions: pass undefined so every slice resets to its own

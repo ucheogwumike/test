@@ -194,7 +194,7 @@ export default function ConnectSourcesScreen({ onBack, onContinue }: ConnectSour
       loading: spotify.isLoading || itunes.isLoading || youtubeMusic.isLoading,
       // iOS-only "Soon" until the backend has Apple Music/MusicKit
       // credentials configured — see ConnectedServicesScreen.tsx's same gate.
-      available: Platform.OS !== 'ios',
+      available: true,
       onConnect: () => setShowMusicPicker(true),
     },
   ];

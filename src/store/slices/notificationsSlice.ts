@@ -1,6 +1,7 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { notificationsApi } from '../../api/account';
 import type { NotificationCategory, NotificationHistoryItem, NotificationReveal } from '../../types/api';
+import type { SettingsScreenName } from '../../screens/app/settings/types';
 
 // A push tap (or cold-start launch) routed from RootNavigator, consumed by
 // HomeScreen once it's mounted: crisis -> Connect UI, weekly_recap -> the
@@ -10,7 +11,13 @@ import type { NotificationCategory, NotificationHistoryItem, NotificationReveal 
 export type PendingNotificationDeepLink =
   | { kind: 'crisis' }
   | { kind: 'weekly_recap' }
-  | { kind: 'chat'; ref_id: string; category: NotificationCategory; fallbackMessage: string };
+  | { kind: 'chat'; ref_id: string; category: NotificationCategory; fallbackMessage: string }
+  // Not a push notification — the campaign feature (see navigation/CampaignNavigator.tsx)
+  // reuses this same "arrive at Home and land somewhere specific" mechanism to
+  // exit its own stack onto a particular tab, resource or settings screen.
+  | { kind: 'tab'; tab: 'Presence' | 'Patterns' }
+  | { kind: 'resource'; resource: 'reachout' | 'breathing' | 'voicenotes'; duration?: number; voiceNoteId?: string }
+  | { kind: 'settings'; screen: SettingsScreenName };
 
 interface NotificationsState {
   history: NotificationHistoryItem[];

@@ -252,11 +252,17 @@ export default function HistoryTab({ onOpenTheme, onOpenSettings, onContinueChat
     if (!selectedSession) return;
     const seeded: ChatMessage[] = selectedSession.turns
       .filter((turn) => !!turn.meta_data?.response)
-      .map((turn) => ({
-        id: turn.chat_id,
-        userText: typeof turn.meta_data?.query === 'string' ? turn.meta_data.query : '',
-        response: turn.meta_data.response as IntelligenceResponse,
-      }));
+      .map((turn) => {
+        const response = turn.meta_data.response as IntelligenceResponse;
+        return {
+          id: turn.chat_id,
+          userText: typeof turn.meta_data?.query === 'string' ? turn.meta_data.query : '',
+          // Older rows saved before reactions shipped never had chat_id on the
+          // stored response itself — the row's own chat_id is the same id.
+          response: { ...response, chat_id: response.chat_id ?? turn.chat_id },
+          reaction: (turn.meta_data?.reaction as ChatMessage['reaction']) ?? null,
+        };
+      });
     dispatch(endChatSession());
     dispatch(seedHistoryMessages(seeded));
     setSelectedSession(null);

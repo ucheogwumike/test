@@ -32,7 +32,7 @@ import { setPendingDeepLink } from '../store/slices/notificationsSlice';
 import { posthogClient } from '../lib/analytics/posthog';
 import { screenCio } from '../lib/customerio';
 import { Sentry, navigationIntegration, setSubscriptionStateTag } from '../lib/sentry';
-import type { NavigationContainerRef } from '@react-navigation/native';
+import { navigationRef } from './navigationRef';
 import { isWeeklyRecapNotification } from '../utils/notificationMessage';
 import type { NotificationCategory } from '../types/api';
 import AuthNavigator from './AuthNavigator';
@@ -143,7 +143,6 @@ export default function RootNavigator() {
   // Manual screen tracking — autocapture's captureScreens is off (App.tsx),
   // since PostHog's own docs say React Navigation v7 users should track
   // screens this way instead.
-  const navigationRef = useRef<NavigationContainerRef<any>>(null);
   const currentRouteNameRef = useRef<string | undefined>(undefined);
 
   // Silences other apps' notifications while Reviel is foregrounded (opt-in, Android).

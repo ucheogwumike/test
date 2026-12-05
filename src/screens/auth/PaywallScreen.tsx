@@ -126,7 +126,7 @@ function ReferralSheet({ visible, onClose }: { visible: boolean; onClose: () => 
 
   return (
     <Modal visible={visible} transparent animationType="slide" statusBarTranslucent onRequestClose={close}>
-      <KeyboardAvoidingView style={rs.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={rs.root} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <Pressable testID="referral-sheet-backdrop" accessibilityRole="button" accessibilityLabel="Close referral code entry" onPress={close} style={rs.backdrop} />
         <View testID="referral-sheet" accessibilityViewIsModal style={[rs.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]}>
           <View style={rs.grabber} />
@@ -232,7 +232,7 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
 
   const plans = useAppSelector(s => s.billing.plans);
   const plansLoading = useAppSelector(s => s.billing.plansLoading);
-  const { iapReady, subscribe, restore, redeemCode, reconcilePurchases } = useIapSubscription();
+  const { iapReady, connected, subscribe, restore, redeemCode, reconcilePurchases } = useIapSubscription();
   const [refreshing, setRefreshing] = useState(false);
   const [plan, setPlan] = useState<string>('');
   useEffect(() => {
@@ -268,8 +268,15 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
   };
   useEffect(() => {
     checkAlreadyActive().then(active => { if (active) goToPatterns(); });
-    reconcilePurchases();
   }, [dispatch]);
+
+  // Runs once the store connection is actually up, rather than racing it on
+  // mount — reconcilePurchases() itself is a no-op until `connected` is true,
+  // but without this it would silently skip reconciliation for good if the
+  // screen mounted before the billing client finished connecting.
+  useEffect(() => {
+    if (connected) reconcilePurchases();
+  }, [connected, reconcilePurchases]);
   const onRefresh = async () => {
     setRefreshing(true);
     const [active] = await Promise.all([checkAlreadyActive(), reconcilePurchases()]);
@@ -722,7 +729,11 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
       />
 
       <Modal transparent animationType="fade" visible={couponModalVisible} onRequestClose={closeCouponModal}>
-        <Pressable style={styles.couponBackdrop} onPress={closeCouponModal}>
+        <KeyboardAvoidingView
+          style={styles.couponBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <Pressable style={StyleSheet.absoluteFillObject} onPress={closeCouponModal} />
           <Pressable style={styles.couponCard}>
             <Text style={styles.couponTitle}>Have a coupon?</Text>
             <Text style={styles.couponSubtitle}>Enter your code to apply it before checkout.</Text>
@@ -757,7 +768,7 @@ export default function PaywallScreen({ navigation }: PaywallScreenProps) {
               </TouchableOpacity>
             </View>
           </Pressable>
-        </Pressable>
+        </KeyboardAvoidingView>
       </Modal>
 
       <ReferralSheet visible={referralVisible} onClose={() => setReferralVisible(false)} />

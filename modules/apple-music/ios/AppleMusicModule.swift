@@ -71,15 +71,42 @@ public class AppleMusicModule: Module {
     //
     // setQueue/play don't themselves report "track unplayable" (no
     // subscription, catalog ID doesn't exist, etc.) — that only surfaces
-    // later via playbackState, so a resolved promise here means the command
-    // was issued, not that audio is confirmed playing. UNTESTED, same
-    // caveat as the rest of this file.
+    // later via playbackState, so this watches for the state actually
+    // reaching .playing (or a bounded timeout) before resolving/rejecting,
+    // rather than assuming the command succeeded. UNTESTED, same caveat as
+    // the rest of this file.
     AsyncFunction("play") { (catalogId: String, promise: Promise) in
       func startPlayback() {
         let player = MPMusicPlayerController.systemMusicPlayer
         player.setQueue(with: MPMusicPlayerStoreQueueDescriptor(storeIDs: [catalogId]))
+        player.beginGeneratingPlaybackNotifications()
+
+        var settled = false
+        var observer: NSObjectProtocol?
+        let finish: (Bool) -> Void = { success in
+          guard !settled else { return }
+          settled = true
+          if let observer = observer { NotificationCenter.default.removeObserver(observer) }
+          player.endGeneratingPlaybackNotifications()
+          if success {
+            promise.resolve(nil)
+          } else {
+            promise.reject("ERR_PLAYBACK_FAILED", "Playback did not start — check for an active Apple Music subscription and that this track is available in your storefront")
+          }
+        }
+
+        observer = NotificationCenter.default.addObserver(
+          forName: .MPMusicPlayerControllerPlaybackStateDidChange, object: player, queue: .main
+        ) { _ in
+          if player.playbackState == .playing { finish(true) }
+        }
+
         player.play()
-        promise.resolve(nil)
+        // No subscription / an invalid catalog ID never fires a state change
+        // at all, so this bounds the wait instead of hanging indefinitely.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+          finish(player.playbackState == .playing)
+        }
       }
 
       if MPMediaLibrary.authorizationStatus() == .authorized {

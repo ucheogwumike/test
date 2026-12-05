@@ -11,10 +11,13 @@ import {
   FlatList,
   Image,
   Modal,
+  KeyboardAvoidingView,
+  ActivityIndicator,
 } from "react-native";
 import {
   X, ArrowClockwise, ArrowUp, Microphone,
   Waves, RadioButton, Heart, Users, Cube, CaretRight, Play, MusicNotes,
+  ThumbsUp, ThumbsDown,
   type IconProps as PhosphorIconProps,
 } from "phosphor-react-native";
 // expo-speech-recognition requires a native build (npx expo run:android).
@@ -46,8 +49,11 @@ import {
   startChatSession,
   endChatSession,
   logFunctionUsage,
+  submitReaction,
 } from "../../../store/slices/intelligenceSlice";
 import type { ChatMessage } from "../../../store/slices/intelligenceSlice";
+import { TactilePressable } from "../../../components/TactilePressable";
+import { CampaignPresenceBar, CampaignEntryPrompt } from "../../../features/campaigns/CampaignSurfaces";
 import BroadcastingOrb from "../../../components/BroadcastingOrb";
 import NowPlaying from "../resources/NowPlaying";
 import NowPlayingBar from "../resources/NowPlayingBar";
@@ -160,6 +166,179 @@ function ListeningDots() {
   );
 }
 
+// ─── Reply reactions (thumbs up/down) ──────────────────────────────────────────
+// Ported from "Reviel Frontend Integration: Reaction Feedback and Music"
+// (2026-11-30): POST /api/intelligence/v2/reviel/chat/reaction, keyed to the
+// chat_id every chat reply now carries. Hidden on a crisis reply or one with
+// no chat_id (saving that turn failed server-side).
+
+const FEEDBACK_OPTIONS: { id: string; label: string; subOptions?: { id: string; label: string }[] }[] = [
+  { id: "style_tone", label: "Style or tone", subOptions: [
+    { id: "too_long", label: "Too long" },
+    { id: "too_many_questions", label: "Too many questions" },
+    { id: "too_formal", label: "Too formal" },
+    { id: "too_casual", label: "Too casual" },
+  ] },
+  { id: "not_helpful", label: "Not helpful", subOptions: [
+    { id: "too_much_advice", label: "Too much advice" },
+    { id: "not_this_exercise", label: "Not this exercise" },
+    { id: "felt_generic", label: "Felt generic" },
+    { id: "repeated_itself", label: "Repeated itself" },
+  ] },
+  { id: "didnt_get_me", label: "Didn't get me" },
+  { id: "got_wrong", label: "Got something wrong", subOptions: [
+    { id: "about_me", label: "About me" },
+    { id: "other_info", label: "Other info" },
+  ] },
+  { id: "slow_buggy", label: "Slow or buggy", subOptions: [
+    { id: "slow", label: "Slow" },
+    { id: "feature_broken", label: "Music or feature didn't work" },
+    { id: "wrong_timing", label: "Wrong timing" },
+  ] },
+  { id: "other", label: "Other" },
+];
+
+type FeedbackPicks = { option?: string; sub_option?: string; note?: string };
+
+/**
+ * The "down" refinement sheet. Closing it by any means (backdrop, the X, or
+ * Done) sends exactly one reaction — whatever was picked, or a bare "down"
+ * if nothing was, matching the integration doc's "closing the sheet without
+ * picking still sends a bare down".
+ */
+function ReplyFeedbackSheet({ visible, onDone }: { visible: boolean; onDone: (picks: FeedbackPicks) => void }) {
+  const [option, setOption] = useState<string | null>(null);
+  const [subOption, setSubOption] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const drawerBackground = useThemeGlassSurface().replace(/[\d.]+\)$/, "0.97)");
+
+  useEffect(() => {
+    if (visible) { setOption(null); setSubOption(null); setNote(""); }
+  }, [visible]);
+
+  const finish = () => {
+    onDone({
+      ...(option ? { option } : {}),
+      ...(subOption ? { sub_option: subOption } : {}),
+      ...(note.trim() ? { note: note.trim().slice(0, 500) } : {}),
+    });
+  };
+
+  const selected = FEEDBACK_OPTIONS.find(o => o.id === option);
+
+  return (
+    <Modal transparent visible={visible} animationType="fade" onRequestClose={finish}>
+      <TouchableOpacity style={sheetStyles.backdrop} activeOpacity={1} onPress={finish} />
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        style={[sheetStyles.drawer, { backgroundColor: drawerBackground }]}
+      >
+        <View style={sheetStyles.handle} />
+        <Text style={feedbackStyles.title}>What didn't land?</Text>
+        <View style={feedbackStyles.chipsWrap}>
+          {FEEDBACK_OPTIONS.map(opt => (
+            <TouchableOpacity
+              key={opt.id}
+              style={[feedbackStyles.chip, option === opt.id && feedbackStyles.chipActive]}
+              onPress={() => { setOption(opt.id); setSubOption(null); }}
+              activeOpacity={0.75}
+            >
+              <Text style={[feedbackStyles.chipText, option === opt.id && feedbackStyles.chipTextActive]}>{opt.label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+        {selected?.subOptions && (
+          <View style={[feedbackStyles.chipsWrap, feedbackStyles.subChipsWrap]}>
+            {selected.subOptions.map(sub => (
+              <TouchableOpacity
+                key={sub.id}
+                style={[feedbackStyles.chip, subOption === sub.id && feedbackStyles.chipActive]}
+                onPress={() => setSubOption(sub.id)}
+                activeOpacity={0.75}
+              >
+                <Text style={[feedbackStyles.chipText, subOption === sub.id && feedbackStyles.chipTextActive]}>{sub.label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
+        <TextInput
+          style={feedbackStyles.note}
+          placeholder="Anything else? (optional)"
+          placeholderTextColor={colors.frostText}
+          value={note}
+          onChangeText={(t) => setNote(t.slice(0, 500))}
+          multiline
+        />
+        <Text style={feedbackStyles.consent}>Your feedback and this reply are saved to help improve Reviel.</Text>
+        <TouchableOpacity style={feedbackStyles.sendBtn} onPress={finish} activeOpacity={0.85}>
+          <Text style={feedbackStyles.sendBtnText}>Done</Text>
+        </TouchableOpacity>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+function ReplyReactions({ message }: { message: ChatMessage }) {
+  const dispatch = useAppDispatch();
+  const pendingId = useAppSelector((s) => s.intelligence.reactionPendingId);
+  const reactionError = useAppSelector((s) => s.intelligence.reactionError);
+  const [sheetOpen, setSheetOpen] = useState(false);
+
+  const chatId = message.response.chat_id;
+  const busy = pendingId === message.id;
+  const saved = message.reaction ?? null;
+  const error = reactionError?.messageId === message.id ? reactionError.message : null;
+
+  if (!chatId || message.response.crisis_support?.show) return null;
+
+  const fire = (value: "up" | "down" | null, picks?: FeedbackPicks) => {
+    if (busy) return;
+    dispatch(submitReaction({
+      messageId: message.id, chatId, value,
+      functionName: message.response.function, state: message.response.state,
+      ...picks,
+    }));
+  };
+
+  const handleTap = (rating: "up" | "down") => {
+    if (busy) return;
+    if (saved?.value === rating) { fire(null); return; }
+    if (rating === "down") { setSheetOpen(true); return; }
+    fire("up");
+  };
+
+  return (
+    <>
+      <View style={styles.reactionRow}>
+        {(["up", "down"] as const).map((rating) => {
+          const Icon = rating === "up" ? ThumbsUp : ThumbsDown;
+          const isSelected = saved?.value === rating;
+          return (
+            <TactilePressable
+              key={rating}
+              depth="soft"
+              disabled={busy}
+              accessibilityRole="button"
+              accessibilityLabel={rating === "up" ? "Helpful reply" : "Give feedback on this reply"}
+              accessibilityState={{ selected: isSelected, disabled: busy }}
+              onPress={() => handleTap(rating)}
+              style={styles.reactionBtn}
+            >
+              <Icon size={17} weight={isSelected ? "fill" : "regular"} color={isSelected ? colors.sand : colors.frostText} />
+            </TactilePressable>
+          );
+        })}
+        {busy && <ActivityIndicator size="small" color={colors.sand} />}
+      </View>
+      {error ? <Text style={styles.reactionError}>{error}</Text> : null}
+      <ReplyFeedbackSheet
+        visible={sheetOpen}
+        onDone={(picks) => { setSheetOpen(false); fire("down", picks); }}
+      />
+    </>
+  );
+}
+
 // ─── MessageRow ───────────────────────────────────────────────────────────────
 
 function MessageRow({
@@ -182,6 +361,7 @@ function MessageRow({
         ) : null}
         <View style={styles.aiRow}>
           <Text style={styles.aiText}>{stripHtml(response.message)}</Text>
+          <ReplyReactions message={message} />
         </View>
         {showOptions && response.options && response.options.length > 0 && (
           <View style={styles.optionsRow}>
@@ -376,6 +556,31 @@ const sheetStyles = StyleSheet.create({
   },
   rowTitle: { flex: 1, fontFamily: Archivo.Medium, fontSize: 14, color: colors.paper },
   rowDemand: { fontFamily: Archivo.Regular, fontSize: 12, color: colors.frostText },
+});
+
+const feedbackStyles = StyleSheet.create({
+  title: { fontFamily: CanelaText.Medium, fontSize: 16, color: colors.paper, marginBottom: 14 },
+  chipsWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  subChipsWrap: { marginTop: 10 },
+  chip: {
+    paddingHorizontal: 14, paddingVertical: 8, borderRadius: 18,
+    borderWidth: 1, borderColor: colors.glassBorder, backgroundColor: colors.glass,
+  },
+  chipActive: { backgroundColor: colors.glassStrong, borderColor: colors.sand },
+  chipText: { color: colors.cloud, fontFamily: Archivo.Medium, fontSize: 13 },
+  chipTextActive: { color: colors.sand },
+  note: {
+    marginTop: 16, minHeight: 56, maxHeight: 110,
+    borderRadius: 14, borderWidth: 1, borderColor: colors.frostBorder,
+    backgroundColor: colors.frost, color: colors.paper,
+    fontFamily: Archivo.Regular, fontSize: 14, padding: 12, textAlignVertical: "top",
+  },
+  consent: { marginTop: 10, fontFamily: Archivo.Regular, fontSize: 11, lineHeight: 16, color: colors.frostText },
+  sendBtn: {
+    marginTop: 18, borderRadius: 16, paddingVertical: 13, alignItems: "center",
+    backgroundColor: colors.glassSeaStrong, borderWidth: 1, borderColor: colors.glassSeaBorder,
+  },
+  sendBtnText: { color: colors.paper, fontFamily: Archivo.SemiBold, fontSize: 14 },
 });
 
 // ─── PresenceTab ──────────────────────────────────────────────────────────────
@@ -800,6 +1005,10 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
         <NowPlayingBar onPress={() => setShowNowPlaying(true)} />
       </View>
 
+      <View style={styles.knowsYouWrap}>
+        <CampaignPresenceBar />
+      </View>
+
       <View style={styles.mainContent}>
 
         {/* ── Empty state orb ────────────────────────────────────────────── */}
@@ -954,6 +1163,8 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
           />
         </TouchableOpacity>
       </View>
+
+      <CampaignEntryPrompt />
     </View>
   );
 }
@@ -963,6 +1174,7 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
 const styles = StyleSheet.create({
   container: { flex: 1 },
   nowPlayingWrap: { marginHorizontal: 22, marginTop: 8 },
+  knowsYouWrap: { paddingHorizontal: 22, zIndex: 2 },
   mainContent: { flex: 1 },
 
   // ── Empty state ──────────────────────────────────────────────────────────────
@@ -1012,6 +1224,13 @@ const styles = StyleSheet.create({
     backgroundColor: colors.glass,
   },
   optionText: { color: colors.cloud, fontFamily: Archivo.Medium, fontSize: 13 },
+
+  reactionRow: { flexDirection: "row", alignItems: "center", gap: 2, marginTop: 6 },
+  reactionBtn: {
+    minWidth: 36, minHeight: 36, borderRadius: 18,
+    alignItems: "center", justifyContent: "center",
+  },
+  reactionError: { color: colors.notificationDanger, fontFamily: Archivo.Regular, fontSize: 12, marginTop: 2 },
 
   loadingDots: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 4 },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.cloud },

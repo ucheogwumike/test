@@ -754,7 +754,7 @@ const styles = StyleSheet.create({
   dailyOverviewTitle: { marginTop: 5, fontFamily: CanelaText.Medium, fontSize: 17, lineHeight: 23, color: colors.paper },
   overviewStatus: { paddingHorizontal: 9, paddingVertical: 5, borderRadius: 12 },
   overviewStatusText: { fontFamily: Archivo.SemiBold, fontSize: 10, lineHeight: 14, color: colors.notificationInfo },
-  dailyOverviewBody: { marginTop: 10, fontFamily: Archivo.Regular, fontSize: 13, lineHeight: 19, color: colors.mutedForeground },
+  dailyOverviewBody: { marginTop: 10, fontFamily: Archivo.Regular, fontSize: 13, lineHeight: 19, color: colors.frostText },
   overviewMetrics: { marginTop: 15, paddingTop: 14, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.12)', flexDirection: 'row' },
   reflectionCard: { marginHorizontal: 16, marginTop: 20, padding: 19, borderWidth: 1, borderRadius: 24 },
   reflectionHeader: { flexDirection: 'row', alignItems: 'center' },

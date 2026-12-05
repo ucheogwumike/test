@@ -727,6 +727,7 @@ export const fetchItunesDeveloperToken = createAsyncThunk<string>(
         data: e.response?.data,
         message: e.message,
       });
+      console.log('[Reviel][music] developer-token response:', JSON.stringify(e.response?.data));
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
   },
@@ -739,6 +740,13 @@ export const connectItunes = createAsyncThunk<void, { user_token: string }>(
       await itunesApi.connect(user_token);
       dispatch(syncIntegrationMeta({ itunes: { connected: true } }));
     } catch (e: any) {
+      console.error('[Reviel][music] POST /v2/connect/itunes/connect failed', {
+        url: e.config?.url,
+        status: e.response?.status,
+        data: e.response?.data,
+        message: e.message,
+      });
+      console.log('[Reviel][music] itunes/connect response:', JSON.stringify(e.response?.data));
       return rejectWithValue(e.response?.data?.message ?? 'Failed');
     }
   },

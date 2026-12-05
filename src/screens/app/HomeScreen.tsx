@@ -26,6 +26,7 @@ import BroadcastingOrb from '../../components/BroadcastingOrb';
 import { buildPerspectiveFollowupMessage, type PerspectiveAnswers } from '../../constants/regulation';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import TourGuide from '../../../components/TourGuide';
+import { useMusicV2PlaysReporter } from '../../features/musicV2/useMusicV2PlaysReporter';
 import type { AppStackParamList } from '../../types/navigation';
 import colors from '../../constants/colors';
 import { Archivo } from '../../constants/fonts';
@@ -78,6 +79,11 @@ export default function HomeScreen() {
   const [settingsOpen,       setSettingsOpen]       = useState(false);
   const [settingsInitialScreen, setSettingsInitialScreen] = useState<SettingsScreenName | undefined>(undefined);
   const [resourceDeepLink, setResourceDeepLink] = useState<ResourceDeepLink>(null);
+
+  // Passive background listening reporter for Music V2 (docx Part 2e) —
+  // mounted here, not in ResourcesTab, so it keeps watching regardless of
+  // which tab is active.
+  useMusicV2PlaysReporter();
 
   // ── First-run tour ──────────────────────────────────────────────────────────
   // Whether the tour has been seen is a property of the *account*, read off
@@ -189,6 +195,17 @@ export default function HomeScreen() {
       goToReachOut();
     } else if (pendingDeepLink.kind === 'weekly_recap') {
       navigation.navigate('WeeklyRecap');
+    } else if (pendingDeepLink.kind === 'tab') {
+      setActiveTab(pendingDeepLink.tab);
+    } else if (pendingDeepLink.kind === 'resource') {
+      const { resource } = pendingDeepLink;
+      if (resource === 'reachout') goToReachOut();
+      else if (resource === 'breathing') goToBreathing(pendingDeepLink.duration ?? 60);
+      else goToVoiceNotes(pendingDeepLink.voiceNoteId);
+    } else if (pendingDeepLink.kind === 'settings') {
+      setActiveTab('Presence');
+      setSettingsInitialScreen(pendingDeepLink.screen);
+      setSettingsOpen(true);
     } else {
       setActiveTab('Presence');
       const { ref_id, fallbackMessage } = pendingDeepLink;
@@ -215,7 +232,7 @@ export default function HomeScreen() {
       })();
     }
     dispatch(clearPendingDeepLink());
-  }, [pendingDeepLink, goToReachOut, navigation, dispatch, chatSessionId, user]);
+  }, [pendingDeepLink, goToReachOut, goToBreathing, goToVoiceNotes, navigation, dispatch, chatSessionId, user]);
 
   const handleResourceReturn = useCallback((resource: string) => {
     setActiveTab('Presence');

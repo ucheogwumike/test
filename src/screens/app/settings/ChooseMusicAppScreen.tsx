@@ -152,6 +152,7 @@ export default function ChooseMusicAppScreen({ navigate, goBack }: SettingsNavPr
   const handleAppleConnect = async () => {
     setConnectingApple(true);
     const result = await dispatch(connectAppleMusic());
+    console.log('Apple Music connect result:', result);
     setConnectingApple(false);
     if ((result as any).meta?.requestStatus === 'fulfilled') {
       navigate('integration-success', {
@@ -159,6 +160,7 @@ export default function ChooseMusicAppScreen({ navigate, goBack }: SettingsNavPr
         desc: "Reviel will now track your listening patterns to understand your mood and energy levels.",
       });
     } else {
+      console.log('Apple Music connect error:', result);
       setConnectError((result.payload as string) || "Couldn't connect Apple Music. Please try again.");
     }
   };

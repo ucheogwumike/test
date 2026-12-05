@@ -14,10 +14,9 @@ import ReachOutExercise    from '../resources/ReachOutExercise';
 import PerspectiveExercise from '../resources/PerspectiveExercise';
 import type { PerspectiveAnswers } from '../../../constants/regulation';
 import VoiceNotesScreen    from '../resources/VoiceNotesScreen';
-import MusicLibrary        from '../resources/MusicLibrary';
+import MusicV2Screen       from '../resources/MusicV2Screen';
 import NowPlaying          from '../resources/NowPlaying';
 import NowPlayingBar       from '../resources/NowPlayingBar';
-import { BlurView } from 'expo-blur';
 import colors from '../../../constants/colors';
 import { CanelaText, Archivo } from '../../../constants/fonts';
 
@@ -91,7 +90,7 @@ export default function ResourcesTab({ initialView, initialBreathingDuration, in
     case 'sleep':       return <SleepSupport         onBack={goBack} />;
     case 'reachout':    return <ReachOutExercise     onBack={goBack} onVoiceNotes={() => setView('voicenotes')} />;
     case 'perspective': return <PerspectiveExercise  onBack={goBack} onComplete={onPerspectiveComplete} />;
-    case 'music':       return <MusicLibrary         onBack={goBack} onNowPlaying={openNowPlaying} />;
+    case 'music':       return <MusicV2Screen         onBack={goBack} />;
     case 'now-playing': return <NowPlaying           onClose={() => setView(returnView)} />;
     case 'voicenotes':  return <VoiceNotesScreen     onBack={goBack} highlightNoteId={initialVoiceNoteId} />;
   }
@@ -133,8 +132,12 @@ export default function ResourcesTab({ initialView, initialBreathingDuration, in
           </ImageBackground>
         </TouchableOpacity>
 
-        {/* Music entry — coming soon */}
-        <View style={styles.musicCard}>
+        {/* Music entry */}
+        <TouchableOpacity
+          style={styles.musicCard}
+          onPress={() => setView('music')}
+          activeOpacity={0.75}
+        >
           <View style={styles.musicIcon}>
             <MusicNotes size={22} color={colors.paper} weight="regular" />
           </View>
@@ -143,12 +146,7 @@ export default function ResourcesTab({ initialView, initialBreathingDuration, in
             <Text style={styles.cardDesc}>Bring the music that helps you settle into one quiet place.</Text>
           </View>
           <CaretRight size={18} color={colors.frostText} weight="bold" />
-          <BlurView intensity={40} tint="dark" style={styles.musicBlurOverlay}>
-            <View style={styles.comingSoonPill}>
-              <Text style={styles.comingSoonLabel}>Coming soon</Text>
-            </View>
-          </BlurView>
-        </View>
+        </TouchableOpacity>
 
         {/* Practices */}
         <Text style={styles.sectionLabel}>PRACTICES</Text>
@@ -258,27 +256,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    overflow: 'hidden',
-  },
-  musicBlurOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  comingSoonPill: {
-    paddingHorizontal: 12,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: 'rgba(18, 37, 50, 0.55)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  comingSoonLabel: {
-    fontFamily: Archivo.SemiBold,
-    fontSize: 12,
-    color: colors.paper,
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
   },
   musicIcon: {
     width: 46,

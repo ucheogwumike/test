@@ -1,5 +1,19 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { NavigatorScreenParams } from '@react-navigation/native';
 import type { NotificationCategory } from './api';
+
+// The campaign feature's own internal navigation (see navigation/CampaignNavigator.tsx)
+// — mirrors the Replit export's `/campaign-*` Expo Router routes.
+export type CampaignStackParamList = {
+  CampaignOffer: undefined;
+  CampaignStory: { history?: '1'; past?: string; setup?: '1' } | undefined;
+  CampaignKnows: undefined;
+  CampaignBilling: undefined;
+  CampaignCancel: undefined;
+  CampaignShare: undefined;
+  CampaignPreview: undefined;
+  CampaignPreviewDetails: undefined;
+};
 
 export type AuthStackParamList = {
   Welcome: undefined;
@@ -53,6 +67,7 @@ export type AppStackParamList = {
   NotificationReveal: { ref_id: string; category: NotificationCategory };
   NotificationHistory: undefined;
   WeeklyRecap: undefined;
+  Campaign: NavigatorScreenParams<CampaignStackParamList> | undefined;
 };
 
 export type WelcomeScreenProps    = NativeStackScreenProps<AuthStackParamList, 'Welcome'>;

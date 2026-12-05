@@ -152,7 +152,7 @@ export default function ConnectedServicesScreen({ navigate, goBack }: SettingsNa
       // credentials configured (GET /v2/connect/itunes/developer-token
       // currently 4xxs with "Apple Music credentials not configured") —
       // Android's Spotify/YouTube Music connect flows don't depend on that.
-      available: Platform.OS !== 'ios',
+      available: true,
       service: 'music',
     },
   ];

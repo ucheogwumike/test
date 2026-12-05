@@ -7,7 +7,7 @@ import { Sentry } from '../../lib/sentry';
 // Above this, a reply isn't broken, just slow enough to be worth tracking
 // against product's "time to first word" expectations for the AI chat.
 const SLOW_REPLY_MS = 15_000;
-import type { IntelligenceResponse } from '../../types/api';
+import type { IntelligenceResponse, ReactionValue, SavedReaction } from '../../types/api';
 
 // Ephemeral, in-memory only — just enough to compute first_ai_response_received's
 // latency_ms and first_session_completed's message_count/duration_sec. A cold
@@ -21,6 +21,10 @@ export interface ChatMessage {
   id: string;
   userText: string;
   response: IntelligenceResponse;
+  /** Thumbs up/down saved on this reply, if any — null once explicitly undone,
+   * undefined when never reacted to. Restored from a chat history row's
+   * meta_data.reaction when a past thread is reopened (see HistoryTab). */
+  reaction?: SavedReaction | null;
 }
 
 interface IntelligenceState {
@@ -35,6 +39,10 @@ interface IntelligenceState {
   // Persists across app restarts (see chatSessionStore) and is only cleared
   // when the user explicitly closes the chat.
   chatSessionId: string | null;
+  // id of the message whose reaction POST is in flight — at most one at a
+  // time, since ReplyReactions disables its buttons while busy.
+  reactionPendingId: string | null;
+  reactionError: { messageId: string; message: string } | null;
 }
 
 const initialState: IntelligenceState = {
@@ -46,6 +54,8 @@ const initialState: IntelligenceState = {
   error: null,
   pendingUserText: null,
   chatSessionId: null,
+  reactionPendingId: null,
+  reactionError: null,
 };
 
 // ─── Thunks ───────────────────────────────────────────────────────────────────
@@ -164,6 +174,55 @@ export const logFunctionUsage = createAsyncThunk<
   },
 );
 
+// Thumbs up/down on a reply. `value: null` undoes a previously saved
+// reaction. `option`/`sub_option`/`note` are the feedback-sheet picks on a
+// "down" — all optional, a bare down sends none of them. `detail` is
+// deliberately never sent: left out, the backend defaults it to this turn's
+// own function (see the integration doc's "Not this exercise" note).
+export const submitReaction = createAsyncThunk<
+  { messageId: string; reaction: SavedReaction | null },
+  {
+    messageId: string;
+    chatId: string;
+    value: ReactionValue | null;
+    option?: string;
+    sub_option?: string;
+    note?: string;
+    functionName?: string;
+    state?: string;
+  },
+  { rejectValue: { messageId: string; message: string } }
+>(
+  'intelligence/submitReaction',
+  async ({ messageId, chatId, value, option, sub_option, note, functionName, state }, { rejectWithValue }) => {
+    try {
+      const { data } = await intelligenceApi.submitReaction({
+        chat_id: chatId,
+        reaction: value,
+        ...(option ? { option } : {}),
+        ...(sub_option ? { sub_option } : {}),
+        ...(note ? { note } : {}),
+      });
+      // The note's text is never sent to analytics — has_note is a boolean only.
+      capture('reply_reaction', {
+        value,
+        option: option ?? null,
+        sub_option: sub_option ?? null,
+        has_note: !!note,
+        function: functionName ?? null,
+        state: state ?? null,
+        undo: value === null,
+      });
+      return { messageId, reaction: data.reaction };
+    } catch (e: any) {
+      return rejectWithValue({
+        messageId,
+        message: e.response?.data?.message ?? 'Feedback could not be saved',
+      });
+    }
+  },
+);
+
 export const runPreferenceAnalysis = createAsyncThunk(
   'intelligence/preferenceAnalysis',
   async (_, { rejectWithValue }) => {
@@ -255,7 +314,21 @@ const intelligenceSlice = createSlice({
 
       .addCase(hydrateChatSession.fulfilled, (s, a) => { s.chatSessionId = a.payload; })
       .addCase(startChatSession.fulfilled,   (s, a) => { s.chatSessionId = a.payload; })
-      .addCase(endChatSession.fulfilled,     (s)    => { s.chatSessionId = null; });
+      .addCase(endChatSession.fulfilled,     (s)    => { s.chatSessionId = null; })
+
+      .addCase(submitReaction.pending, (s, a) => {
+        s.reactionPendingId = a.meta.arg.messageId;
+        s.reactionError = null;
+      })
+      .addCase(submitReaction.fulfilled, (s, a) => {
+        s.reactionPendingId = null;
+        const message = s.messages.find(m => m.id === a.payload.messageId);
+        if (message) message.reaction = a.payload.reaction;
+      })
+      .addCase(submitReaction.rejected, (s, a) => {
+        s.reactionPendingId = null;
+        if (a.payload) s.reactionError = a.payload;
+      });
   },
 });
 
