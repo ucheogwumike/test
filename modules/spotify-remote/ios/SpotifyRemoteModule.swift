@@ -107,6 +107,43 @@ public class SpotifyRemoteModule: Module {
       }
     }
 
+    // Plays `uris[0]` immediately, then enqueues the rest one at a time so
+    // they play back-to-back after it — used for the Music V2 "mix" card's
+    // single Play button (src/features/musicV2/play.ts's playMusicV2Queue),
+    // since App Remote has no "play this list" call, only play-one +
+    // enqueue-one. If an enqueue fails partway, the tracks already queued
+    // still play; this resolves once every enqueue has been attempted.
+    AsyncFunction("queueTracks") { (uris: [String], promise: Promise) in
+      guard let playerAPI = self.appRemote?.playerAPI else {
+        promise.reject("ERR_NOT_CONNECTED", "Not connected to Spotify")
+        return
+      }
+      guard let first = uris.first else {
+        promise.resolve(true)
+        return
+      }
+      playerAPI.play(first) { _, error in
+        if let error = error {
+          promise.reject("ERR_PLAY", error.localizedDescription)
+          return
+        }
+        let rest = Array(uris.dropFirst())
+        guard !rest.isEmpty else {
+          promise.resolve(true)
+          return
+        }
+        var remaining = rest.count
+        for uri in rest {
+          playerAPI.enqueueTrackUri(uri) { _, _ in
+            // Best-effort — one bad URI in the mix shouldn't fail the whole
+            // queue when the others already enqueued fine.
+            remaining -= 1
+            if remaining == 0 { promise.resolve(true) }
+          }
+        }
+      }
+    }
+
     AsyncFunction("pause") { (promise: Promise) in
       guard let playerAPI = self.appRemote?.playerAPI else {
         promise.reject("ERR_NOT_CONNECTED", "Not connected to Spotify")

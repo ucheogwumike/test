@@ -31,6 +31,7 @@ interface SpotifyRemoteNativeModule {
   connect(clientId: string, redirectUri: string, playUri: string): Promise<boolean>;
   disconnect(): void;
   play(uri: string): Promise<boolean>;
+  queueTracks(uris: string[]): Promise<boolean>;
   pause(): Promise<boolean>;
   resume(): Promise<boolean>;
   skipNext(): Promise<boolean>;
@@ -55,6 +56,9 @@ export const connect = (clientId: string, redirectUri: string, playUri = ''): Pr
   Native.connect(clientId, redirectUri, playUri);
 export const disconnect = (): void => Native.disconnect();
 export const play = (uri: string): Promise<boolean> => Native.play(uri);
+// Plays uris[0] then enqueues the rest to follow it — see the native side
+// (SpotifyRemoteModule.swift/.kt) for why there's no single "play this list".
+export const queueTracks = (uris: string[]): Promise<boolean> => Native.queueTracks(uris);
 export const pause = (): Promise<boolean> => Native.pause();
 export const resume = (): Promise<boolean> => Native.resume();
 export const skipNext = (): Promise<boolean> => Native.skipNext();
@@ -68,6 +72,7 @@ export default {
   connect,
   disconnect,
   play,
+  queueTracks,
   pause,
   resume,
   skipNext,

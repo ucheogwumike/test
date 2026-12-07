@@ -1,7 +1,7 @@
 import { Linking } from 'react-native';
 import { musicPlaybackService } from '../../lib/music/playback';
 import type appleMusicModule from '../../../modules/apple-music/src';
-import type { MusicV2PlayTarget } from '../../types/musicV2';
+import type { MusicV2PlayTarget, MusicV2TodayItem } from '../../types/musicV2';
 
 // Lazy/defensive for the same reason as requireSpotifyRemote in
 // src/lib/music/playback.ts — this native module only exists once the iOS
@@ -73,4 +73,52 @@ export async function playMusicV2Target(target: MusicV2PlayTarget, info: { title
   const opened = await tryOpen(searchUrl(target.provider, info.title, info.artist));
   if (!opened) console.warn('[musicV2] playMusicV2Target exhausted every path: native play, spotify_uri, external_url and search URL all failed', target);
   return opened;
+}
+
+/**
+ * Plays a whole mix back-to-back, for the "Reviel Mix" summary card's single
+ * Play button — unlike playMusicV2Target this queues more than one track
+ * when the connected provider supports it (Spotify App Remote's play+queue,
+ * or Apple Music's multi-ID MPMusicPlayerStoreQueueDescriptor). Falls back
+ * to just the first track (via playMusicV2Target) wherever a real queue
+ * isn't available — no native queueing API for other providers, no native
+ * module built, or the queue call itself failed.
+ */
+export async function playMusicV2Queue(items: MusicV2TodayItem[]): Promise<boolean> {
+  const playable = items.filter((i): i is MusicV2TodayItem & { play: NonNullable<MusicV2TodayItem['play']> } => !!i.play);
+  if (!playable.length) return false;
+  const first = playable[0];
+  const provider = first.play.provider;
+
+  if (provider === 'spotify') {
+    const uris = playable.map((i) => i.play.spotify_uri).filter((u): u is string => !!u);
+    if (uris.length > 1 && musicPlaybackService.isAvailable()) {
+      try {
+        await musicPlaybackService.connect(uris[0]);
+        await musicPlaybackService.queueTracks(uris);
+        return true;
+      } catch (err) {
+        console.warn('[musicV2] Spotify queue playback failed, falling back to a single track', err);
+      }
+    }
+  }
+
+  if (provider === 'apple_music') {
+    const catalogIds = playable.map((i) => i.play.apple_catalog_id ?? i.play.apple_library_id).filter((id): id is string => !!id);
+    if (catalogIds.length > 1) {
+      const native = requireAppleMusic();
+      if (native) {
+        try {
+          await native.playQueue(catalogIds);
+          return true;
+        } catch (err) {
+          console.warn('[musicV2] Apple Music queue playback failed, falling back to a single track', err);
+        }
+      } else {
+        console.warn('[musicV2] ExpoAppleMusic native module unavailable, falling back to a single track');
+      }
+    }
+  }
+
+  return playMusicV2Target(first.play, { title: first.title, artist: first.artist });
 }

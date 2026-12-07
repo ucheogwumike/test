@@ -1,24 +1,27 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, Image, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Audio } from 'expo-av';
-import { CaretLeft, Pause, Play, Plus, X } from 'phosphor-react-native';
+import { CaretLeft, DotsThree, Play, Plus, X } from 'phosphor-react-native';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import { clearMusicV2Plays, fetchMusicV2Today, reportMusicV2Plays, saveMusicV2Setup } from '../../../store/slices/musicV2Slice';
-import { playMusicV2Target } from '../../../features/musicV2/play';
+import { playMusicV2Target, playMusicV2Queue } from '../../../features/musicV2/play';
 import MusicV2Picker from '../../../features/musicV2/MusicV2Picker';
 import { musicPlaybackService } from '../../../lib/music';
 import { resolveArtworkUrl } from '../../../features/musicV2/artwork';
+import NowPlayingBar from './NowPlayingBar';
 import colors from '../../../constants/colors';
 import { Archivo, CanelaText } from '../../../constants/fonts';
-import type { MusicMoment, MusicV2Row, MusicV2TodayItem } from '../../../types/musicV2';
+import type { MusicMoment, MusicV2Row, MusicV2TodayData, MusicV2TodayItem } from '../../../types/musicV2';
 
 const rowKey = (row: MusicV2Row) => `${row.kind}:${row.source.catalog}:${row.source.id}`;
+const itemKey = (item: MusicV2TodayItem) => `${item.kind}:${item.title}:${item.artist ?? ''}`;
 
 interface Props {
   onBack: () => void;
   complete: boolean;
   onEditSetup: () => void;
+  onOpenNowPlaying: () => void;
 }
 
 function Art({ uri, size = 44 }: { uri?: string | null; size?: number }) {
@@ -26,7 +29,36 @@ function Art({ uri, size = 44 }: { uri?: string | null; size?: number }) {
   return <Image source={{ uri: resolveArtworkUrl(uri, size) }} style={{ width: size, height: size, borderRadius: 8 }} />;
 }
 
-export default function MusicV2Today({ onBack, complete, onEditSetup }: Props) {
+// Summary card above the track list — lets the first song start straight
+// from the "Reviel Mix" header instead of requiring a tap into the list.
+function MixCard({ mix, previewsEnabled, playing, onPlay }: {
+  mix: MusicV2TodayData['mix']; previewsEnabled: boolean; playing: boolean; onPlay: () => void;
+}) {
+  const count = mix.items.length;
+  const subtitle = `${count} song${count === 1 ? '' : 's'}${previewsEnabled ? ' · Short previews' : ''}`;
+  return (
+    <View style={styles.mixCard}>
+      <View style={styles.mixCollage}>
+        {[0, 1, 2, 3].map((i) => {
+          const uri = mix.items[i]?.artwork_url;
+          return uri
+            ? <Image key={i} source={{ uri: resolveArtworkUrl(uri, 32) }} style={styles.mixCollageTile} />
+            : <View key={i} style={[styles.mixCollageTile, styles.artEmpty]} />;
+        })}
+      </View>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={styles.mixEyebrow}>Reviel Mix</Text>
+        <Text numberOfLines={1} style={styles.mixTitle}>{mix.title}</Text>
+        <Text style={styles.small}>{subtitle}</Text>
+      </View>
+      <TouchableOpacity style={styles.mixPlayBtn} activeOpacity={0.85} disabled={!count || playing} onPress={onPlay}>
+        {playing ? <ActivityIndicator color={colors.seaDeep} /> : <Play size={20} color={colors.seaDeep} weight="fill" />}
+      </TouchableOpacity>
+    </View>
+  );
+}
+
+export default function MusicV2Today({ onBack, complete, onEditSetup, onOpenNowPlaying }: Props) {
   const dispatch = useAppDispatch();
   const [moment, setMoment] = useState<MusicMoment | undefined>(undefined);
   const data = useAppSelector((s) => (moment ? s.musicV2.today[moment] : undefined));
@@ -42,11 +74,8 @@ export default function MusicV2Today({ onBack, complete, onEditSetup }: Props) {
 
   useEffect(() => {
     dispatch(fetchMusicV2Today(moment)).then((action) => {
-      const payload = action.payload as { moment: MusicMoment; previews_enabled?: boolean; mix?: { items?: { title: string; preview_url?: string | null; artwork_url?: string | null }[] } } | undefined;
+      const payload = action.payload as { moment: MusicMoment } | undefined;
       if (payload?.moment && !moment) setMoment(payload.moment);
-      if (payload) {
-        console.log('[musicV2] today.previews_enabled =', payload.previews_enabled, 'mix items =', payload.mix?.items?.map((i) => ({ title: i.title, preview_url: i.preview_url, artwork_url: i.artwork_url })));
-      }
     });
   }, [dispatch, moment]);
 
@@ -69,10 +98,24 @@ export default function MusicV2Today({ onBack, complete, onEditSetup }: Props) {
     setPreviewKey(null);
   };
 
+  const openPreviewMenu = (key: string, url: string, title: string) => {
+    // Alert.alert's buttons only render as a real action sheet on
+    // iOS/Android; on web it just shows the title, so skip straight to
+    // toggling there instead of a broken-looking menu.
+    if (Platform.OS === 'web') { void togglePreview(key, url); return; }
+    Alert.alert(title, undefined, [
+      { text: previewKey === key ? 'Stop preview' : 'Play preview', onPress: () => void togglePreview(key, url) },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  };
+
   const togglePreview = async (key: string, url: string) => {
     if (previewKey === key) { await stopPreview(); return; }
     await stopPreview();
     try {
+      // Without this, iOS mutes playback whenever the ringer switch is on —
+      // see the same call in SleepSupport.tsx's handlePlay.
+      await Audio.setAudioModeAsync({ allowsRecordingIOS: false, playsInSilentModeIOS: true });
       const { sound } = await Audio.Sound.createAsync({ uri: url }, { shouldPlay: true });
       previewSound.current = sound;
       setPreviewKey(key);
@@ -83,7 +126,7 @@ export default function MusicV2Today({ onBack, complete, onEditSetup }: Props) {
   };
 
   const play = async (item: MusicV2TodayItem) => {
-    const key = `${item.kind}:${item.title}:${item.artist ?? ''}`;
+    const key = itemKey(item);
     setPlayingKey(key);
     setNotice(null);
     const ok = await playMusicV2Target(item.play, { title: item.title, artist: item.artist });
@@ -93,6 +136,28 @@ export default function MusicV2Today({ onBack, complete, onEditSetup }: Props) {
       void dispatch(reportMusicV2Plays([{
         title: item.title, artist: item.artist ?? undefined,
         app: (item.play.provider as 'spotify' | 'apple_music' | 'youtube_music') ?? undefined,
+        startedAt: new Date().toISOString(), viaReviel: true,
+      }]));
+    }
+  };
+
+  // Distinct from playingKey's per-track keys so queueing the mix doesn't
+  // show every row as "playing" — only the mix card's own button.
+  const mixQueueKey = (items: MusicV2TodayItem[]) => (items[0] ? `queue:${itemKey(items[0])}` : null);
+
+  const playMix = async (items: MusicV2TodayItem[]) => {
+    const key = mixQueueKey(items);
+    if (!key) return;
+    setPlayingKey(key);
+    setNotice(null);
+    const ok = await playMusicV2Queue(items);
+    setPlayingKey(null);
+    if (!ok) { setNotice('This did not open. Try again.'); return; }
+    const first = items[0];
+    if (first.play) {
+      void dispatch(reportMusicV2Plays([{
+        title: first.title, artist: first.artist ?? undefined,
+        app: (first.play.provider as 'spotify' | 'apple_music' | 'youtube_music') ?? undefined,
         startedAt: new Date().toISOString(), viaReviel: true,
       }]));
     }
@@ -144,6 +209,8 @@ export default function MusicV2Today({ onBack, complete, onEditSetup }: Props) {
         </View>
       ) : data ? (
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+          <NowPlayingBar onPress={onOpenNowPlaying} />
+
           {!complete ? (
             <TouchableOpacity activeOpacity={0.85} onPress={onEditSetup} style={styles.panelRow}>
               <View style={{ flex: 1 }}>
@@ -181,9 +248,14 @@ export default function MusicV2Today({ onBack, complete, onEditSetup }: Props) {
           </ScrollView>
 
           <View style={{ gap: 8 }}>
-            <Text style={styles.section}>{data.mix.title}</Text>
+            <MixCard
+              mix={data.mix}
+              previewsEnabled={data.previews_enabled}
+              playing={playingKey !== null && playingKey === mixQueueKey(data.mix.items)}
+              onPlay={() => playMix(data.mix.items)}
+            />
             {data.mix.items.map((item, i) => {
-              const key = `${item.kind}:${item.title}:${item.artist ?? ''}`;
+              const key = itemKey(item);
               const canPreview = data.previews_enabled && !!item.preview_url;
               return (
                 <View key={`${key}:${i}`} style={styles.row}>
@@ -193,8 +265,8 @@ export default function MusicV2Today({ onBack, complete, onEditSetup }: Props) {
                     <Text numberOfLines={1} style={styles.small}>{item.artist ?? item.origin}</Text>
                   </View>
                   {canPreview ? (
-                    <TouchableOpacity style={styles.rowBtn} onPress={() => togglePreview(key, item.preview_url!)}>
-                      {previewKey === key ? <Pause size={16} color={colors.sand} weight="fill" /> : <Play size={14} color={colors.cloud} weight="fill" />}
+                    <TouchableOpacity style={styles.rowBtn} onPress={() => openPreviewMenu(key, item.preview_url!, item.title)}>
+                      <DotsThree size={20} color={previewKey === key ? colors.sand : colors.cloud} weight="bold" />
                     </TouchableOpacity>
                   ) : null}
                   {item.play ? (
@@ -275,6 +347,12 @@ const styles = StyleSheet.create({
   rowBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   trackTitle: { fontFamily: Archivo.Medium, fontSize: 14, lineHeight: 19, color: colors.paper },
   artEmpty: { backgroundColor: colors.glassStrong, borderRadius: 8 },
+  mixCard: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 14, borderRadius: 20, backgroundColor: colors.frostOption, borderWidth: 1, borderColor: colors.glassSeaBorder },
+  mixCollage: { width: 64, height: 64, borderRadius: 12, overflow: 'hidden', flexDirection: 'row', flexWrap: 'wrap' },
+  mixCollageTile: { width: 32, height: 32 },
+  mixEyebrow: { fontFamily: Archivo.SemiBold, fontSize: 11, letterSpacing: 1, color: colors.sand, textTransform: 'uppercase' },
+  mixTitle: { fontFamily: CanelaText.Medium, fontSize: 20, color: colors.paper, marginTop: 2 },
+  mixPlayBtn: { width: 52, height: 52, borderRadius: 26, backgroundColor: colors.paper, alignItems: 'center', justifyContent: 'center' },
   chipTray: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 10, paddingRight: 8, paddingVertical: 6, borderRadius: 20, backgroundColor: colors.frostOption, borderWidth: 1, borderColor: colors.sand, maxWidth: 160 },
   chipLabel: { fontFamily: Archivo.Medium, fontSize: 12, color: colors.paper, flexShrink: 1 },

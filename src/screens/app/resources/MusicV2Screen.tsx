@@ -12,6 +12,7 @@ import MusicV2Today from './MusicV2Today';
 
 interface Props {
   onBack: () => void;
+  onOpenNowPlaying: () => void;
 }
 
 /**
@@ -21,7 +22,7 @@ interface Props {
  * Downloads/.../Music.docx Part 2a-2d); there's no local "coming soon" gate
  * anymore.
  */
-export default function MusicV2Screen({ onBack }: Props) {
+export default function MusicV2Screen({ onBack, onOpenNowPlaying }: Props) {
   const dispatch = useAppDispatch();
   const setupData = useAppSelector((s) => s.musicV2.setup);
   const setupStatus = useAppSelector((s) => s.musicV2.setupStatus);
@@ -82,7 +83,14 @@ export default function MusicV2Screen({ onBack }: Props) {
     );
   }
 
-  return <MusicV2Today onBack={onBack} complete={setupData.complete} onEditSetup={() => setForceSetup(true)} />;
+  return (
+    <MusicV2Today
+      onBack={onBack}
+      complete={setupData.complete}
+      onEditSetup={() => setForceSetup(true)}
+      onOpenNowPlaying={onOpenNowPlaying}
+    />
+  );
 }
 
 const styles = StyleSheet.create({

@@ -629,9 +629,9 @@ Rules: max 4 insights, only include insights for signals provided, no generic we
             whether any signals have loaded yet — campaigns don't depend on
             connected data sources, so they shouldn't be hidden behind the
             "still learning" placeholder below. */}
-        <View style={styles.campaignEntryWrap}>
+        {/* <View style={styles.campaignEntryWrap}>
           <CampaignEntry />
-        </View>
+        </View> */}
 
         {/* Screen time permission banner (Android only, shown until granted) */}
         {screenTime.supported && screenTime.enabled && !screenTime.hasPermission && (

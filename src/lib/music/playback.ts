@@ -34,6 +34,9 @@ export interface MusicPlaybackService {
   connect(playUri?: string): Promise<boolean>;
   disconnect(): void;
   play(spotifyUri: string): Promise<void>;
+  // Plays uris[0], then enqueues the rest to play after it — Spotify-only
+  // (used by Music V2's "mix" play button; see features/musicV2/play.ts).
+  queueTracks(uris: string[]): Promise<void>;
   pause(): Promise<void>;
   resume(): Promise<void>;
   skipNext(): Promise<void>;
@@ -150,6 +153,12 @@ export const musicPlaybackService: MusicPlaybackService = {
     const native = requireSpotifyRemote();
     if (!native) throw new Error('Spotify App Remote native module is not built — see modules/spotify-remote');
     await native.play(spotifyUri);
+  },
+
+  async queueTracks(uris) {
+    const native = requireSpotifyRemote();
+    if (!native) throw new Error('Spotify App Remote native module is not built — see modules/spotify-remote');
+    await native.queueTracks(uris);
   },
 
   async pause() {

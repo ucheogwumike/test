@@ -90,7 +90,7 @@ export default function ResourcesTab({ initialView, initialBreathingDuration, in
     case 'sleep':       return <SleepSupport         onBack={goBack} />;
     case 'reachout':    return <ReachOutExercise     onBack={goBack} onVoiceNotes={() => setView('voicenotes')} />;
     case 'perspective': return <PerspectiveExercise  onBack={goBack} onComplete={onPerspectiveComplete} />;
-    case 'music':       return <MusicV2Screen         onBack={goBack} />;
+    case 'music':       return <MusicV2Screen         onBack={goBack} onOpenNowPlaying={openNowPlaying} />;
     case 'now-playing': return <NowPlaying           onClose={() => setView(returnView)} />;
     case 'voicenotes':  return <VoiceNotesScreen     onBack={goBack} highlightNoteId={initialVoiceNoteId} />;
   }

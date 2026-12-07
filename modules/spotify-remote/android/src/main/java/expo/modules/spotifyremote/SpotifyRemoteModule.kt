@@ -108,6 +108,40 @@ class SpotifyRemoteModule : Module() {
         .setErrorCallback { promise.reject("ERR_PLAY", it.message ?: "Failed to play", it) }
     }
 
+    // Plays uris[0] immediately, then enqueues the rest one at a time so
+    // they play back-to-back after it — used for the Music V2 "mix" card's
+    // single Play button, since App Remote has no "play this list" call,
+    // only play-one + queue-one. If an enqueue fails partway, the tracks
+    // already queued still play; this resolves once every enqueue has been
+    // attempted (best-effort, same as the iOS side).
+    AsyncFunction("queueTracks") { uris: List<String>, promise: Promise ->
+      val api = appRemote?.playerApi
+      if (api == null) {
+        promise.reject("ERR_NOT_CONNECTED", "Not connected to Spotify", null)
+        return@AsyncFunction
+      }
+      val first = uris.firstOrNull()
+      if (first == null) {
+        promise.resolve(true)
+        return@AsyncFunction
+      }
+      api.play(first)
+        .setResultCallback {
+          val rest = uris.drop(1)
+          if (rest.isEmpty()) {
+            promise.resolve(true)
+            return@setResultCallback
+          }
+          var remaining = rest.size
+          rest.forEach { uri ->
+            api.queue(uri)
+              .setResultCallback { remaining--; if (remaining == 0) promise.resolve(true) }
+              .setErrorCallback { remaining--; if (remaining == 0) promise.resolve(true) }
+          }
+        }
+        .setErrorCallback { promise.reject("ERR_PLAY", it.message ?: "Failed to play", it) }
+    }
+
     AsyncFunction("pause") { promise: Promise ->
       val api = appRemote?.playerApi
       if (api == null) {
