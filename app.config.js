@@ -569,7 +569,7 @@ module.exports = {
     ios: {
       supportsTablet: true,
       bundleIdentifier: 'com.reviel.ios',
-      buildNumber: '23',
+      buildNumber: '24',
       // @bacons/apple-targets (used by react-native-device-activity's config
       // plugin to generate the extension targets below) reads this directly
       // off the Expo config to sign them — separate from the appleTeamId
@@ -643,7 +643,7 @@ module.exports = {
       ],
     },
     android: {
-      versionCode: 34,
+      versionCode: 36,
       minSdkVersion: 26,
       // minSdk 26 means every device uses the adaptive icon, so this block —
       // not `icon` — is what actually shows in the launcher.
