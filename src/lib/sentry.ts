@@ -13,15 +13,16 @@ export const navigationIntegration = Sentry.reactNavigationIntegration({
   enableTimeToInitialDisplay: true,
 });
 
-type SentryEnvironment = 'development' | 'beta' | 'production';
+type SentryEnvironment = 'beta' | 'production';
 
 // EAS build profiles other than `production` (preview, v2-preview, dev client)
 // are what internal/TestFlight testers run — keeping them out of the
 // `production` environment filter is what keeps their noise out of real users'
 // crash-free rate and alerts. EXPO_PUBLIC_MODE already exists for this project
-// (see .env) and is 'production' only on the real production build.
+// (see .env) and is 'production' only on the real production build. initSentry
+// never runs __DEV__ builds at all (see below), so there's no 'development'
+// case to resolve here.
 function resolveEnvironment(): SentryEnvironment {
-  if (__DEV__) return 'development';
   return process.env.EXPO_PUBLIC_MODE === 'production' ? 'production' : 'beta';
 }
 
@@ -69,10 +70,14 @@ function scrubEvent<T extends Sentry.ErrorEvent | Sentry.TransactionEvent>(event
 }
 
 export function initSentry(): void {
-  if (!SENTRY_DSN) {
-    if (__DEV__) console.warn('[Sentry] EXPO_PUBLIC_SENTRY_DSN is not set — error/crash reporting is disabled.');
-    return;
-  }
+  // Local/simulator dev builds generate their own noise (hot reload, half-
+  // finished features, debugger-attached timing) that has nothing to do with
+  // what real users hit. Rather than filter that out downstream, never
+  // initialize Sentry for them — every Sentry.* call elsewhere is then a safe
+  // no-op, so nothing from a dev build reaches the dashboard at all.
+  if (__DEV__) return;
+
+  if (!SENTRY_DSN) return;
 
   Sentry.init({
     dsn: SENTRY_DSN,
@@ -89,7 +94,7 @@ export function initSentry(): void {
     // later, it must ship with maskAllText/maskAllImages/maskAllVectors kept
     // at their (masking) defaults — never relax them for this app.
 
-    tracesSampleRate: __DEV__ ? 1.0 : 0.2,
+    tracesSampleRate: 0.2,
     enableNativeFramesTracking: true, // slow/frozen frame tracking
     enableAutoSessionTracking: true,  // crash-free session rate
 
@@ -146,6 +151,15 @@ export function reportApiFailure(error: any): void {
   const isNetworkOrTimeout = !error?.response;
   const isServerError = typeof status === 'number' && status >= 500;
   if (!isNetworkOrTimeout && !isServerError) return;
+
+  // The headless presence check-in (services/presence.ts) runs on Android's
+  // schedule, not the user's — the OS can and does cut background network
+  // access between waking the task and the request landing. That shows up
+  // here as "no response," indistinguishable from a real outage, but it's
+  // normal background-execution behaviour rather than something to alert on.
+  // A 5xx from the same call is still a real server problem, so only the
+  // no-response case is dropped.
+  if (isNetworkOrTimeout && error?.config?.isBackgroundTask) return;
 
   const url: string | undefined = error?.config?.url;
   const method: string | undefined = error?.config?.method;

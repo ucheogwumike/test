@@ -33,6 +33,20 @@ const RESTING_HR_PROMPTED_KEY = 'reviel_hk_resting_hr_prompted';
 
 const TAG = '[HealthKit]';
 
+/**
+ * HealthKit's own `errorDatabaseInaccessible` — the Health store sits behind
+ * Data Protection and throws this with the device locked (or not yet unlocked
+ * since reboot). The headless presence check-in (see services/presence.ts)
+ * runs on the OS's schedule, phone-locked included, so this is routine there,
+ * not a bug: the read comes back empty and the next check-in tries again.
+ * There's no error code on what reaches JS, only this fixed, Apple-owned
+ * message text, so that's what's matched on.
+ */
+function isProtectedDataInaccessible(e: unknown): boolean {
+  const message = (e as { message?: unknown })?.message;
+  return typeof message === 'string' && message.includes('Protected health data is inaccessible');
+}
+
 export async function checkPermissions(): Promise<boolean> {
   if (!isHealthDataAvailable()) return false;
   try {
@@ -121,6 +135,10 @@ export async function readHRV(date: string): Promise<HRVData | null> {
     if (stats.averageQuantity == null) return null;
     return { date, value: Math.round(stats.averageQuantity.quantity) };
   } catch (e) {
+    if (isProtectedDataInaccessible(e)) {
+      console.log(`${TAG} readHRV: health store inaccessible (device locked)`);
+      return null;
+    }
     // Fails silently from the UI's point of view (reads as "no HRV data"),
     // so this is the only place a real sync failure here is ever visible.
     reportHealthError('healthkit', 'hrv', e);
@@ -144,6 +162,10 @@ export async function readSteps(days: number = 7): Promise<StepsData | null> {
     total = Math.round(stats.sumQuantity?.quantity ?? 0);
     console.log(`${TAG} readSteps total=${total}`);
   } catch (e) {
+    if (isProtectedDataInaccessible(e)) {
+      console.log(`${TAG} readSteps: health store inaccessible (device locked)`);
+      return null;
+    }
     reportHealthError('healthkit', 'steps', e);
     return null;
   }
@@ -166,8 +188,12 @@ export async function readSteps(days: number = 7): Promise<StepsData | null> {
           steps: Math.round(bucket.sumQuantity?.quantity ?? 0),
         }));
     } catch (e) {
-      console.log(`${TAG} readSteps collection failed`, e);
-      reportHealthError('healthkit', 'steps_daily', e);
+      if (isProtectedDataInaccessible(e)) {
+        console.log(`${TAG} readSteps collection: health store inaccessible (device locked)`);
+      } else {
+        console.log(`${TAG} readSteps collection failed`, e);
+        reportHealthError('healthkit', 'steps_daily', e);
+      }
     }
   }
 
@@ -204,6 +230,10 @@ export async function readSleep(days: number = 1): Promise<SleepData | null> {
     });
     console.log(`${TAG} readSleep samples=${samples.length}`);
   } catch (e) {
+    if (isProtectedDataInaccessible(e)) {
+      console.log(`${TAG} readSleep: health store inaccessible (device locked)`);
+      return null;
+    }
     reportHealthError('healthkit', 'sleep', e);
     return null;
   }
@@ -256,6 +286,10 @@ export async function readHeartRate(hours: number = 24): Promise<HeartRateData |
     });
     console.log(`${TAG} readHeartRate samples=${samples.length}`);
   } catch (e) {
+    if (isProtectedDataInaccessible(e)) {
+      console.log(`${TAG} readHeartRate: health store inaccessible (device locked)`);
+      return null;
+    }
     reportHealthError('healthkit', 'heart_rate', e);
     return null;
   }

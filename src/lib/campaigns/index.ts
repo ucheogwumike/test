@@ -5,9 +5,9 @@ export {
 } from './catalog';
 export type { CampaignKind, MetricCampaignKind, NewCampaignKind, MetricCampaignDefinition } from './catalog';
 export {
-  SCENARIOS, initialState, makeOffer, goalOptions, campaignFollowUp, restoreState, campaignDay, readReady,
-  eligibleOffer, offerPeopleIfDue, morningDue, summary, transition, scenarioState, valueItems, knowsWidth, validState,
+  initialState, goalOptions, campaignFollowUp, campaignDay, readReady,
+  eligibleOffer, morningDue, summary, valueItems, knowsWidth, validState,
 } from './model';
 export type {
-  CampaignStatus, Scenario, Learning, Campaign, Commitment, CampaignState, CampaignAction,
+  CampaignStatus, Learning, Campaign, Commitment, CampaignState, CampaignAction,
 } from './model';

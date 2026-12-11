@@ -10,6 +10,7 @@ import { intelligenceApi } from '../../api/intelligence';
 import { useAppSelector } from '../../hooks/useAppSelector';
 import { useAppDispatch } from '../../hooks/useAppDispatch';
 import { markPart2Complete } from '../../store/slices/authSlice';
+import { seedWelcomeMessage } from '../../store/slices/intelligenceSlice';
 import ContactPicker from '../../components/ContactPicker';
 import NeedHelpButton from '../../components/onboarding/NeedHelpButton';
 import { getOnboardingWizardData, setOnboardingWizardData } from '../../store/onboardingWizardData';
@@ -353,6 +354,37 @@ export default function PostOnboardingChatScreen({ navigation }: PostOnboardingC
     if (!userId) return;
     const answers = toInsightsAnswers(getOnboardingWizardData());
     intelligenceApi.saveOnboardingInsightsAnswers(userId, answers).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // AI priming message that should be waiting in the Presence chat by the
+  // time this funnel reaches HomeScreen — moved here from the old Part One ->
+  // Part Two bridge screen (OnboardingLoadingScreen.tsx), which can't reliably
+  // count on an account existing yet. This screen always has a real,
+  // authenticated user_id (see the insights effect above), so it's grabbed
+  // from here instead. Fire-and-forget, same as before: it only needs to land
+  // before HomeScreen, which is still several screens away (Paywall/Wow/Wizard).
+  // Skipped for the needsPart2 cohort for the same reason as the insights
+  // effect — getOnboardingWizardData() would be empty, with nothing to
+  // reflect back.
+  useEffect(() => {
+    if (needsPart2) return;
+    const userId = authStateForInsights.pendingAuth?.user?.user_id ?? authStateForInsights.user?.user_id ?? '';
+    if (!userId) return;
+    const { preferredName, reflectiveAnswersSummary } = getOnboardingWizardData();
+    if (!reflectiveAnswersSummary) return;
+
+    // "[System] " tag keeps this internal priming turn out of the user-facing
+    // chat history — see HistoryTab's isSystemQuery()/SYSTEM_QUERY_PATTERN.
+    const prompt =
+      `[System] The user has just finished a short reflective check-in. Here's a summary of their ` +
+      `answers: ${reflectiveAnswersSummary}. Write a warm, brief personalised first message from Reviel ` +
+      `acknowledging this${preferredName ? `, addressing them as ${preferredName}` : ''}. Keep it to 2-3 ` +
+      `sentences. Be caring and present — no lists, no headers, no sign-off.`;
+
+    intelligenceApi.sendMessage(prompt, userId)
+      .then(({ data }) => { dispatch(seedWelcomeMessage(data)); })
+      .catch((err) => { console.warn('[PostOnboardingChat] AI priming request failed:', err); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

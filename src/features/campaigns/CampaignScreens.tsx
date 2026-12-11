@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Linking, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Linking, Share, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useRoute, type RouteProp } from '@react-navigation/native';
 import { CaretDown, CaretUp, Check } from 'phosphor-react-native';
 import {
-  SCENARIOS, NEW_CAMPAIGN_KINDS, METRIC_CAMPAIGNS, achievementText, commitmentText, metricDefinition, metricValue,
-  campaignDay, campaignFollowUp, eligibleOffer, readReady, summary, valueItems, type Campaign, type Scenario,
+  achievementText, commitmentText, metricDefinition, metricValue,
+  campaignDay, campaignFollowUp, eligibleOffer, readReady, summary, valueItems, type Campaign,
 } from '../../lib/campaigns';
 import { TactilePressable } from '../../components/TactilePressable';
 import { useCampaigns } from './useCampaigns';
@@ -18,7 +18,7 @@ import { PathQuestion, PeoplePaths, type PeoplePath } from './CampaignPeople';
 import { Choice, Eyebrow, Field, H, Loading, P, PillRow } from './CampaignKit';
 import {
   Btn, CampaignCard, CampaignPresenceBar, CampaignHistoryLink, CampaignGrowthTrophy, CampaignCompletedSeal, CampaignFrame,
-  CampaignDeleteAction, CampaignOutcome, ErrorLine, Glass, OfferPoster, ROUTES, go, goBack, outcomeOf, outcomeQuestion, s, useRun,
+  CampaignDeleteAction, CampaignOutcome, ErrorLine, Glass, OfferPoster, go, goBack, outcomeOf, outcomeQuestion, s, useRun,
 } from './CampaignSurfaces';
 import type { CampaignStackParamList } from '../../types/navigation';
 
@@ -55,191 +55,9 @@ function ValueList() {
   );
 }
 
-/* Testing moments: quiet rows, not a catalogue. */
-export const PREVIEW_GROUPS: { title: string; ids: Scenario[] }[] = [
-  { title: 'Getting started', ids: ['day3', 'early', 'insufficient', 'people', 'people-no-data', 'declined'] },
-  { title: 'During the week', ids: ['active', 'midweek', 'morning', 'wearable', 'voice', 'commitment', 'error'] },
-  { title: 'Reflection and growth', ids: ['read', 'incomplete', 'continuation', 'history'] },
-  { title: 'Account and sharing', ids: ['billing', 'cancel', 'repeat-cancel', 'sharing'] },
-];
-
-/** The two moments that matter most, one tap each: a fresh example, then Presence. */
-export const DIRECT_TRIGGERS: { id: Scenario; title: string; detail: string }[] = [
-  { id: 'day3', title: 'A little less late scrolling', detail: 'Starts on Presence' },
-  { id: 'people', title: 'Time for your people', detail: 'Starts on Presence' },
-];
-
-/** A small row used for test triggers. */
-export function TriggerRow({ title, detail, onPress, disabled, testID, loaded }: { title: string; detail?: string; onPress: () => void; disabled?: boolean; testID: string; loaded?: boolean }) {
-  return (
-    <TactilePressable depth="press" testID={testID} accessibilityRole="button" disabled={disabled}
-      accessibilityState={{ disabled: !!disabled }} accessibilityLabel={detail ? `${title}. ${detail}` : title}
-      onPress={onPress} style={[t.row, { borderColor: loaded ? CAMP.gold : CAMP.line, opacity: disabled ? 0.55 : 1 }]}>
-      <View style={{ flex: 1 }}>
-        <Text style={[t.itemTitle, { color: CAMP.indigo }]}>{title}</Text>
-        {detail ? <Text style={[s.body, { color: CAMP.muted, fontSize: 13, marginTop: 1 }]}>{detail}</Text> : null}
-      </View>
-      {loaded ? <Text style={[s.eyebrow, { color: CAMP.apricotInk }]}>Loaded</Text> : null}
-    </TactilePressable>
-  );
-}
-
-export function CampaignPreviewScreen() {
-  const { preview, scenario, ready, pending, loadScenario, exitPreview } = useCampaigns();
-  const { busy, message, run } = useRun();
-  const [more, setMore] = useState(false);
-  const lock = busy || pending || !ready;
-  const trigger = (id: Scenario) => run(() => loadScenario(id), () => go('/presence'));
-  const duringWeek = () => run(() => loadScenario('midweek'), () => go('/campaign-story'));
-  const open = (id: Scenario) => run(async () => {
-    // Voice and contact examples begin with a real choice, not an already-started fixture.
-    await loadScenario(id === 'voice' || id === 'commitment' ? 'people' : id);
-  }, () => {
-    const item = SCENARIOS.find(value => value.id === id)!;
-    go(item.route === 'offer' || id === 'voice' || id === 'commitment' ? '/presence'
-      : item.route === 'hub' ? '/patterns?tab=reflections' : ROUTES[item.route]);
-  });
-  return (
-    <CampaignFrame title="Campaign moments" testID="campaign-preview">
-      <P dim>Each starts fresh. Nothing is sent and your account is unchanged.</P>
-      <ErrorLine text={message} />
-      {!ready ? <View style={{ marginTop: 16 }}><Loading /></View> : <View style={{ gap: 8, marginTop: 16 }}>
-        {DIRECT_TRIGGERS.map(item => (
-          <TriggerRow key={item.id} testID={`trigger-${item.id}`} title={item.title} detail={item.detail} disabled={lock} onPress={() => trigger(item.id)} />
-        ))}
-        <Label>More campaigns</Label>
-        {NEW_CAMPAIGN_KINDS.map(kind => (
-          <TriggerRow key={kind} testID={`trigger-${kind === 'morning' ? 'morning-start' : kind}`} title={METRIC_CAMPAIGNS[kind].title}
-            detail={METRIC_CAMPAIGNS[kind].source} disabled={lock}
-            onPress={() => trigger(kind === 'morning' ? 'morning-start' : kind)} />
-        ))}
-        <Label>During the week</Label>
-        <TriggerRow testID="trigger-midweek" title="During a campaign" detail="See a week in progress" disabled={lock} onPress={duringWeek} />
-      </View>}
-      {ready ? <View style={{ marginTop: 14, alignSelf: 'flex-start' }}>
-        <Btn kind="quiet" testID="preview-more" expanded={more} label={more ? 'Hide more moments' : 'More moments'} onPress={() => setMore(v => !v)} />
-      </View> : null}
-      {ready && more ? PREVIEW_GROUPS.map(group => (
-        <View key={group.title}>
-          <Label>{group.title}</Label>
-          <View style={{ gap: 8 }}>
-            {group.ids.map(id => {
-              const item = SCENARIOS.find(x => x.id === id)!;
-              return <TriggerRow key={id} testID={`scenario-${id}`} title={item.title} detail={item.detail} disabled={lock}
-                loaded={preview && scenario === id} onPress={() => open(id)} />;
-            })}
-          </View>
-        </View>
-      )) : null}
-      {preview ? <View style={{ marginTop: 20 }}><Btn kind="glass" label="Start over" disabled={lock}
-        onPress={() => run(exitPreview, () => go('/presence', true))} /></View> : null}
-      {preview && more ? <Btn kind="quiet" label="Time controls" testID="campaign-time-controls" onPress={() => go('/campaign-preview-details')} /> : null}
-    </CampaignFrame>
-  );
-}
-
-const EXPLORE_SURFACES = [
-  { label: 'Presence', route: '/presence' },
-  { label: 'Reflections', route: '/patterns?tab=reflections' },
-  { label: 'Campaign offer', route: '/campaign-offer' },
-  { label: 'Your week', route: '/campaign-story' },
-  { label: 'Knows You', route: '/campaign-knows' },
-  { label: 'Past weeks', route: '/campaign-story?history=1' },
-  { label: 'Two-week review', route: '/campaign-billing' },
-  { label: 'Plan options', route: '/campaign-cancel' },
-  { label: 'Share a week', route: '/campaign-share' },
-];
-const SCENARIO_DESTINATIONS: Record<string, string> = {
-  offer: 'Campaign offer', story: 'Your week', knows: 'Knows You', history: 'Past weeks',
-  billing: 'Two-week review', cancel: 'Plan options', share: 'Share a week', hub: 'Reflections',
-};
-
-export function CampaignPreviewDetailsScreen() {
-  const { state, preview, scenario, ready, pending, error, act, loadScenario, exitPreview, refresh } = useCampaigns();
-  const { busy, message, run } = useRun();
-  const [showEvents, setShowEvents] = useState(false);
-  const [advanced, setAdvanced] = useState(false);
-  const lock = busy || pending;
-  const c = state?.campaign;
-  const selected = SCENARIOS.find(item => item.id === scenario);
-  const backToList = () => go('/campaign-preview', true);
-  return (
-    <CampaignFrame title="Moment details" testID="campaign-preview-details" onBack={backToList}>
-      {!ready ? <Loading /> : !preview || !selected ? <>
-        <H>Choose a moment first</H>
-        <View style={{ marginTop: 16 }}><Btn label="Choose a moment" onPress={backToList} /></View>
-      </> : <>
-      <H>{selected.title}</H>
-      <P dim>{selected.detail}</P>
-      <View style={{ marginTop: 18 }}>
-        <Btn label={`Open ${SCENARIO_DESTINATIONS[selected.route]}`} testID="scenario-open"
-          onPress={() => go(selected.route === 'hub' ? '/patterns?tab=reflections' : ROUTES[selected.route])} />
-      </View>
-      <ErrorLine text={message ?? error} />
-      {state ? (
-        <>
-          <View style={{ marginTop: 16, alignSelf: 'flex-start' }}>
-            <Btn kind="quiet" label={advanced ? 'Hide time controls' : 'Time controls'}
-              hint="Moves this example through time. Your phone clock is not changed."
-              testID="campaign-advanced-controls" expanded={advanced} onPress={() => setAdvanced(value => !value)} />
-          </View>
-          {advanced ? <>
-          <Glass style={{ marginTop: 8 }}>
-            <Text style={[t.itemTitle, { color: CAMP.indigo }]}>Day {state.day}, {formatCampaignTime(`${String(state.hour).padStart(2, '0')}:00`)}</Text>
-            <P dim>{c ? `${c.title}, ${c.status}` : 'No campaign'} · Kept {c?.kept.length ?? 0} · Offer {eligibleOffer(state) ? 'eligible' : 'not eligible'} · Read {readReady(state) ? 'ready' : 'not yet'}</P>
-            <View style={t.wrap}>
-              <Btn kind="glass" label="Day +1" disabled={lock} onPress={() => run(() => act({ type: 'advance', days: 1 }))} />
-              <Btn kind="glass" label="Day +7" disabled={lock} onPress={() => run(() => act({ type: 'advance', days: 7 }))} />
-              <Btn kind="glass" label="9:00 AM" disabled={lock} onPress={() => run(() => act({ type: 'setHour', hour: 9 }))} />
-              <Btn kind="glass" label="2:00 PM" disabled={lock} onPress={() => run(() => act({ type: 'setHour', hour: 14 }))} />
-              <Btn kind="glass" label="11:00 PM" disabled={lock} onPress={() => run(() => act({ type: 'setHour', hour: 23 }))} />
-            </View>
-            <Text style={[t.small, { color: CAMP.muted }]}>Billing time zone</Text>
-            <View style={t.wrap}>
-              {[['Lagos', 'Africa/Lagos'], ['Toronto', 'America/Toronto'], ['Los Angeles', 'America/Los_Angeles']].map(([label, timeZone]) => <Chip key={timeZone} label={label} on={state.timeZone === timeZone} onPress={() => run(() => act({ type: 'setTimeZone', timeZone }))} />)}
-            </View>
-            <Text style={[t.small, { color: CAMP.muted }]}>Billing provider</Text>
-            <View style={t.wrap}>
-              {(['apple', 'google', 'stripe'] as const).map(provider => <Chip key={provider} label={provider === 'apple' ? 'App Store' : provider === 'google' ? 'Google Play' : 'Stripe'} on={state.provider === provider} onPress={() => run(() => act({ type: 'setProvider', provider }))} />)}
-            </View>
-            {state.shareCreated ? <View style={{ marginTop: 12 }}><Btn kind="glass" label="Mark invitation opened" disabled={lock} onPress={() => run(() => act({ type: 'shareBegin' }))} /></View> : null}
-            <View style={t.wrap}>
-              <Btn kind="glass" label="Reset" disabled={lock} onPress={() => run(() => loadScenario(scenario))} />
-              <Btn kind="glass" label="Refresh" disabled={lock} onPress={() => run(refresh)} />
-              <Btn kind="quiet" label={showEvents ? 'Hide events' : 'Events'} onPress={() => setShowEvents(v => !v)} />
-            </View>
-            {showEvents ? <Text style={[t.mono, { color: CAMP.muted }]}>{state.events.length ? state.events.join('\n') : 'No events yet'}</Text> : null}
-          </Glass>
-          <Label>In this moment</Label>
-          <CampaignPresenceBar />
-          <CampaignCard />
-          {state.commitment ? <Glass style={{ marginTop: 10 }}>
-            <P>{state.commitment.text}</P>
-            <P dim>Reminder {new Date(state.commitment.remindAt).toLocaleString([], { timeZone: state.timeZone })}</P>
-            <View style={{ marginTop: 8 }}><Btn kind="glass" label="Deliver reminder" disabled={lock} onPress={() => run(() => act({ type: 'reminded' }))} /></View>
-          </Glass> : null}
-          <Label>Open a screen</Label>
-          <View style={{ gap: 8 }}>
-            {EXPLORE_SURFACES.map(item => (
-              <TriggerRow key={item.route} testID={`explore-${item.label}`} title={item.label} onPress={() => go(item.route)} />
-            ))}
-          </View>
-          </> : null}
-        </>
-      ) : null}
-      {c?.status === 'declined' && state.day - state.lastOfferDay >= 7 ? <View style={{ marginTop: 12 }}><Btn kind="glass" label="See a new offer" disabled={lock} onPress={() => run(() => act({ type: 'nextOffer' }), () => go('/campaign-offer'))} /></View> : null}
-      <View style={{ marginTop: 22, gap: 4 }}>
-        <Btn kind="glass" label="Choose another moment" disabled={lock} onPress={backToList} />
-        <Btn kind="quiet" label="Start over" disabled={lock} onPress={() => run(exitPreview, () => go('/presence', true))} />
-      </View>
-      </>}
-    </CampaignFrame>
-  );
-}
-
 /* Offer: the notification entry, funnelling into the same setup. */
 export function CampaignOfferScreen() {
-  const { state, ready, pending, act, preview } = useCampaigns();
+  const { state, ready, pending, act } = useCampaigns();
   const { busy, message, run } = useRun();
   const { height } = useWindowDimensions();
   const { top, bottom } = useSceneInsets();
@@ -252,7 +70,7 @@ export function CampaignOfferScreen() {
     <CampaignFrame title="This week" testID="campaign-offer">
       {!ready ? <Loading /> : !c || c.status !== 'offered' || !eligibleOffer(state) ? (
         <EmptyState title="Nothing right now" body={state?.serviceError ? 'Campaigns are unavailable at the moment. Reflections works as usual.' : c?.status === 'declined' ? 'You chose not this week. Nothing follows up on that.' : 'Something appears here only when there is enough to go on.'}
-          action={<Btn kind="glass" label="Done" onPress={() => goBack(preview)} />} />
+          action={<Btn kind="glass" label="Done" onPress={() => goBack()} />} />
       ) : (
         <OfferPoster c={c} minHeight={height - top - bottom - 140} lock={busy || pending} message={message}
           startTestID="offer-start" declineTestID="offer-decline"
@@ -390,7 +208,7 @@ function NightRow({ c }: { c: Campaign }) {
 
 /** Active weeks lead with progress; completed weeks lead with the written reflection. */
 function CampaignWeek({ campaign: c, archived }: { campaign: Campaign; archived: boolean }) {
-  const { state, preview, pending, act, commitGoal } = useCampaigns();
+  const { state, pending, act, commitGoal } = useCampaigns();
   const { busy, message, run } = useRun();
   const viewState = { ...state, campaign: c };
   const [editingGoal, setEditingGoal] = useState(false);
@@ -403,26 +221,6 @@ function CampaignWeek({ campaign: c, archived }: { campaign: Campaign; archived:
     const next = await act({ type: 'read' });
     if (next.campaign?.id !== c.id || !next.campaign.readViewed) throw new Error('This week could not be completed right now. Please try again.');
   }, () => setCelebrating(true));
-  const complete = () => {
-    if (!preview || archived) return;
-    if (c.status === 'read') { setCelebrating(true); return; }
-    run(async () => {
-      const next = await act({ type: 'completeExample' });
-      if (next.campaign?.id !== c.id || next.campaign.status !== 'read') throw new Error('This campaign could not be completed. Please try again.');
-    }, () => setCelebrating(true));
-  };
-  const halfway = () => {
-    if (!preview || archived || c.status !== 'active' || !c.goalConfirmed || c.startedDay == null) return;
-    const halfwayDay = c.startedDay + 4;
-    const days = halfwayDay - state.day;
-    if (days <= 0) return;
-    run(async () => {
-      const next = await act({ type: 'advance', days });
-      if (next.campaign?.id !== c.id || next.campaign.status !== 'active' || next.day !== halfwayDay) {
-        throw new Error('Your progress could not be updated. Please try again.');
-      }
-    }, () => setFrameKey(v => v + 1));
-  };
   const completionReady = !archived && c.status === 'active' && !!c.goalConfirmed && readReady(viewState) && !c.readViewed;
   useEffect(() => {
     if (!completionReady || pending || busy || completionAttempted.current) return;
@@ -446,7 +244,6 @@ function CampaignWeek({ campaign: c, archived }: { campaign: Campaign; archived:
   const day = campaignDay(viewState);
   const last = c.readings.length ? c.readings[c.readings.length - 1] : null;
   const average = c.readings.length ? Math.round(c.readings.reduce((total, reading) => total + reading.value, 0) / c.readings.length * 10) / 10 : null;
-  const canAdvanceHalfway = !done && !!c.goalConfirmed && c.startedDay != null && state.day < c.startedDay + 4;
   const cue = archived ? 'A past week' : done ? 'Week complete' : `Day ${day} of 7`;
   const reflectionPending = !archived && !done && readReady(viewState) && !c.readViewed;
 
@@ -529,7 +326,7 @@ function CampaignWeek({ campaign: c, archived }: { campaign: Campaign; archived:
         <View style={{ marginTop: 14 }}>
           {c.kind !== 'people' ? (<>
             {c.kind === 'reset' && !readReady(viewState) ? <View style={{ marginBottom: 12 }}><Btn label="Take a breathing pause" testID="campaign-open-breathing"
-              onPress={() => go(`/resources?start=breathing&from=campaign&campaign=${encodeURIComponent(c.id)}${preview ? '&example=1' : ''}`)} /></View> : null}
+              onPress={() => go(`/resources?start=breathing&from=campaign&campaign=${encodeURIComponent(c.id)}`)} /></View> : null}
             <Dock style={t.next}>
               <Text style={[s.body, { color: CAMP.indigo, flex: 1 }]}>{c.reminderTime ? `Daily reminder at ${formatCampaignTime(c.reminderTime)}` : c.setup ? 'At the moment you chose. No alarm.' : 'No reminder set'}</Text>
               {canEditGoal ? <Btn kind="quiet" label="Adjust" testID="campaign-adjust-goal" onPress={() => setEditingGoal(true)} /> : null}
@@ -537,11 +334,6 @@ function CampaignWeek({ campaign: c, archived }: { campaign: Campaign; archived:
           ) : <PeoplePaths />}
         </View>
       ) : null}
-
-      {preview && !archived ? <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 6, gap: 8 }}>
-        <View style={{ flex: 1 }}><Btn compact kind="quiet" label={done ? 'See the celebration again' : 'Complete campaign'} testID="campaign-complete" disabled={lock} onPress={complete} /></View>
-        {canAdvanceHalfway ? <View style={{ flex: 1 }}><Btn compact kind="quiet" label="Complete Halfway" testID="campaign-halfway" disabled={lock} onPress={halfway} /></View> : null}
-      </View> : null}
 
       <ErrorLine text={message} />
 
@@ -577,8 +369,7 @@ function ArtHeading({ kind, title, lede }: { kind?: string; title: string; lede?
 
 /* Knows You */
 export function CampaignKnowsScreen() {
-  const { ready, preview, state, act, pending } = useCampaigns();
-  const { run, busy, message } = useRun();
+  const { ready, state, pending } = useCampaigns();
   const connected = state.learning.some(item => item.id === 'connection-screen');
   return (
     <CampaignFrame title="Knows You" testID="campaign-knows">
@@ -588,9 +379,8 @@ export function CampaignKnowsScreen() {
       <Plate quiet><View style={{ padding: 16 }}>
         <P>Connecting screen time could help me understand how your evening phone use changes.</P>
         <View style={{ marginTop: 12 }}>
-          <Btn kind="glass" label={connected ? 'Screen time connected' : 'Connect screen time'} disabled={pending || busy || connected}
-            onPress={() => preview ? run(() => act({ type: 'connectPreview' })) : go('/settings/connect-detail')} />
-          <ErrorLine text={message} />
+          <Btn kind="glass" label={connected ? 'Screen time connected' : 'Connect screen time'} disabled={pending || connected}
+            onPress={() => go('/settings/connect-detail')} />
         </View>
       </View></Plate>
     </CampaignFrame>
@@ -599,7 +389,7 @@ export function CampaignKnowsScreen() {
 
 /* Billing */
 export function CampaignBillingScreen() {
-  const { state, ready, preview, act } = useCampaigns();
+  const { state, ready, act } = useCampaigns();
   const marked = useRef(false);
   const at = state?.billingAt;
   useEffect(() => {
@@ -614,7 +404,7 @@ export function CampaignBillingScreen() {
           : <P dim>Your billing date is not confirmed yet, so no date is shown.</P>}
         <P dim>You can change or cancel your plan any time in Subscription.</P>
         <View style={{ marginTop: 12, gap: 8 }}>
-          <Btn kind="glass" label="Manage plan" onPress={() => preview ? go('/campaign-cancel') : go('/settings/subscription')} />
+          <Btn kind="glass" label="Manage plan" onPress={() => go('/campaign-cancel')} />
         </View>
       </Glass>
     </CampaignFrame>
@@ -623,18 +413,26 @@ export function CampaignBillingScreen() {
 
 /* Cancellation */
 export function CampaignCancelScreen() {
-  const { state, ready, preview, pending, act } = useCampaigns();
+  const { state, ready, pending, act } = useCampaigns();
   const { busy, message, run } = useRun();
   const shownBefore = useRef<boolean | null>(null);
   if (ready && shownBefore.current === null) shownBefore.current = !!state?.saveOfferShown;
   const [step, setStep] = useState<'value' | 'offer' | 'done' | 'kept' | 'live'>('value');
   const lock = busy || pending;
-  const finish = () => preview ? run(() => act({ type: 'cancelFinish' }), () => setStep('done')) : setStep('live');
+  // `cancelFinish` really cancels (Stripe/Google), or — for an App Store
+  // subscription, which can't be cancelled from here — comes back with
+  // step "app_store" and nothing cancelled yet.
+  const finish = () => run(async () => {
+    const next = await act({ type: 'cancelFinish' });
+    setStep(next.step === 'app_store' ? 'live' : 'done');
+  });
   const cont = () => {
-    if (!preview) { setStep('live'); return; }
     if (shownBefore.current) return finish();
     run(() => act({ type: 'cancelContinue' }), () => { shownBefore.current = true; setStep('offer'); });
   };
+  const provider = state.cancel?.provider;
+  const providerLabel = provider === 'apple' ? 'the App Store' : provider === 'google' ? 'Google Play' : 'your subscription settings';
+  const manageUrl = state.cancel?.manageUrl ?? 'https://apps.apple.com/account/subscriptions';
   return (
     <CampaignFrame title="Cancel plan" testID="campaign-cancel">
       {!ready ? <Loading /> : step === 'value' ? (
@@ -664,12 +462,11 @@ export function CampaignCancelScreen() {
         <Glass><H>Your plan is cancelled</H><P dim>You can return to your subscription details whenever you need to.</P><View style={{ marginTop: 12 }}><Btn kind="glass" label="Done" onPress={() => go('/presence', true)} /></View></Glass>
       ) : (
         <Glass>
-          <H>Finish in your subscription</H>
-          <P dim>In app cancellation is not connected yet ({state?.provider ?? 'unconnected'} billing). Nothing has been cancelled. Use Subscription, or your App Store settings on iOS.</P>
+          <H>Finish in {providerLabel}</H>
+          <P dim>Nothing has been cancelled yet. Subscriptions bought through the App Store can only be cancelled there.</P>
           <ErrorLine text={message} />
           <View style={{ gap: 8, marginTop: 12 }}>
-            <Btn label="Manage App Store subscriptions" onPress={() => run(async () => { await Linking.openURL('https://apps.apple.com/account/subscriptions'); })} />
-            <Btn kind="glass" label="Manage Google Play subscriptions" onPress={() => run(async () => { await Linking.openURL('https://play.google.com/store/account/subscriptions'); })} />
+            <Btn label={`Open ${providerLabel}`} onPress={() => run(async () => { await Linking.openURL(manageUrl); })} />
             <Btn kind="quiet" label="Back to subscription details" onPress={() => go('/settings/subscription')} />
           </View>
         </Glass>
@@ -680,18 +477,23 @@ export function CampaignCancelScreen() {
 
 /* Sharing */
 export function CampaignShareScreen() {
-  const { state, ready, preview, pending, act } = useCampaigns();
+  const { state, ready, pending, act } = useCampaigns();
   const { busy, message, run } = useRun();
   const [note, setNote] = useState('');
   const [consent, setConsent] = useState(false);
   const c = state?.campaign;
-  const enabled = preview && !!state?.shareEnabled && !!c;
+  const enabled = !!state?.shareEnabled && !!c;
   const lock = busy || pending;
   const text = `I tried "${c?.title ?? 'a small week'}" with Reviel. Want to try the same week?${consent && note.trim() ? ` ${note.trim()}` : ''}`;
+  const sendInvite = (invite: { url: string; message: string }) => Share.share({ message: invite.message || text, url: invite.url });
+  const createInvite = () => run(async () => {
+    const next = await act({ type: 'shareCreate', note: note.trim() || undefined, includeNote: consent });
+    if (next.shareInvite) await sendInvite(next.shareInvite);
+  });
   return (
     <CampaignFrame title="Share a week" testID="campaign-share">
       {!ready ? <Loading /> : !enabled ? (
-        <Glass><H>Sharing is not available yet</H><P dim>It arrives in a later release. Nothing about your weeks is shared.</P></Glass>
+        <Glass><H>Sharing is not available yet</H><P dim>It opens once a week is underway. Nothing about your weeks is shared without you choosing to.</P></Glass>
       ) : (
         <>
           <ArtHeading kind="people" title="Exactly what they will see" />
@@ -700,11 +502,14 @@ export function CampaignShareScreen() {
           {note.trim() ? <View style={t.wrap}><PillRow><Chip label={consent ? 'Included in the message' : 'Include my line'} on={consent} onPress={() => setConsent(v => !v)} /></PillRow></View> : null}
           <ErrorLine text={message} />
           <View style={{ gap: 10, marginTop: 16 }}>
-            {!state.shareCreated ? <Btn label="Create invitation" disabled={lock} onPress={() => run(() => act({ type: 'shareCreate' }))} /> : (
+            {!state.shareCreated ? <Btn label="Create invitation" disabled={lock} onPress={createInvite} /> : (
               <Glass>
                 <Text style={[s.eyebrow, { color: CAMP.apricotInk }]}>Your invitation</Text>
                 <P>They will see the same week offer, with none of your numbers.</P>
                 <P dim>Status: {state.friendBegan ? 'They began this week. You each keep your own nights private.' : 'Not started yet.'}</P>
+                {state.shareInvite ? <View style={{ marginTop: 10 }}>
+                  <Btn kind="glass" label="Share again" disabled={lock} onPress={() => run(() => sendInvite(state.shareInvite!))} />
+                </View> : null}
               </Glass>
             )}
           </View>

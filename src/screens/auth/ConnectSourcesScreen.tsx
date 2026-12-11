@@ -141,7 +141,8 @@ export default function ConnectSourcesScreen({ onBack, onContinue }: ConnectSour
   const connectScreenTime = async () => {
     setScreenTimeBusy(true);
     try {
-      await saveScreenTimePrefs({ enabled: true, trackedApps: DEFAULT_TRACKED_APPS });
+      const prefs = await loadScreenTimePrefs();
+      await saveScreenTimePrefs({ ...prefs, enabled: true, trackedApps: DEFAULT_TRACKED_APPS });
       setScreenTimeOn(true);
     } finally {
       setScreenTimeBusy(false);

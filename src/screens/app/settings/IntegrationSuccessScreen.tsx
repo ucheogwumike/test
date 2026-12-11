@@ -7,7 +7,7 @@ import type { SettingsNavProps } from './types';
 import colors from '../../../constants/colors';
 import { CanelaText, Archivo } from '../../../constants/fonts';
 
-export default function IntegrationSuccessScreen({ navigate, goBack, params }: SettingsNavProps) {
+export default function IntegrationSuccessScreen({ navigate, close, params }: SettingsNavProps) {
   const title = (params?.title as string) ?? 'Connected';
   const desc  = (params?.desc  as string) ?? 'Your account has been connected.';
   // Calendar OAuth connects (Google/Outlook, multi-account) offer a loop back
@@ -18,6 +18,12 @@ export default function IntegrationSuccessScreen({ navigate, goBack, params }: S
   const connectAnother = () => {
     navigate('integration-detail', { service: 'calendar', autoConnectSource: source });
   };
+
+  // Both exits here are the deliberate end of the connect flow (not "go back
+  // one screen") — close all the way out to Presence rather than leaving the
+  // settings stack to unwind one tap at a time through Integration Detail ->
+  // Connected Services -> Settings.
+  const finish = () => close({ returnToPresence: true });
 
   return (
     <View style={styles.container}>
@@ -34,12 +40,12 @@ export default function IntegrationSuccessScreen({ navigate, goBack, params }: S
           <TouchableOpacity style={styles.doneBtn} onPress={connectAnother} activeOpacity={0.8}>
             <Text style={styles.doneBtnText}>Connect Another Account</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.secondaryBtn} onPress={goBack} activeOpacity={0.7}>
+          <TouchableOpacity style={styles.secondaryBtn} onPress={finish} activeOpacity={0.7}>
             <Text style={styles.secondaryBtnText}>Continue</Text>
           </TouchableOpacity>
         </View>
       ) : (
-        <TouchableOpacity style={styles.doneBtn} onPress={goBack} activeOpacity={0.8}>
+        <TouchableOpacity style={styles.doneBtn} onPress={finish} activeOpacity={0.8}>
           <Text style={styles.doneBtnText}>Done</Text>
         </TouchableOpacity>
       )}

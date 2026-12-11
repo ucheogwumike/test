@@ -1,3 +1,4 @@
+import { AppState } from 'react-native';
 import * as BackgroundTask from 'expo-background-task';
 import * as TaskManager from 'expo-task-manager';
 import { sendPresenceCheckIn } from '../services/presence';
@@ -85,6 +86,36 @@ export async function unregisterPresenceTask(): Promise<void> {
   } catch (e: any) {
     console.log(`${TAG} unregister failed:`, e?.message ?? e);
   }
+}
+
+/** Floor on how often a foreground reopen will retry — matches the OS's own
+ * minimum interval, so this can't out-pace the schedule it's filling gaps in. */
+const FOREGROUND_RETRY_COOLDOWN_MS = MINIMUM_INTERVAL_MINUTES * 60 * 1000;
+
+let lastForegroundAttempt = 0;
+
+/**
+ * Retries the check-in the moment the app comes back to the foreground.
+ *
+ * This covers the gap the background task itself can't: Android often wakes
+ * it while network access for backgrounded apps is still cut off, so the
+ * POST never reaches the server for that hour (see services/presence.ts's
+ * isBackgroundTask requests, and reportApiFailure in lib/sentry.ts, which
+ * knows not to treat that as an incident). The restriction lifts as soon as
+ * the app is foreground again, so reopening is the cheapest moment to pick
+ * the hour back up — an ordinary foreground sync, not a special case.
+ */
+export function startPresenceForegroundRetry(): () => void {
+  const sub = AppState.addEventListener('change', (state) => {
+    if (state !== 'active') return;
+    const now = Date.now();
+    if (now - lastForegroundAttempt < FOREGROUND_RETRY_COOLDOWN_MS) return;
+    lastForegroundAttempt = now;
+    sendPresenceCheckIn({ interval: 'hourly', source: 'foreground_retry' }).catch((e: any) => {
+      console.log(`${TAG} foreground retry failed:`, e?.message ?? e);
+    });
+  });
+  return () => sub.remove();
 }
 
 /**

@@ -310,8 +310,8 @@ export interface AppleCalendarEventPayload {
 }
 
 export const appleCalendarApi = {
-  sync: (events: AppleCalendarEventPayload[]) =>
-    apiClient.post<ApiEnvelope>('/api/account/v2/connect/apple/calendar/sync', { events }),
+  sync: (events: AppleCalendarEventPayload[], config?: AxiosRequestConfig) =>
+    apiClient.post<ApiEnvelope>('/api/account/v2/connect/apple/calendar/sync', { events }, config),
 
   getStatus: () =>
     apiClient.get<ApiEnvelope<{ is_connected: boolean }>>('/api/account/v2/connect/apple/calendar/status'),

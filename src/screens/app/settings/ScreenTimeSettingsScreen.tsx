@@ -13,6 +13,17 @@ import {
   saveScreenTimePrefs,
   DEFAULT_TRACKED_APPS,
 } from '../../../lib/screenTimePrefs';
+import {
+  DeviceActivitySelectionSheetView,
+  DeviceActivitySelectionEvent,
+  describeIOSSelection,
+  isIOSActivityAvailable,
+  isIOSAuthorized,
+  pollAuthorizationStatus,
+  requestIOSAuthorization,
+  startIOSMonitoring,
+  stopIOSMonitoring,
+} from '../../../lib/deviceActivity';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { syncIntegrationMeta } from '../../../store/slices/authSlice';
 import colors from '../../../constants/colors';
@@ -30,6 +41,8 @@ export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
   const [hasPermission, setHasPerm] = useState(false);
   const [apps, setApps]             = useState<AppInfo[]>([]);
   const [loadingApps, setLoading]   = useState(false);
+  const [showPicker, setShowPicker] = useState(false);
+  const [iosSelectionMeta, setIosSelectionMeta] = useState({ applicationCount: 0, categoryCount: 0 });
   const awaitingPerm                = useRef(false);
   const [modal, setModal] = useState<{
     visible: boolean; title: string; message: string; buttons: ModalButton[];
@@ -37,16 +50,26 @@ export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
   const closeModal = () => setModal(m => ({ ...m, visible: false }));
 
   const isAndroid = Platform.OS === 'android';
+  const isIOS = Platform.OS === 'ios';
   // Samsung's Settings app ignores the package: deep-link data we pass and
   // always opens the full Usage access app list instead of jumping straight
   // to Reviel's toggle — warn the user so they know to look for it.
   const isSamsung = Platform.OS === 'android' && Platform.constants.Manufacturer?.toLowerCase() === 'samsung';
 
   // ── Load persisted prefs once ──────────────────────────────────────────────
-  useEffect(() => { loadScreenTimePrefs().then(setPrefs); }, []);
+  useEffect(() => {
+    loadScreenTimePrefs().then(p => {
+      setPrefs(p);
+      if (isIOS) setIosSelectionMeta(describeIOSSelection(p.iosFeedSelection));
+    });
+  }, [isIOS]);
 
-  // ── Permission + installed-app list ────────────────────────────────────────
+  // ── Permission + installed-app list (Android) / authorization (iOS) ────────
   const syncPermissionAndApps = useCallback(async () => {
+    if (isIOS) {
+      setHasPerm(isIOSAuthorized());
+      return;
+    }
     if (!isAndroid) return;
     try {
       const ScreenTime = (await import('expo-screen-time')).default;
@@ -63,7 +86,7 @@ export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
     } finally {
       setLoading(false);
     }
-  }, [isAndroid, apps.length]);
+  }, [isAndroid, isIOS, apps.length]);
 
   useEffect(() => { syncPermissionAndApps(); }, [syncPermissionAndApps]);
 
@@ -89,6 +112,7 @@ export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
     update({ ...prefs, enabled: value });
     dispatch(syncIntegrationMeta({ screen_time: { connected: value } }));
     if (value && !hasPermission) requestPermission();
+    if (!value && isIOS) stopIOSMonitoring();
   };
 
   const openUsageAccessSettings = async () => {
@@ -101,7 +125,20 @@ export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
     }
   };
 
+  const requestIOSPermission = async () => {
+    if (!isIOSActivityAvailable()) return;
+    try {
+      await requestIOSAuthorization();
+      await pollAuthorizationStatus();
+      setHasPerm(isIOSAuthorized());
+    } catch {}
+  };
+
   const requestPermission = () => {
+    if (isIOS) {
+      requestIOSPermission();
+      return;
+    }
     if (!isSamsung) {
       openUsageAccessSettings();
       return;
@@ -116,6 +153,19 @@ export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
         { label: 'Cancel', cancel: true },
         { label: 'Open Settings', onPress: openUsageAccessSettings },
       ],
+    });
+  };
+
+  // ── iOS app picker ──────────────────────────────────────────────────────────
+  const onIOSSelectionChange = (e: { nativeEvent: DeviceActivitySelectionEvent }) => {
+    setShowPicker(false);
+    const selection = e.nativeEvent.familyActivitySelection;
+    if (!prefs || !selection) return;
+    startIOSMonitoring(selection);
+    update({ ...prefs, iosFeedSelection: selection });
+    setIosSelectionMeta({
+      applicationCount: e.nativeEvent.applicationCount,
+      categoryCount: e.nativeEvent.categoryCount,
     });
   };
 
@@ -169,11 +219,11 @@ export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
           patterns. This stays on your device unless you choose to share it.
         </Text>
 
-        {!isAndroid ? (
+        {!isAndroid && !isIOS ? (
           <View style={styles.notice}>
             <DeviceMobile size={18} color={colors.frostText} weight="regular" />
             <Text style={styles.noticeText}>
-              Screen time tracking is only available on Android right now.
+              Screen time tracking isn't available on this device.
             </Text>
           </View>
         ) : (
@@ -192,20 +242,69 @@ export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
               />
             </View>
 
+            {isIOS && prefs.enabled && (
+              <View style={styles.notice}>
+                <DeviceMobile size={18} color={colors.frostText} weight="regular" />
+                <Text style={styles.noticeText}>
+                  On iPhone, Apple only tells Reviel when your time in these apps crosses a
+                  handful of fixed points (5, 10, 15 minutes, and so on) — never the exact
+                  minute, and never which app. Numbers below are close estimates, not totals,
+                  and your "usual" builds up over the next few days as you use your phone.
+                </Text>
+              </View>
+            )}
+
             {prefs.enabled && !hasPermission && (
               <TouchableOpacity style={styles.permCard} onPress={requestPermission} activeOpacity={0.85}>
                 <LockKey size={18} color={colors.paper} weight="regular" />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.permTitle}>Permission needed</Text>
                   <Text style={styles.permSub}>
-                    Grant usage access so Reviel can read app activity.
+                    {isIOS
+                      ? 'Allow Screen Time access so Reviel can watch for late-night use and doomscrolling.'
+                      : 'Grant usage access so Reviel can read app activity.'}
                   </Text>
                 </View>
-                <Text style={styles.permAction}>Grant</Text>
+                <Text style={styles.permAction}>{isIOS ? 'Allow' : 'Grant'}</Text>
               </TouchableOpacity>
             )}
 
-            {prefs.enabled && hasPermission && (
+            {isIOS && prefs.enabled && hasPermission && (
+              <>
+                <View style={styles.sectionHead}>
+                  <View>
+                    <Text style={styles.sectionTitle}>Doomscrolling apps</Text>
+                    <Text style={styles.sectionSub}>
+                      {prefs.iosFeedSelection
+                        ? `${iosSelectionMeta.applicationCount + iosSelectionMeta.categoryCount} selected · time in these feeds counts toward doomscrolling`
+                        : 'Choose the apps that count toward doomscrolling'}
+                    </Text>
+                  </View>
+                </View>
+
+                <TouchableOpacity style={styles.permCard} onPress={() => setShowPicker(true)} activeOpacity={0.85}>
+                  <SquaresFour size={18} color={colors.paper} weight="regular" />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.permTitle}>{prefs.iosFeedSelection ? 'Change apps' : 'Choose apps'}</Text>
+                    <Text style={styles.permSub}>Opens Apple's own app &amp; category picker</Text>
+                  </View>
+                  <Text style={styles.permAction}>{prefs.iosFeedSelection ? 'Edit' : 'Choose'}</Text>
+                </TouchableOpacity>
+
+                {showPicker && (
+                  <DeviceActivitySelectionSheetView
+                    style={{ position: 'absolute', width: 0, height: 0 }}
+                    familyActivitySelection={prefs.iosFeedSelection}
+                    headerText="Doomscrolling apps"
+                    footerText="Time in these apps and categories counts toward late-night use and doomscrolling."
+                    onSelectionChange={onIOSSelectionChange}
+                    onDismissRequest={() => setShowPicker(false)}
+                  />
+                )}
+              </>
+            )}
+
+            {isAndroid && prefs.enabled && hasPermission && (
               <>
                 <View style={styles.sectionHead}>
                   <View>

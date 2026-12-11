@@ -196,7 +196,7 @@ export function PeoplePaths() {
           <Text style={[p.plan, { color: CAMP.indigo }]}>{state.noteKept ? 'A voice note, kept privately.' : noteReceived ? 'A voice note has arrived.' : 'A voice from someone you trust'}</Text>
           {!state.noteKept ? <View style={{ marginTop: 12, gap: 4 }}>
             {noteReceived ? <Btn label="Keep the note" testID="people-keep-note" disabled={lock} onPress={() => run(keepReceivedNote)} /> : null}
-            <Btn kind={noteReceived ? 'glass' : 'primary'} label={state.noteInvited ? 'Open voice notes' : 'Invite someone'} testID="people-invite" disabled={lock} onPress={() => run(invitePerson)} />
+            <Btn kind={noteReceived ? 'glass' : 'primary'} label={state.noteInvited ? 'Share voice note' : 'Invite someone'} testID="people-invite" disabled={lock} onPress={() => run(invitePerson)} />
           </View> : null}
         </Plate>
       ) : editing ? (

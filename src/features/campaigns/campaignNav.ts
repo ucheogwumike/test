@@ -9,7 +9,7 @@ type CampaignScreen = keyof CampaignStackParamList;
 
 const CAMPAIGN_SCREEN_NAMES = new Set<CampaignScreen>([
   'CampaignOffer', 'CampaignStory', 'CampaignKnows', 'CampaignBilling',
-  'CampaignCancel', 'CampaignShare', 'CampaignPreview', 'CampaignPreviewDetails',
+  'CampaignCancel', 'CampaignShare', 'CampaignShareInvite',
 ]);
 
 /**
@@ -38,8 +38,7 @@ function campaignScreenFor(path: string): { screen: CampaignScreen; params?: Rec
     case '/campaign-billing': return { screen: 'CampaignBilling' };
     case '/campaign-cancel': return { screen: 'CampaignCancel' };
     case '/campaign-share': return { screen: 'CampaignShare' };
-    case '/campaign-preview': return { screen: 'CampaignPreview' };
-    case '/campaign-preview-details': return { screen: 'CampaignPreviewDetails' };
+    case '/campaign-share-invite': return { screen: 'CampaignShareInvite', params: hasParams ? params : undefined };
     default: return null;
   }
 }
@@ -87,7 +86,7 @@ export function go(path: string, replace = false) {
   }
 }
 
-export function goBack(_preview: boolean) {
+export function goBack() {
   if (navigationRef.isReady() && navigationRef.canGoBack()) { navigationRef.goBack(); return; }
   exitToHome('Presence');
 }

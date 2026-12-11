@@ -1,94 +1,92 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
+import axios from 'axios';
 import {
-  initialState as freshCampaignState, scenarioState, transition, validState,
-  type CampaignAction, type CampaignState, type CampaignSetup, type Scenario,
+  initialState as freshCampaignState, validState,
+  type CampaignAction, type CampaignState, type CampaignSetup,
 } from '../../lib/campaigns';
-import { campaignStore } from '../../lib/campaignStore';
+import type { LiveCampaignState } from '../../types/campaigns';
+import { campaignsApi } from '../../api/campaigns';
 import { cancelCampaignReminders, scheduleCampaignReminder, scheduleGoalReminders } from '../../lib/campaigns/campaignNotifications';
 
 /**
  * Campaign feature state — ported from the Replit export's CampaignContext.tsx,
  * re-architected as a Redux slice (this app has no React Context for feature
- * state; everything else lives in slices) and persisted locally via
- * campaignStore instead of a live `/api/campaigns/state` + `/api/campaigns/action`
- * backend, which does not exist yet for this app.
- *
- * The export drew a hard line between a persisted "live" campaign (real
- * backend, real reminders) and an ephemeral "preview" one (local fixtures
- * only, used for QA/demo). Since there is no live backend to persist
- * against, this slice *is* that preview mode, made permanent: `transition`
- * always runs with `preview = true`, so every demo-only action (advance,
- * setHour, completeExample, cancelFinish, shareCreate, …) works, and
- * `loadScenario` is simply how a fresh example campaign gets loaded. Device
- * reminders (campaignNotifications.ts) are real, on-device functionality
- * independent of any backend, so they are not stubbed — committing a goal or
- * a commitment schedules an actual local notification.
+ * state; everything else lives in slices). All state is read from and
+ * written to the server (`/api/campaign/v2/*`, see src/api/campaigns.ts).
  */
 
+/** What `campaignAct` resolves to: the fresh state, plus — cancelFinish
+ * only — the server's one-off `step`/`manageUrl`/`endsAt` from the action
+ * response itself (not part of GET /state). */
+type CampaignActResult = CampaignState & Partial<LiveCampaignState> & {
+  step?: 'done' | 'app_store'; manageUrl?: string; endsAt?: string;
+};
+
 function errorMessage(error: unknown, fallback = 'That change could not be saved. Please try again.') {
+  if (axios.isAxiosError(error)) return error.response?.data?.message ?? fallback;
   return error instanceof Error && error.message ? error.message : fallback;
 }
 
 interface CampaignSliceState {
-  data: CampaignState | null;
-  scenario: Scenario;
+  data: (CampaignState & Partial<LiveCampaignState>) | null;
   ready: boolean;
   pending: boolean;
   error: string | null;
 }
 
 const initialSliceState: CampaignSliceState = {
-  data: null, scenario: 'day3', ready: false, pending: false, error: null,
+  data: null, ready: false, pending: false, error: null,
 };
 
 // ─── Thunks ───────────────────────────────────────────────────────────────────
 
-/** Loads the persisted campaign state, or starts fresh (no campaign offered yet). */
-export const hydrateCampaign = createAsyncThunk<CampaignState>(
+async function fetchLiveState(): Promise<LiveCampaignState> {
+  const { data } = await campaignsApi.getState();
+  if (!data.data) throw new Error(data.message || 'Campaigns are unavailable right now.');
+  return data.data;
+}
+
+/** Loads the real account's campaign state from the server. Used on first
+ * load and whenever the app returns to the foreground. On a hard failure
+ * this falls back to a plain CampaignState with serviceError set — screens
+ * already know to show their "campaigns are unavailable" copy for that, and
+ * none of them read the server-only extras without optional chaining. */
+export const hydrateCampaign = createAsyncThunk<CampaignState & Partial<LiveCampaignState>>(
   'campaign/hydrate',
   async () => {
-    const saved = await campaignStore.get();
-    return saved ?? freshCampaignState();
-  },
-);
-
-/** Loads one of the example scenarios — the "Try a campaign" entry points on
- * the Patterns screen, and the full scenario picker, both go through this. */
-export const loadScenario = createAsyncThunk<{ scenario: Scenario; state: CampaignState }, Scenario>(
-  'campaign/loadScenario',
-  async (id) => {
-    const state = scenarioState(id);
-    await campaignStore.save(state);
-    return { scenario: id, state };
-  },
-);
-
-/** Generic state transition — mirrors CampaignContext's `act()`. */
-export const campaignAct = createAsyncThunk<CampaignState, CampaignAction>(
-  'campaign/act',
-  async (action, { getState, rejectWithValue }) => {
-    const current = (getState() as { campaign: CampaignSliceState }).campaign.data ?? freshCampaignState();
-    const next = transition(current, action, true);
     try {
-      await campaignStore.save(next);
-      return next;
+      return await fetchLiveState();
+    } catch {
+      return { ...freshCampaignState(), serviceError: true };
+    }
+  },
+);
+
+/** Generic state transition — mirrors CampaignContext's `act()`, against the
+ * server. */
+export const campaignAct = createAsyncThunk<
+  CampaignActResult, CampaignAction, { rejectValue: string }
+>(
+  'campaign/act',
+  async (action, { dispatch, rejectWithValue }) => {
+    try {
+      const { data: result } = await campaignsApi.action(action);
+      if (!result.success) return rejectWithValue(result.message || 'That change could not be saved. Please try again.');
+      const state = result.data ?? await fetchLiveState();
+      return { ...state, step: result.step, manageUrl: result.manageUrl, endsAt: result.endsAt };
     } catch (cause) {
+      // 404 (stale campaign_id) / 409 (the server's own rules refuse it right
+      // now) both mean: don't retry, just show the truth again — refetch so
+      // the UI snaps back in sync, but still surface the error message.
+      const status = axios.isAxiosError(cause) ? cause.response?.status : undefined;
+      if (status === 404 || status === 409) dispatch(hydrateCampaign());
       return rejectWithValue(errorMessage(cause));
     }
   },
 );
 
-export const resetCampaign = createAsyncThunk<CampaignState>(
-  'campaign/reset',
-  async () => {
-    const state = freshCampaignState();
-    await campaignStore.save(state);
-    return state;
-  },
-);
-
 export const deleteCampaign = createAsyncThunk<
-  CampaignState, { campaignId: string }, { rejectValue: string }
+  CampaignActResult, { campaignId: string }, { rejectValue: string }
 >(
   'campaign/delete',
   async ({ campaignId }, { getState, dispatch, rejectWithValue }) => {
@@ -115,7 +113,7 @@ export const deleteCampaign = createAsyncThunk<
 );
 
 export const commitGoal = createAsyncThunk<
-  CampaignState,
+  CampaignActResult,
   { target: number; reminderTime: string | null; starting: boolean; setup?: CampaignSetup },
   { rejectValue: string }
 >(
@@ -139,7 +137,7 @@ export const commitGoal = createAsyncThunk<
 );
 
 export const scheduleCommitment = createAsyncThunk<
-  CampaignState, { text: string; dueAt: string; remindAt: string }, { rejectValue: string }
+  CampaignActResult, { text: string; dueAt: string; remindAt: string }, { rejectValue: string }
 >(
   'campaign/scheduleCommitment',
   async ({ text, dueAt, remindAt }, { dispatch, rejectWithValue }) => {
@@ -170,28 +168,23 @@ const campaignSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      .addCase(hydrateCampaign.fulfilled, (s, a: PayloadAction<CampaignState>) => { s.data = a.payload; s.ready = true; })
-      .addCase(loadScenario.pending, (s) => { s.pending = true; s.error = null; })
-      .addCase(loadScenario.fulfilled, (s, a) => { s.pending = false; s.data = a.payload.state; s.scenario = a.payload.scenario; s.ready = true; })
-      .addCase(loadScenario.rejected, (s, a) => { s.pending = false; s.error = errorMessage(a.error); })
-
-      .addCase(resetCampaign.fulfilled, (s, a) => { s.data = a.payload; s.ready = true; })
+      .addCase(hydrateCampaign.fulfilled, (s, a: PayloadAction<CampaignState & Partial<LiveCampaignState>>) => { s.data = a.payload; s.ready = true; })
 
       .addCase(campaignAct.pending, (s) => { s.pending = true; s.error = null; })
       .addCase(campaignAct.fulfilled, (s, a) => { s.pending = false; s.data = a.payload; })
-      .addCase(campaignAct.rejected, (s, a) => { s.pending = false; s.error = (a.payload as string) ?? errorMessage(a.error); })
+      .addCase(campaignAct.rejected, (s, a) => { s.pending = false; s.error = a.payload ?? errorMessage(a.error); })
 
       .addCase(deleteCampaign.pending, (s) => { s.pending = true; s.error = null; })
       .addCase(deleteCampaign.fulfilled, (s, a) => { s.pending = false; s.data = a.payload; })
-      .addCase(deleteCampaign.rejected, (s, a) => { s.pending = false; s.error = (a.payload as string) ?? errorMessage(a.error); })
+      .addCase(deleteCampaign.rejected, (s, a) => { s.pending = false; s.error = a.payload ?? errorMessage(a.error); })
 
       .addCase(commitGoal.pending, (s) => { s.pending = true; s.error = null; })
       .addCase(commitGoal.fulfilled, (s, a) => { s.pending = false; s.data = a.payload; })
-      .addCase(commitGoal.rejected, (s, a) => { s.pending = false; s.error = (a.payload as string) ?? errorMessage(a.error); })
+      .addCase(commitGoal.rejected, (s, a) => { s.pending = false; s.error = a.payload ?? errorMessage(a.error); })
 
       .addCase(scheduleCommitment.pending, (s) => { s.pending = true; s.error = null; })
       .addCase(scheduleCommitment.fulfilled, (s, a) => { s.pending = false; s.data = a.payload; })
-      .addCase(scheduleCommitment.rejected, (s, a) => { s.pending = false; s.error = (a.payload as string) ?? errorMessage(a.error); });
+      .addCase(scheduleCommitment.rejected, (s, a) => { s.pending = false; s.error = a.payload ?? errorMessage(a.error); });
   },
 });
 

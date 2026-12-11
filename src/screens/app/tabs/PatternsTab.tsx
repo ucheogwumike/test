@@ -580,7 +580,10 @@ Rules: max 4 insights, only include insights for signals provided, no generic we
     ...(weather.weatherSignal ? [{ name: 'Weather', detail: 'Temperature and local UV index', status: 'Connected', Icon: SunHorizon }] : []),
     ...(activeMusicProvider ? [{ name: 'Music', detail: 'Listening context, kept separate from daily core signals', status: 'Connected', Icon: MusicNotes }] : []),
   ];
-  const allSourcesConnected = healthConnected && calendarConnected && spotifyConnected && (screenTimeConnected || Platform.OS !== 'android');
+  // Screen Time now has a real implementation on both mobile platforms, so
+  // both have to actually connect it; only non-mobile (web) still bypasses.
+  const allSourcesConnected = healthConnected && calendarConnected && spotifyConnected
+    && (screenTimeConnected || (Platform.OS !== 'android' && Platform.OS !== 'ios'));
 
   const music = (() => {
     const body = 'Listening can add context to your reflections. It is not a score or one of today’s core signals.';
@@ -629,18 +632,21 @@ Rules: max 4 insights, only include insights for signals provided, no generic we
             whether any signals have loaded yet — campaigns don't depend on
             connected data sources, so they shouldn't be hidden behind the
             "still learning" placeholder below. */}
-        {/* <View style={styles.campaignEntryWrap}>
+        <View style={styles.campaignEntryWrap}>
           <CampaignEntry />
-        </View> */}
+        </View>
 
-        {/* Screen time permission banner (Android only, shown until granted) */}
+        {/* Screen time permission banner, shown until granted (Android: usage
+            access in system Settings; iOS: Screen Time/Family Controls authorization) */}
         {screenTime.supported && screenTime.enabled && !screenTime.hasPermission && (
           <TouchableOpacity style={styles.permissionBanner} onPress={goConnect} activeOpacity={0.8}>
             <DeviceMobile size={18} color={colors.paper} weight="regular" />
             <View style={styles.permissionBannerBody}>
               <Text style={styles.permissionBannerTitle}>Screen Time signals are off</Text>
               <Text style={styles.permissionBannerSub}>
-                Go to your phone's Settings {'>'} Apps {'>'} Special access {'>'} Usage access, then enable it for Reviel
+                {Platform.OS === 'ios'
+                  ? 'Open Screen Time settings and allow access so Reviel can watch for late-night use and doomscrolling'
+                  : "Go to your phone's Settings > Apps > Special access > Usage access, then enable it for Reviel"}
               </Text>
             </View>
             <CaretRight size={16} color={colors.frostText} weight="bold" />

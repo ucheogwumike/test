@@ -11,8 +11,8 @@ export type CampaignStackParamList = {
   CampaignBilling: undefined;
   CampaignCancel: undefined;
   CampaignShare: undefined;
-  CampaignPreview: undefined;
-  CampaignPreviewDetails: undefined;
+  // A friend's shared-week link (`/w/<token>`) — `t` is that token.
+  CampaignShareInvite: { t: string } | undefined;
 };
 
 export type AuthStackParamList = {
@@ -36,7 +36,7 @@ export type AuthStackParamList = {
   // The Part One -> Part Two transition screen. Reached unconditionally after
   // a successful signup/verification (regardless of entry point), and from
   // OnboardingChatScreen's finish().
-  OnboardingLoading: { headline?: string; reflection?: string } | undefined;
+  OnboardingLoading: undefined;
   // The old registration-stat questionnaire (name, profession, state, energy,
   // hardest hours, reach-out contact), shown before the paywall. Submits
   // straight to /v2/user/setup and stashes its answers via

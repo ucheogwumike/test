@@ -26,7 +26,7 @@ import {
   addFirebaseNotificationOpenedListener,
   NotificationTapData,
 } from '../services/notifications';
-import { registerPresenceTask, unregisterPresenceTask } from '../tasks/presenceTask';
+import { registerPresenceTask, unregisterPresenceTask, startPresenceForegroundRetry } from '../tasks/presenceTask';
 import { notificationsApi } from '../api/account';
 import { setPendingDeepLink } from '../store/slices/notificationsSlice';
 import { posthogClient } from '../lib/analytics/posthog';
@@ -234,11 +234,18 @@ export default function RootNavigator() {
 
   // Same gate for the background presence check-in: only once there's a real
   // session to send under. On sign-out the task is torn down rather than left
-  // to wake up hourly and find no token (see src/tasks/presenceTask.ts).
+  // to wake up hourly and find no token (see src/tasks/presenceTask.ts). The
+  // foreground retry rides along with it, so it's also only listening while
+  // there's a session to check in under.
   useEffect(() => {
     if (isHydrating) return;
-    if (token && setupComplete === true) registerPresenceTask();
-    else if (!token) unregisterPresenceTask();
+    if (!token) {
+      unregisterPresenceTask();
+      return;
+    }
+    if (setupComplete !== true) return;
+    registerPresenceTask();
+    return startPresenceForegroundRetry();
   }, [token, setupComplete, isHydrating]);
 
   // Route notification taps: cold-start launch (getLastNotificationResponseAsync) plus taps
@@ -264,6 +271,16 @@ export default function RootNavigator() {
   useEffect(() => {
     const lastHandledRef = { current: null as string | null };
     const handleTap = (data: NotificationTapData) => {
+      // Campaign pushes carry `type: "campaign"` + `ref_id`, but aren't one of
+      // the chat-reveal categories below — HomeScreen re-fetches campaign
+      // state and opens whatever its fresh `notification_type` points to.
+      if (data.type === 'campaign') {
+        const dedupeKey = `campaign:${data.ref_id}`;
+        if (lastHandledRef.current === dedupeKey) return;
+        lastHandledRef.current = dedupeKey;
+        dispatch(setPendingDeepLink({ kind: 'campaign' }));
+        return;
+      }
       if (!data.ref_id || !data.type || !NOTIFICATION_CATEGORIES.has(data.type as NotificationCategory)) {
         // A tap we can't route anywhere — the user tapped a push and nothing
         // happened, which otherwise has zero visibility.
@@ -445,6 +462,21 @@ export default function RootNavigator() {
         } else {
           console.warn('[DeepLink] reset-password link matched but had no token param:', url);
         }
+      } else if (
+        // A friend's shared-week link: /w/<token>, same reviel:// + verified-domain
+        // acceptance as the reset-password branch above. Resolve is public, so this
+        // is stashed the same way regardless of whether anyone is signed in yet —
+        // HomeScreen (signed-in only) is what actually consumes it, same as every
+        // other pendingDeepLink kind, so a brand-new recipient just sees it once
+        // they finish signing up.
+        (url.startsWith('reviel://') ||
+          url.startsWith('https://server.reviel.app') ||
+          url.startsWith('https://development.reviel.app')) &&
+        /\/w\/[^/?#]+/.test(url)
+      ) {
+        const token = url.match(/\/w\/([^/?#]+)/)?.[1];
+        if (token) dispatch(setPendingDeepLink({ kind: 'shareInvite', token: decodeURIComponent(token) }));
+        else console.warn('[DeepLink] share link matched but had no token:', url);
       } else {
         console.log('[DeepLink] unhandled URL:', url);
       }

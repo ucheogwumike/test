@@ -2,13 +2,6 @@ import React, { useEffect, useRef, useCallback } from 'react';
 import { ScrollView, View, StyleSheet, Animated, Easing } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-// TODO(backend): re-enable once there's an anonymous-start API contract —
-// this screen can now be reached before any account exists (straight from
-// CarryWelcomeScreen), so the AI priming call below is commented out.
-// import { useAppDispatch } from '../../hooks/useAppDispatch';
-// import { useAppSelector } from '../../hooks/useAppSelector';
-// import { seedWelcomeMessage } from '../../store/slices/intelligenceSlice';
-// import { intelligenceApi } from '../../api/intelligence';
 import NeedHelpButton from '../../components/onboarding/NeedHelpButton';
 import { WeekCalendar } from '../../components/onboarding/WeekCalendar';
 import { Cta, Rise, s as k, T } from '../../components/onboarding/kit';
@@ -18,14 +11,17 @@ import colors from '../../constants/colors';
 
 // Transition screen shown right after Part One (OnboardingChatScreen) — reskinned
 // to match the Replit onboarding's "bridge" chapter-transition (same copy/visuals:
-// WeekCalendar, "Let's learn about your week."), while keeping this screen's own
-// side effect: an AI priming message sent in the background using the reflection
-// Part One just generated (consumed by HomeScreen once the person reaches it,
-// several screens later). Part Two (PostOnboardingChatScreen) is next.
+// WeekCalendar, "Let's learn about your week."). Part Two (PostOnboardingChatScreen)
+// is next.
+//
+// Used to also fire the AI priming message that seeds the Presence chat's
+// welcome message — moved to PostOnboardingChatScreen instead (see its
+// effect using getOnboardingWizardData()), because this screen can be
+// reached before an account reliably exists (e.g. mid-funnel from
+// CarryWelcomeScreen for some paths), while Part Two always has a real,
+// authenticated user_id by the time it mounts.
 
-export default function OnboardingLoadingScreen({ navigation, route: _route }: OnboardingLoadingScreenProps) {
-  // route.params (headline/reflection) fed the AI priming call below — unused
-  // for now while that call is commented out. See TODO(backend) at the top.
+export default function OnboardingLoadingScreen({ navigation }: OnboardingLoadingScreenProps) {
   const insets = useSafeAreaInsets();
 
   const { stepCompleted } = useOnboardingStepTracking(
@@ -37,28 +33,6 @@ export default function OnboardingLoadingScreen({ navigation, route: _route }: O
   useEffect(() => {
     Animated.timing(containerOpacity, { toValue: 1, duration: 900, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
   }, []);
-
-  // Fire-and-forget: the welcome message just needs to land before the user
-  // reaches the home screen, which is now several screens away (paywall flow).
-  // We don't know their name yet here (collected in Part One, not surfaced on
-  // this screen), so this leans on what was just reflected back to them.
-  //
-  // TODO(backend): re-enable once this screen's reachable-pre-signup state has
-  // a real API contract.
-  // useEffect(() => {
-  //   // "[System] " tag keeps this internal priming turn out of the user-facing
-  //   // chat history — see HistoryTab's isSystemQuery()/SYSTEM_QUERY_PATTERN.
-  //   const { headline, reflection } = route.params;
-  //   const prompt =
-  //     `[System] The user has just finished a short reflective check-in. Here's what was ` +
-  //     `reflected back to them: "${headline} ${reflection}". Write a warm, brief personalised ` +
-  //     `first message from Reviel acknowledging this, without using their name (not known yet). ` +
-  //     `Keep it to 2-3 sentences. Be caring and present — no lists, no headers, no sign-off.`;
-  //
-  //   intelligenceApi.sendMessage(prompt, userId)
-  //     .then(({ data }) => { dispatch(seedWelcomeMessage(data)); })
-  //     .catch((err) => { console.warn('[OnboardingLoading] AI priming request failed:', err); });
-  // }, []);
 
   const handleStart = useCallback(() => { stepCompleted(); navigation.navigate('PostOnboardingChat'); }, [navigation, stepCompleted]);
   const goNeedHelp = useCallback(() => navigation.navigate('Help'), [navigation]);

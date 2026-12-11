@@ -15,6 +15,16 @@ const SENTRY_PROJECT = process.env.SENTRY_PROJECT || 'reviel';
 // for. Only an actual `production` EAS build should keep the strict default.
 const IS_PRODUCTION_BUILD = process.env.EAS_BUILD_PROFILE === 'production';
 
+// react-native-device-activity (iOS doomscrolling/night-usage monitoring, see
+// src/lib/deviceActivity.ts) needs this to generate its DeviceActivityMonitor/
+// Shield extension targets at prebuild time and to share data with them via
+// an App Group. The team ID matches ios/reviel.xcodeproj's DEVELOPMENT_TEAM —
+// it has to, since the main app and every extension target must share one
+// team to share an App Group. Both are env-overridable for other signing
+// teams (e.g. CI) without editing this file.
+const APPLE_TEAM_ID = process.env.APPLE_TEAM_ID || '7N88T78Q4W';
+const SCREEN_TIME_APP_GROUP = process.env.SCREEN_TIME_APP_GROUP || 'group.com.reviel.ios.screentime';
+
 const { withAndroidManifest, withMainActivity, withAppBuildGradle, withProjectBuildGradle, withDangerousMod, withPodfileProperties } = require('@expo/config-plugins');
 
 // Permissions that plugins inject but Reviel does not use.
@@ -560,6 +570,11 @@ module.exports = {
       supportsTablet: true,
       bundleIdentifier: 'com.reviel.ios',
       buildNumber: '23',
+      // @bacons/apple-targets (used by react-native-device-activity's config
+      // plugin to generate the extension targets below) reads this directly
+      // off the Expo config to sign them — separate from the appleTeamId
+      // plugin option further down, which only feeds the App Group.
+      appleTeamId: APPLE_TEAM_ID,
       googleServicesFile: './GoogleService-Info.plist',
       usesAppleSignIn: true,
       config: {
@@ -665,6 +680,9 @@ module.exports = {
             { scheme: 'https', host: 'development.reviel.app', pathPrefix: '/auth/bridge' },
             { scheme: 'https', host: 'server.reviel.app', pathPrefix: '/apple/authentication' },
             { scheme: 'https', host: 'development.reviel.app', pathPrefix: '/apple/authentication' },
+            // A friend's shared-week link (see navigation/index.tsx's handleDeepLink).
+            { scheme: 'https', host: 'server.reviel.app', pathPrefix: '/w' },
+            { scheme: 'https', host: 'development.reviel.app', pathPrefix: '/w' },
           ],
           category: ['BROWSABLE', 'DEFAULT'],
         },
@@ -674,6 +692,27 @@ module.exports = {
       favicon: './assets/favicon.png',
     },
     plugins: [
+      [
+        'expo-build-properties',
+        {
+          // react-native-device-activity's extension targets require 15.1;
+          // the main app's own podspecs (e.g. ExpoScreenTime) already pin to
+          // it, so this just makes the project-wide minimum match.
+          ios: { deploymentTarget: '15.1' },
+        },
+      ],
+      [
+        'react-native-device-activity',
+        {
+          appleTeamId: APPLE_TEAM_ID,
+          appGroup: SCREEN_TIME_APP_GROUP,
+          // false so our deploymentTarget override in each targets/*/expo-
+          // target.config.js (15.1, not @bacons/apple-targets' 18.0 default)
+          // survives the next `expo prebuild` instead of being overwritten
+          // back to the library's unmodified copies.
+          copyToTargetFolder: false,
+        },
+      ],
       [
         '@sentry/react-native/expo',
         {

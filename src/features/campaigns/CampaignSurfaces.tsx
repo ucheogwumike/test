@@ -27,12 +27,6 @@ export { ORB, ErrorLine, go, goBack };
  *   Presence/other screens to surface them too.
  */
 
-export const ROUTES: Record<string, string> = {
-  offer: '/campaign-offer', story: '/campaign-story', knows: '/campaign-knows',
-  billing: '/campaign-billing', cancel: '/campaign-cancel', share: '/campaign-share', hub: '/campaign-preview',
-  history: '/campaign-story?history=1',
-};
-
 const native = Platform.OS !== 'web';
 
 /** Runs a context action once at a time and surfaces a local message on failure. */
@@ -416,7 +410,7 @@ export const OFFER_DELAY_MS = 2500;
  * timer.
  */
 export function CampaignEntryPrompt() {
-  const { state, ready, act, pending, preview, scenario } = useCampaigns();
+  const { state, ready, act, pending } = useCampaigns();
   const { busy, message, run } = useRun();
   const [focused, setFocused] = useState(false);
   const [active, setActive] = useState(AppState.currentState === 'active');
@@ -429,7 +423,7 @@ export function CampaignEntryPrompt() {
   }, []);
   const c = state?.campaign;
   const due = ready && focused && active && !!state && eligibleOffer(state) && !state.offerSeen;
-  const key = c ? `${preview ? `preview:${scenario}` : 'live'}:${c.id}` : null;
+  const key = c ? c.id : null;
   useEffect(() => {
     if (!due || !key) return;
     const timer = setTimeout(() => setShownFor(key), OFFER_DELAY_MS);

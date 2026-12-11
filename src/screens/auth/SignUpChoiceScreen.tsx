@@ -55,9 +55,12 @@ export default function SignUpChoiceScreen({ navigation }: SignUpChoiceScreenPro
   const [termsAccepted, setTermsAccepted] = useState(false);
 
   // Reached from OnboardingChatScreen's finish() (end of Part One) — read
-  // once so a later re-render doesn't lose it. Reached any other way (e.g.
-  // SignIn's "create account" link), this stays false and the screen below
-  // renders its plain "Create your Reviel account" copy.
+  // once so a later re-render doesn't lose it. Every path into this screen
+  // now runs Part One first (see SignInScreen's "Create One" link, which
+  // routes through CarryWelcome/OnboardingChat rather than straight here),
+  // so this should always read true in practice; it stays false only if
+  // this screen is ever reached some other way, in which case it falls back
+  // to the plain "Create your Reviel account" copy below.
   const [fromOnboarding] = useState(() => takeFromOnboarding());
   const wizardData = fromOnboarding ? getOnboardingWizardData() : null;
   const readingLine = wizardData

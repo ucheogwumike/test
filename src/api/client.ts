@@ -10,6 +10,12 @@ declare module 'axios' {
      * real user session, where signing out would just be a side effect that
      * stomps unrelated UI state (see authSlice.ts's finishPendingDeletion). */
     skipAuthHandler?: boolean;
+    /** Set on requests made from the headless presence check-in (see
+     * services/presence.ts). Android routinely cuts a backgrounded app's
+     * network access between the OS waking the task and the request landing,
+     * so a "no response" there is expected traffic, not an incident — see
+     * reportApiFailure in lib/sentry.ts, which reads this to skip reporting. */
+    isBackgroundTask?: boolean;
   }
 }
 

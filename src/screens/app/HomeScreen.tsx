@@ -21,6 +21,8 @@ import { useThemeGlassSurface } from '../../hooks/useThemeGlassSurface';
 import { sendMessage, startChatSession } from '../../store/slices/intelligenceSlice';
 import { completeTour } from '../../store/slices/authSlice';
 import { clearPendingDeepLink, fetchNotificationReveal } from '../../store/slices/notificationsSlice';
+import { hydrateCampaign } from '../../store/slices/campaignSlice';
+import { go as goToCampaign } from '../../features/campaigns/campaignNav';
 import { parseNotificationReveal } from '../../utils/notificationMessage';
 import BroadcastingOrb from '../../components/BroadcastingOrb';
 import { buildPerspectiveFollowupMessage, type PerspectiveAnswers } from '../../constants/regulation';
@@ -206,6 +208,18 @@ export default function HomeScreen() {
       setActiveTab('Presence');
       setSettingsInitialScreen(pendingDeepLink.screen);
       setSettingsOpen(true);
+    } else if (pendingDeepLink.kind === 'campaign') {
+      setActiveTab('Presence');
+      dispatch(hydrateCampaign()).unwrap().then((state) => {
+        const nt = state.notification_type;
+        if (!nt || nt === 'none') return;
+        if (nt === 'trial_day_13') goToCampaign('/campaign-billing');
+        else if (nt.endsWith('_offer')) goToCampaign('/campaign-offer');
+        else if (nt.endsWith('_week_ready') || nt === 'people_note_arrived') goToCampaign('/campaign-story');
+      }).catch(() => {});
+    } else if (pendingDeepLink.kind === 'shareInvite') {
+      setActiveTab('Presence');
+      goToCampaign(`/campaign-share-invite?t=${encodeURIComponent(pendingDeepLink.token)}`);
     } else {
       setActiveTab('Presence');
       const { ref_id, fallbackMessage } = pendingDeepLink;
@@ -420,7 +434,15 @@ export default function HomeScreen() {
 
       <SettingsNavigator
         visible={settingsOpen}
-        onClose={() => { setSettingsOpen(false); setSettingsInitialScreen(undefined); }}
+        onClose={(opts) => {
+          setSettingsOpen(false);
+          setSettingsInitialScreen(undefined);
+          // Set specifically from IntegrationSuccessScreen's Done/Continue —
+          // settings may have been opened from another tab (e.g. Patterns'
+          // "Connect" prompt), but a freshly-connected integration belongs
+          // on Presence regardless of where the flow started.
+          if (opts?.returnToPresence) setActiveTab('Presence');
+        }}
         initialScreen={settingsInitialScreen}
       />
 

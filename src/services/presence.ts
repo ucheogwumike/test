@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import * as Network from 'expo-network';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { presenceApi, appleCalendarApi, spotifyApi, weatherApi, calendarsAggregatorApi } from '../api/account';
 import { secureStore } from '../utils/secureStore';
@@ -54,6 +55,12 @@ const GATHER_BUDGET_MS = 25_000;
 /** The POST itself gets its own, more generous budget — having collected the
  * data, it's worth waiting a bit longer to actually deliver it. */
 const SEND_TIMEOUT_MS = 20_000;
+
+/** Tags every request this file makes as coming from the headless check-in,
+ * so reportApiFailure (lib/sentry.ts) knows a "no response" here is Android
+ * cutting background network access, not an incident — see the client.ts
+ * type doc for isBackgroundTask. */
+const BG_REQUEST = { isBackgroundTask: true } as const;
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -193,7 +200,7 @@ async function collectCalendar(sources: CalendarSource[]): Promise<CalendarReadi
     const appleCalendar = await attempt('apple calendar module', () => import('./appleCalendar'));
     if (appleCalendar) {
       const events = await attempt('apple calendar events', () => appleCalendar.readEvents());
-      if (events) await attempt('apple calendar sync', () => appleCalendarApi.sync(events));
+      if (events) await attempt('apple calendar sync', () => appleCalendarApi.sync(events, BG_REQUEST));
     }
   }
 
@@ -203,7 +210,7 @@ async function collectCalendar(sources: CalendarSource[]): Promise<CalendarReadi
   // window, so widen it to [today, tomorrow] and filter client-side — same
   // workaround as integrationsSlice's fetchTodayAfterHours.
   const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-  const opts = { timeout: GATHER_TIMEOUT_MS };
+  const opts = { timeout: GATHER_TIMEOUT_MS, ...BG_REQUEST };
 
   // One aggregator call per signal — the backend already merges + de-dupes
   // across every connected provider AND every account within a provider
@@ -308,9 +315,9 @@ export async function buildPresenceSnapshot(
     // Cached weather deliberately, not a fresh reading: a live fix needs
     // location, and foreground-only permission (all this app ever requests)
     // gives nothing while backgrounded. The cached value needs no permission.
-    attempt('weather', () => weatherApi.getCached({ timeout: GATHER_TIMEOUT_MS })),
+    attempt('weather', () => weatherApi.getCached({ timeout: GATHER_TIMEOUT_MS, ...BG_REQUEST })),
     spotifyConnected
-      ? attempt('spotify', () => spotifyApi.getListeningData({ timeout: GATHER_TIMEOUT_MS }))
+      ? attempt('spotify', () => spotifyApi.getListeningData({ timeout: GATHER_TIMEOUT_MS, ...BG_REQUEST }))
       : Promise.resolve(null),
   ]);
 
@@ -415,6 +422,13 @@ export type PresenceCheckInOutcome =
   | { status: 'sent'; count: number }
   /** No session on this device — nothing to send, and nothing to retry. */
   | { status: 'skipped'; reason: 'no-session' }
+  /** Device-level connectivity was confirmed absent before any call went out
+   * — skipped rather than attempted, so this hour costs nothing and reports
+   * nothing. The app-level restriction Android applies to backgrounded apps
+   * can't be seen this way (the device itself still has a network), so a
+   * "sent" attempt can still legitimately fail with no response; that case
+   * is handled by isBackgroundTask on the requests themselves, not here. */
+  | { status: 'skipped'; reason: 'no-network' }
   | { status: 'failed'; reason: string };
 
 /**
@@ -438,6 +452,16 @@ export async function sendPresenceCheckIn(
     return { status: 'skipped', reason: 'no-session' };
   }
 
+  // Cheap check before spending the gather budget on calls that would just
+  // time out. `isInternetReachable` is only trusted when it's definitively
+  // false — `undefined` means the OS hasn't told us either way, and skipping
+  // on that would drop check-ins that could have gone through fine.
+  const netState = await attempt('network state', () => Network.getNetworkStateAsync());
+  if (netState?.isInternetReachable === false) {
+    console.log(`${TAG} no network — skipping check-in`);
+    return { status: 'skipped', reason: 'no-network' };
+  }
+
   try {
     const payload = await buildPresenceSnapshot(interval, source);
 
@@ -445,6 +469,7 @@ export async function sendPresenceCheckIn(
       headers: { Authorization: `Bearer ${token}` },
       timeout: SEND_TIMEOUT_MS,
       skipAuthHandler: true,
+      ...BG_REQUEST,
     });
 
     const result = data.data as PresenceSaveResult | undefined;

@@ -25,6 +25,7 @@ import { registerRootComponent } from 'expo';
 // the task has to be defined here — before registerRootComponent — or the OS
 // wakes the app to run a task that isn't defined yet.
 import './src/tasks/presenceTask';
+import './src/tasks/screenTimeIOSTask';
 
 import App from './App';
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Mirrors this repo's committed tree (HEAD) into the mobileApp/ subdirectory
-# of the Reviel-Technologies- monorepo, on a dedicated branch there, as a
-# local commit. Never pushes — review and push that branch yourself.
+# of the Reviel-Technologies-Inc/Reviel monorepo, directly on Development,
+# then pulls and pushes that branch to origin. Fully automatic — nothing to
+# review or push by hand.
 #
 # Run manually, or let the post-commit hook (scripts/install-sync-hook.sh)
 # fire it after every commit here.
@@ -17,10 +18,11 @@ set -euo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR GIT_PREFIX 2>/dev/null || true
 
 SRC="${SYNC_SRC:-/Users/ucheogwumike/Documents/test-v2}"
-DST_REPO_ROOT="${SYNC_DST_REPO_ROOT:-/Users/ucheogwumike/Documents/Reviel-Technologies-}"
+DST_REPO_ROOT="${SYNC_DST_REPO_ROOT:-/Users/ucheogwumike/Documents/Reviel}"
 DST_SUBDIR="${SYNC_DST_SUBDIR:-mobileApp}"
-DST_BRANCH="${SYNC_DST_BRANCH:-mobile-production}"
+DST_BRANCH="${SYNC_DST_BRANCH:-Development}"
 DST_BASE_BRANCH="${SYNC_DST_BASE_BRANCH:-Development}"
+DST_REMOTE="${SYNC_DST_REMOTE:-origin}"
 
 DST="$DST_REPO_ROOT/$DST_SUBDIR"
 
@@ -66,6 +68,18 @@ do_sync() {
     git -C "$DST_REPO_ROOT" checkout -q -b "$DST_BRANCH" "$DST_BASE_BRANCH"
   fi
 
+  # Pick up anyone else's commits on this branch first, so our mirror commit
+  # lands on top of the latest — avoids a non-fast-forward surprise at push
+  # time below.
+  git -C "$DST_REPO_ROOT" fetch -q "$DST_REMOTE" "$DST_BRANCH" || true
+  if git -C "$DST_REPO_ROOT" show-ref --verify --quiet "refs/remotes/$DST_REMOTE/$DST_BRANCH"; then
+    if ! git -C "$DST_REPO_ROOT" merge -q --no-edit "$DST_REMOTE/$DST_BRANCH"; then
+      git -C "$DST_REPO_ROOT" merge --abort 2>/dev/null || true
+      log "merge conflict pulling $DST_REMOTE/$DST_BRANCH — needs manual resolution, not retrying"
+      return 2
+    fi
+  fi
+
   # Make sure mobileApp/ itself has no unrelated work in progress that this
   # would clobber — other parts of the monorepo (e.g. server/) are fine.
   if [ -n "$(git -C "$DST_REPO_ROOT" status --porcelain -- "$DST_SUBDIR")" ]; then
@@ -108,18 +122,28 @@ do_sync() {
 $SRC_SUBJECT
 
 Mirrored from ucheogwumike/test branch '$SRC_BRANCH' commit $SRC_SHA.
-Local commit only — not pushed.
 
 Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 
+  if ! git -C "$DST_REPO_ROOT" push -q "$DST_REMOTE" "$DST_BRANCH"; then
+    log "push to $DST_REMOTE/$DST_BRANCH failed (likely raced with another push) — will retry"
+    return 1
+  fi
+
   echo "$SRC_SHA" > "$LAST_SYNCED_FILE"
-  log "synced $SRC_SHORT -> $DST_BRANCH ($(git -C "$DST_REPO_ROOT" rev-parse --short HEAD)), committed locally (not pushed)"
+  log "synced $SRC_SHORT -> $DST_BRANCH ($(git -C "$DST_REPO_ROOT" rev-parse --short HEAD)), pushed to $DST_REMOTE/$DST_BRANCH"
 }
 
 ATTEMPTS=3
 for attempt in $(seq 1 "$ATTEMPTS"); do
-  if do_sync; then
+  status=0
+  do_sync || status=$?
+  if [ "$status" -eq 0 ]; then
     exit 0
+  fi
+  if [ "$status" -eq 2 ]; then
+    log "sync failed, needs manual resolution (not retrying)"
+    exit 2
   fi
   if [ "$attempt" -lt "$ATTEMPTS" ]; then
     log "attempt $attempt/$ATTEMPTS failed, retrying in 2s..."

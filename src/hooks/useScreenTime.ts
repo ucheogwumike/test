@@ -2,7 +2,13 @@ import { useState, useEffect, useCallback } from 'react';
 import { Platform } from 'react-native';
 import { screenTimeApi } from '../api/account';
 import { addLocalDays, median, startOfLocalDay } from '../utils/dates';
-import { loadScreenTimePrefs, subscribeScreenTimePrefs } from '../lib/screenTimePrefs';
+import { loadScreenTimePrefs, saveScreenTimePrefs, subscribeScreenTimePrefs } from '../lib/screenTimePrefs';
+import {
+  getIOSTodayPeaks, getIOSUsual, isIOSActivityAvailable, isIOSAuthorized,
+  recordIOSHistory, requestIOSAuthorization, startIOSMonitoring, stopIOSMonitoring,
+  subscribeIOSActivity, pollAuthorizationStatus,
+} from '../lib/deviceActivity';
+import { registerScreenTimeIOSTask, unregisterScreenTimeIOSTask } from '../tasks/screenTimeIOSTask';
 
 export interface AppUsageMinutes {
   packageName: string;
@@ -28,7 +34,7 @@ const HISTORY_DAYS = 7;
 const MIN_USUAL_DAYS = 3;
 
 export interface ScreenTimeData {
-  supported: boolean;       // Android only — iOS always false
+  supported: boolean;       // this platform has an implementation at all
   enabled: boolean;         // user opted in via settings
   hasPermission: boolean;
   totalMinutes: number | null;        // app foreground time
@@ -121,19 +127,76 @@ async function computeUsual(ScreenTime: ScreenTimeModule, feedApps: string[]): P
   }
 }
 
+// iOS can only ever see the apps the user picked in the FamilyActivityPicker
+// (src/screens/app/settings/ScreenTimeSettingsScreen.tsx), never the whole
+// device, so totalMinutes/screenOnMinutes/unlockCount/topApps stay null —
+// Apple gives no API for them to a third-party app at all. Every number
+// here is a coarse threshold step, not a measured minute (see
+// src/lib/deviceActivity.ts for why).
+async function fetchIOS(prefs: Awaited<ReturnType<typeof loadScreenTimePrefs>>): Promise<ScreenTimeData> {
+  const hasPermission = isIOSAuthorized();
+  if (!hasPermission || !prefs.iosFeedSelection) {
+    return { ...EMPTY, supported: true, enabled: true, hasPermission };
+  }
+
+  await recordIOSHistory();
+  const peaks = getIOSTodayPeaks();
+  const usualRaw = await getIOSUsual();
+  const usual: ScreenTimeUsual | null = usualRaw ? { totalMinutes: 0, ...usualRaw } : null;
+
+  const episodes = peaks.dayEpisodes;
+  const doomscrollingMinutes = peaks.dayMinutes;
+  const doomscrollingScore = Math.min(100, Math.round(episodes * 20 + doomscrollingMinutes * 1.5));
+
+  const data: ScreenTimeData = {
+    ...EMPTY,
+    supported: true,
+    enabled: true,
+    hasPermission: true,
+    lateNightMinutes: peaks.nightMinutes,
+    doomscrollingEpisodes: episodes,
+    doomscrollingMinutes,
+    doomscrollingScore,
+    usual,
+    isLoading: false,
+  };
+
+  screenTimeApi.save({
+    total_screen_time_ms: 0,
+    late_night_usage_ms: peaks.nightMinutes * 60_000,
+    doomscrolling_sessions: episodes,
+  }).catch(() => {});
+
+  return data;
+}
+
 export function useScreenTime(): ScreenTimeData & {
   requestPermission: () => void;
   refresh: () => Promise<void>;
+  /** iOS only: persists the FamilyActivityPicker selection and (re)starts monitoring against it. */
+  confirmIOSSelection: (selection: string) => Promise<void>;
 } {
   const [state, setState] = useState<ScreenTimeData>(EMPTY);
 
   const fetch = useCallback(async () => {
-    if (Platform.OS !== 'android') return;
+    if (Platform.OS !== 'android' && Platform.OS !== 'ios') return;
 
     const prefs = await loadScreenTimePrefs();
     if (!prefs.enabled) {
       // User has opted out — don't touch usage stats or sync anything.
+      if (Platform.OS === 'ios') { stopIOSMonitoring(); unregisterScreenTimeIOSTask(); }
       setState({ ...EMPTY, supported: true, enabled: false });
+      return;
+    }
+
+    if (Platform.OS === 'ios') {
+      setState(s => ({ ...s, isLoading: true }));
+      try {
+        if (prefs.iosFeedSelection) registerScreenTimeIOSTask();
+        setState(await fetchIOS(prefs));
+      } catch {
+        setState(s => ({ ...s, supported: false, isLoading: false }));
+      }
       return;
     }
 
@@ -190,7 +253,21 @@ export function useScreenTime(): ScreenTimeData & {
   // Re-fetch whenever the user changes their screen-time prefs elsewhere.
   useEffect(() => subscribeScreenTimePrefs(() => { fetch(); }), [fetch]);
 
+  // The only time Apple tells JS anything is a live DeviceActivityMonitor
+  // callback while the app is open — catch it and refresh right away instead
+  // of waiting for the next manual refresh or background-task run.
+  useEffect(() => subscribeIOSActivity(() => { fetch(); }), [fetch]);
+
   const requestPermission = useCallback(async () => {
+    if (Platform.OS === 'ios') {
+      if (!isIOSActivityAvailable()) return;
+      try {
+        await requestIOSAuthorization();
+        await pollAuthorizationStatus();
+        fetch();
+      } catch {}
+      return;
+    }
     if (Platform.OS !== 'android') return;
     try {
       const ScreenTime = (await import('expo-screen-time')).default;
@@ -200,5 +277,14 @@ export function useScreenTime(): ScreenTimeData & {
     } catch {}
   }, [fetch]);
 
-  return { ...state, requestPermission, refresh: fetch };
+  const confirmIOSSelection = useCallback(async (selection: string) => {
+    if (Platform.OS !== 'ios') return;
+    await startIOSMonitoring(selection);
+    const prefs = await loadScreenTimePrefs();
+    // Triggers the subscribeScreenTimePrefs listener above, which re-fetches
+    // and (since iosFeedSelection is now set) registers the background task.
+    await saveScreenTimePrefs({ ...prefs, iosFeedSelection: selection });
+  }, []);
+
+  return { ...state, requestPermission, refresh: fetch, confirmIOSSelection };
 }

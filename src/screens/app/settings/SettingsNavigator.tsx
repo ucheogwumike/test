@@ -25,7 +25,9 @@ interface StackEntry {
 
 interface Props {
   visible: boolean;
-  onClose: () => void;
+  // returnToPresence is forwarded from SettingsNavProps.close — see
+  // HomeScreen's usage, which switches the active tab only when it's set.
+  onClose: (opts?: { returnToPresence?: boolean }) => void;
   initialScreen?: SettingsScreenName;
 }
 
@@ -57,12 +59,12 @@ export default function SettingsNavigator({ visible, onClose, initialScreen }: P
     setStack(prev => prev.slice(0, -1));
   };
 
-  const handleClose = () => {
+  const handleClose = (opts?: { returnToPresence?: boolean }) => {
     setStack([{ screen: 'main' }]);
-    onClose();
+    onClose(opts);
   };
 
-  const navProps: SettingsNavProps = { navigate, goBack, params: current.params };
+  const navProps: SettingsNavProps = { navigate, goBack, close: handleClose, params: current.params };
 
   const renderScreen = () => {
     switch (current.screen) {
@@ -89,7 +91,7 @@ export default function SettingsNavigator({ visible, onClose, initialScreen }: P
       visible={visible}
       animationType="slide"
       presentationStyle="fullScreen"
-      onRequestClose={handleClose}
+      onRequestClose={() => handleClose()}
     >
       <View style={styles.root}>
         <AppBackground />

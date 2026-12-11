@@ -137,7 +137,7 @@ export function SceneFrame({ title, children, testID, scroll = true, onBack, rig
         </ScrollView>
       ) : <View style={[{ flex: 1 }, content]}><View style={[sc.column, { flex: 1 }]}><ErrorLine text={error} />{children}</View></View>}
       <View style={[sc.header, { paddingTop: top + 6 }]} pointerEvents="box-none">
-        <RoundButton label={`Go back from ${title}`} testID={`${testID ?? 'campaign'}-back`} onPress={onBack ?? (() => goBack(true))}>
+        <RoundButton label={`Go back from ${title}`} testID={`${testID ?? 'campaign'}-back`} onPress={onBack ?? (() => goBack())}>
           <ArrowLeft size={16} color={CAMP.indigo} weight="bold" />
         </RoundButton>
         <Text numberOfLines={1} style={sc.headerTitle}>{title}</Text>

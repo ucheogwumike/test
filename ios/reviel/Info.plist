@@ -100,6 +100,8 @@
     <string>Reviel uses this to measure how you found the app and improve it — it does not identify you to advertisers.</string>
     <key>RCTNewArchEnabled</key>
     <true/>
+    <key>REACT_NATIVE_DEVICE_ACTIVITY_APP_GROUP</key>
+    <string>$(REACT_NATIVE_DEVICE_ACTIVITY_APP_GROUP)</string>
     <key>SKAdNetworkItems</key>
     <array>
       <dict>

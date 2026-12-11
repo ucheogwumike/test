@@ -405,9 +405,17 @@ const handleGoogleSignIn = async () => {
           </TouchableOpacity>
         )}
 
-        {/* Create account link */}
+        {/* Create account link — routes through CarryWelcome/OnboardingChat
+            (same entry WelcomeScreen's own "Get started" uses), not straight
+            to SignUpChoice. Every account is meant to pass through Part One
+            before it exists: SetupNavigator's post-signup routing (see
+            navigation/index.tsx) assumes that already happened and sends
+            everyone with no Part 2 requirement straight into Part Two, so a
+            shortcut to SignUpChoice from here would let someone create an
+            account having skipped Part One, then land in Part Two with none
+            of its answers. */}
         <TouchableOpacity
-          onPress={() => navigation.navigate("SignUpChoice")}
+          onPress={() => navigation.navigate("CarryWelcome")}
           style={styles.createRow}
         >
           <Text style={styles.createText}>

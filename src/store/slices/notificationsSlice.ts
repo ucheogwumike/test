@@ -17,7 +17,15 @@ export type PendingNotificationDeepLink =
   // exit its own stack onto a particular tab, resource or settings screen.
   | { kind: 'tab'; tab: 'Presence' | 'Patterns' }
   | { kind: 'resource'; resource: 'reachout' | 'breathing' | 'voicenotes'; duration?: number; voiceNoteId?: string }
-  | { kind: 'settings'; screen: SettingsScreenName };
+  | { kind: 'settings'; screen: SettingsScreenName }
+  // A `type: "campaign"` push — HomeScreen re-fetches campaign state and
+  // opens whichever screen its fresh `notification_type` points to.
+  | { kind: 'campaign' }
+  // A friend's shared-week link (`https://.../w/<token>`) — see
+  // navigation/index.tsx's handleDeepLink. Resolve is public, but this only
+  // gets consumed once HomeScreen (signed-in) mounts, same as every other
+  // kind here.
+  | { kind: 'shareInvite'; token: string };
 
 interface NotificationsState {
   history: NotificationHistoryItem[];

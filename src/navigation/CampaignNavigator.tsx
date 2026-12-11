@@ -3,8 +3,9 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import type { CampaignStackParamList } from '../types/navigation';
 import {
   CampaignOfferScreen, CampaignStoryScreen, CampaignKnowsScreen, CampaignBillingScreen,
-  CampaignCancelScreen, CampaignShareScreen, CampaignPreviewScreen, CampaignPreviewDetailsScreen,
+  CampaignCancelScreen, CampaignShareScreen,
 } from '../features/campaigns/CampaignScreens';
+import { CampaignShareInviteScreen } from '../features/campaigns/CampaignShareInvite';
 
 // Mirrors the Replit export's `/campaign-*` Expo Router route group as one
 // nested native-stack screen (see AppNavigator.tsx's "Campaign" entry) — each
@@ -15,15 +16,14 @@ const Stack = createNativeStackNavigator<CampaignStackParamList>();
 
 export default function CampaignNavigator() {
   return (
-    <Stack.Navigator initialRouteName="CampaignPreview" screenOptions={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' } }}>
+    <Stack.Navigator initialRouteName="CampaignOffer" screenOptions={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' } }}>
       <Stack.Screen name="CampaignOffer" component={CampaignOfferScreen} />
       <Stack.Screen name="CampaignStory" component={CampaignStoryScreen} />
       <Stack.Screen name="CampaignKnows" component={CampaignKnowsScreen} />
       <Stack.Screen name="CampaignBilling" component={CampaignBillingScreen} />
       <Stack.Screen name="CampaignCancel" component={CampaignCancelScreen} />
       <Stack.Screen name="CampaignShare" component={CampaignShareScreen} />
-      <Stack.Screen name="CampaignPreview" component={CampaignPreviewScreen} />
-      <Stack.Screen name="CampaignPreviewDetails" component={CampaignPreviewDetailsScreen} />
+      <Stack.Screen name="CampaignShareInvite" component={CampaignShareInviteScreen} />
     </Stack.Navigator>
   );
 }
