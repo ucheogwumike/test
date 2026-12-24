@@ -63,3 +63,7 @@ local-signing.env
 # Jest / Maestro local output
 coverage/
 maestro-report.xml
+
+# Xcode Organizer export output (archive -> Export App) — timestamped
+# "<name> <date> <time>/" folders containing the .ipa + export logs.
+ios/reviel [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*/
