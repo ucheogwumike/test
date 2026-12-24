@@ -188,6 +188,7 @@ interface Props {
   onOpenSettings: (screen?: SettingsScreenName) => void;
   onGoToReachOut: () => void;
   onGoToPresence?: () => void;
+  onGoToPlanYourDay: () => void;
 }
 
 interface AIPatterns {
@@ -215,7 +216,7 @@ const REACH_OUT_KEYWORDS = [
 
 // ── Main component ────────────────────────────────────────────────────────────
 
-export default function PatternsTab({ onOpenSettings, onGoToReachOut, onGoToPresence }: Props) {
+export default function PatternsTab({ onOpenSettings, onGoToReachOut, onGoToPresence, onGoToPlanYourDay }: Props) {
   const dispatch    = useAppDispatch();
   const navigation  = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
   const screenTime  = useScreenTime();
@@ -677,6 +678,7 @@ Rules: max 4 insights, only include insights for signals provided, no generic we
                 patternsStatus={patternsState.status}
                 patternsData={patternsState.data}
                 patternsErrorSignals={patternsState.errorSignals}
+                onGoToPlanYourDay={onGoToPlanYourDay}
                 onRetryPatterns={() => {
                   setPatternsState({ status: 'idle', data: null, errorSignals: null });
                   patternsFetchedAt.current = 0;

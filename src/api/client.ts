@@ -36,8 +36,25 @@ export function setUnauthorizedHandler(handler: () => void) {
   onUnauthorized = handler;
 }
 
+// Read fresh on every request (not cached at start-up) so a user who travels
+// gets picked up without reopening the app — the server only persists a
+// change at most once every 6 hours anyway (jwt_auth.py's
+// _persist_request_timezone). Never fall back to a guessed zone like "UTC":
+// the server would store that guess as the user's real one.
+export function phoneTimezone(): string | undefined {
+  try {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return typeof zone === 'string' && zone.length > 0 ? zone : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 apiClient.interceptors.request.use(
   (config) => {
+    const zone = phoneTimezone();
+    if (zone) config.headers['X-Timezone'] = zone;
+
     // Caught locally rather than waiting on the server's 401: cheaper (no
     // round trip for a request we already know will fail) and works even
     // when the reason is expiry rather than revocation. skipAuthHandler

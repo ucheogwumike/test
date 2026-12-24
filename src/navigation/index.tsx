@@ -121,6 +121,10 @@ const SCREEN_OPTIONS = {
 
 const NOTIFICATION_CATEGORIES = new Set<NotificationCategory>([
   'behavioral', 'calendar', 'signal', 'pattern', 'inapp', 'checkin', 'reviel_checkin', 'crisis',
+  // Plan Your Day's reminders and end-of-day "done?" asks (day_plan.py's
+  // dispatch() calls) — routed the same generic way as every other category
+  // below: forwarded into Presence chat as a system turn.
+  'schedule',
 ]);
 
 function parseOAuthCallback(url: string): { token?: string; sessionId?: string; provider?: string } | null {

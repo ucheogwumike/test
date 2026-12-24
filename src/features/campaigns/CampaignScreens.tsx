@@ -21,6 +21,7 @@ import {
   CampaignDeleteAction, CampaignOutcome, ErrorLine, Glass, OfferPoster, go, goBack, outcomeOf, outcomeQuestion, s, useRun,
 } from './CampaignSurfaces';
 import type { CampaignStackParamList } from '../../types/navigation';
+import { API_BASE_URL } from '../../constants';
 
 function Label({ children }: { children: React.ReactNode }) {
   return <Eyebrow style={{ marginTop: 24, marginBottom: 8 }}>{children}</Eyebrow>;
@@ -485,7 +486,14 @@ export function CampaignShareScreen() {
   const enabled = !!state?.shareEnabled && !!c;
   const lock = busy || pending;
   const text = `I tried "${c?.title ?? 'a small week'}" with Reviel. Want to try the same week?${consent && note.trim() ? ` ${note.trim()}` : ''}`;
-  const sendInvite = (invite: { url: string; message: string }) => Share.share({ message: invite.message || text, url: invite.url });
+  // The server's shareInvite sometimes comes back with `url` null even
+  // though `token` is always set — build the same `/w/<token>` link the
+  // deep-link handler expects (see navigation/index.tsx) rather than share a
+  // message with no link in it.
+  const sendInvite = (invite: { token: string; url: string; message: string }) => {
+    const url = invite.url || `${API_BASE_URL}/w/${invite.token}`;
+    return Share.share({ message: `${invite.message || text} ${url}`, url });
+  };
   const createInvite = () => run(async () => {
     const next = await act({ type: 'shareCreate', note: note.trim() || undefined, includeNote: consent });
     if (next.shareInvite) await sendInvite(next.shareInvite);

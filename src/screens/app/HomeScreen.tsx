@@ -13,6 +13,7 @@ import PatternsTab  from './tabs/PatternsTab';
 import HistoryTab   from './tabs/HistoryTab';
 import ResourcesTab from './tabs/ResourcesTab';
 import EnvironmentDrawer from '../../../components/EnvironmentDrawer';
+import PlanYourDayModal from './plan/PlanYourDayModal';
 import SettingsNavigator from './settings/SettingsNavigator';
 import type { SettingsScreenName } from './settings/types';
 import { useAppSelector } from '../../hooks/useAppSelector';
@@ -79,6 +80,8 @@ export default function HomeScreen() {
   const [activeTab, setActiveTab] = useState<Tab>('Presence');
   const [themeDrawerOpen,    setThemeDrawerOpen]    = useState(false);
   const [settingsOpen,       setSettingsOpen]       = useState(false);
+  const [planModalOpen,      setPlanModalOpen]      = useState(false);
+  const [reopenPlanDate,     setReopenPlanDate]     = useState<string | null>(null);
   const [settingsInitialScreen, setSettingsInitialScreen] = useState<SettingsScreenName | undefined>(undefined);
   const [resourceDeepLink, setResourceDeepLink] = useState<ResourceDeepLink>(null);
 
@@ -293,12 +296,23 @@ export default function HomeScreen() {
 
   const renderTab = () => {
     switch (activeTab) {
-      case 'Presence':  return <PresenceTab onGoToBreathing={goToBreathing} onGoToGrounding={goToGrounding} onGoToCoping={goToCoping} onGoToReachOut={goToReachOut} onGoToPerspective={goToPerspective} onGoToVoiceNotes={goToVoiceNotes} />;
+      case 'Presence':  return (
+        <PresenceTab
+          onGoToBreathing={goToBreathing}
+          onGoToGrounding={goToGrounding}
+          onGoToCoping={goToCoping}
+          onGoToReachOut={goToReachOut}
+          onGoToPerspective={goToPerspective}
+          onGoToVoiceNotes={goToVoiceNotes}
+          onGoToPlanYourDay={() => setPlanModalOpen(true)}
+        />
+      );
       case 'Patterns':  return (
         <PatternsTab
           onOpenSettings={(screen) => { setSettingsInitialScreen(screen); setSettingsOpen(true); }}
           onGoToReachOut={goToReachOut}
           onGoToPresence={() => setActiveTab('Presence')}
+          onGoToPlanYourDay={() => setPlanModalOpen(true)}
         />
       );
       case 'History':   return (
@@ -306,6 +320,7 @@ export default function HomeScreen() {
           onOpenTheme={() => setThemeDrawerOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
           onContinueChat={() => setActiveTab('Presence')}
+          onReopenPlan={(date) => setReopenPlanDate(date)}
         />
       );
       case 'Resources': return (
@@ -430,6 +445,19 @@ export default function HomeScreen() {
       <EnvironmentDrawer
         visible={themeDrawerOpen}
         onClose={() => setThemeDrawerOpen(false)}
+      />
+
+      <PlanYourDayModal
+        key="create"
+        visible={planModalOpen}
+        onClose={() => setPlanModalOpen(false)}
+      />
+
+      <PlanYourDayModal
+        key={reopenPlanDate ?? 'reopen'}
+        visible={!!reopenPlanDate}
+        reopenDate={reopenPlanDate ?? undefined}
+        onClose={() => setReopenPlanDate(null)}
       />
 
       <SettingsNavigator

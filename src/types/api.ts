@@ -584,6 +584,15 @@ export interface IntelligenceResponse {
     kind?: string;
     provider?: string;
     spotify_uri?: string | null;
+    // planDay — day_plan.py's apply() always overwrites this with the FULL
+    // saved plan doc (never a delta), so the client can replace its local
+    // plan for `date` wholesale on every "planDay" response.
+    action?: 'create' | 'update_status' | 'reprioritize';
+    date?: string;
+    advice?: string | null;
+    tasks?: PlanTask[];
+    offer?: PlanOffer | null;
+    remind?: PlanRemind;
   };
   options?: string[];
   // Present on every chat reply unless saving the turn failed — reactions
@@ -692,9 +701,70 @@ export interface WowReflectionResponse {
   wow_reached: boolean;
 }
 
+// ─── Plan Your Day ──────────────────────────────────────────────────────────
+// Mirrors server/v2/package/intelligence/handler/functions/day_plan.py's
+// stored shape exactly (DayPlanHandler._build_task / _create / apply) — the
+// client never invents fields the backend doesn't already send back.
+
+/** `missed` is robot-owned (the reminder beat's rollover) — the model/UI may
+ * only ever move a task between pending/done/skipped. */
+export type PlanTaskStatus = 'pending' | 'done' | 'skipped' | 'missed';
+/** Where the task came from: typed/said in chat, or pulled from `cal today:` context. */
+export type PlanTaskSource = 'said' | 'calendar';
+/** 'break' renders as the gold "rest" row (lunch, a named reset) instead of a task. */
+export type PlanTaskKind = 'task' | 'break';
+
+export interface PlanTask {
+  task_id: string;
+  task: string;
+  start: string | null;
+  end: string | null;
+  priority: number;
+  status: PlanTaskStatus;
+  note?: string | null;
+  source: PlanTaskSource;
+  kind: PlanTaskKind;
+}
+
+export interface PlanRemindPrefs {
+  lead?: 15 | 30;
+  filter?: 'all' | 'big';
+}
+
+export interface PlanOfferRow {
+  when: string;
+  text: string;
+}
+
+/** The lighter-version nudge (P6) offered alongside a plan that's visibly overstuffed. */
+export interface PlanOffer {
+  summary: string;
+  rows: PlanOfferRow[];
+}
+
+// Alias used on IntelligenceResponse.payload, which carries the same shape
+// but under the chat function's own field names — kept distinct from
+// PlanRemindPrefs (the dedicated POST /v2/plan/remind body) in case the two
+// ever diverge.
+export type PlanRemind = PlanRemindPrefs;
+
+/** `GET /v2/plan/today`'s `data` — the full stored plan doc for one date, or
+ * null when nothing has been planned yet. */
+export interface PlanDoc {
+  date: string;
+  tasks: PlanTask[];
+  advice?: string | null;
+  offer?: PlanOffer | null;
+  remind?: PlanRemindPrefs;
+}
+
 // ─── Notifications ────────────────────────────────────────────────────────────
 
-export type NotificationCategory = 'behavioral' | 'calendar' | 'signal' | 'pattern' | 'inapp' | 'checkin' | 'reviel_checkin' | 'crisis';
+// 'schedule' is Plan Your Day's category (upcoming-task reminders and
+// end-of-day "done?" asks — see package/intelligence/handler/functions/day_plan.py's
+// dispatch() calls on the backend). Routed the same generic way as every
+// other non-crisis category — see NOTIFICATION_CATEGORIES in navigation/index.tsx.
+export type NotificationCategory = 'behavioral' | 'calendar' | 'signal' | 'pattern' | 'inapp' | 'checkin' | 'reviel_checkin' | 'crisis' | 'schedule';
 
 export interface NotificationReveal {
   ref_id: string;

@@ -5,7 +5,7 @@ import {
   Image, TextInput, Platform,
 } from 'react-native';
 import { BlurView } from 'expo-blur';
-import { X, Trash, Clock, CaretLeft, Sun, BellSimple, Gear, Microphone, ArrowUp, CloudSlash } from 'phosphor-react-native';
+import { X, Trash, Clock, CaretLeft, Sun, BellSimple, Gear, Microphone, ArrowUp, CloudSlash, CalendarBlank } from 'phosphor-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
@@ -110,6 +110,24 @@ function ConfirmationModal({ visible, onCancel, onConfirm, title, subtitle }: De
 
 // ─── Session Card ─────────────────────────────────────────────────────────────
 
+function PlanHistoryCard({ plan, onPress }: { plan: PlanPreview; onPress: () => void }) {
+  const weekday = new Date(`${plan.date}T00:00:00`).toLocaleDateString('en-US', { weekday: 'long' });
+  const summary = plan.taskCount === 0
+    ? 'No tasks planned'
+    : `${plan.taskCount} ${plan.taskCount === 1 ? 'moment' : 'moments'} · ${plan.keptCount} kept${plan.skippedCount ? `, ${plan.skippedCount} skipped` : ''}`;
+  return (
+    <TouchableOpacity style={styles.planCard} activeOpacity={0.85} onPress={onPress}>
+      <View style={styles.planCardIcon}>
+        <CalendarBlank size={18} color={colors.notificationInfo} weight="duotone" />
+      </View>
+      <View style={styles.flex1}>
+        <Text style={styles.planCardTitle}>Your plan for {weekday}</Text>
+        <Text style={styles.planCardSummary}>{summary}</Text>
+      </View>
+    </TouchableOpacity>
+  );
+}
+
 function SessionCard({
   group,
   onDelete,
@@ -163,9 +181,17 @@ interface HistoryTabProps {
   onOpenTheme?: () => void;
   onOpenSettings?: () => void;
   onContinueChat?: () => void;
+  onReopenPlan: (date: string) => void;
 }
 
-export default function HistoryTab({ onOpenTheme, onOpenSettings, onContinueChat }: HistoryTabProps) {
+interface PlanPreview {
+  date: string;
+  taskCount: number;
+  keptCount: number;
+  skippedCount: number;
+}
+
+export default function HistoryTab({ onOpenTheme, onOpenSettings, onContinueChat, onReopenPlan }: HistoryTabProps) {
   const insets   = useSafeAreaInsets();
   const dispatch = useAppDispatch();
   const { sessions, isLoading, error } = useAppSelector((s) => s.chatHistory);
@@ -214,17 +240,51 @@ export default function HistoryTab({ onOpenTheme, onOpenSettings, onContinueChat
     );
   }, [sessions]);
 
-  // 2. Group the logical sessions by Date Headers (e.g. Today, Yesterday)
+  // Plan Your Day cards (PRD D4): every turn whose response is a planDay
+  // call already carries the full saved plan (see day_plan.py's apply()), so
+  // no extra fetch is needed just to show a preview — only the latest turn
+  // per plan date is kept, and the live data is re-fetched when it's actually
+  // reopened (see PlanReviewScreen).
+  const planPreviewsByDate = useMemo(() => {
+    const map = new Map<string, PlanPreview & { turnCreatedAt: string }>();
+    sessions.forEach((turn) => {
+      const response = turn.meta_data?.response as IntelligenceResponse | undefined;
+      const planDate = response?.function === 'planDay' ? response.payload?.date : undefined;
+      const tasks = response?.payload?.tasks;
+      if (!planDate || !tasks) return;
+      const existing = map.get(planDate);
+      if (existing && existing.turnCreatedAt >= turn.created_at) return;
+      const real = tasks.filter(t => t.kind === 'task');
+      map.set(planDate, {
+        date: planDate,
+        taskCount: real.length,
+        keptCount: real.filter(t => t.status === 'pending' || t.status === 'done').length,
+        skippedCount: real.filter(t => t.status === 'skipped').length,
+        turnCreatedAt: turn.created_at,
+      });
+    });
+    return map;
+  }, [sessions]);
+
+  // 2. Group the logical sessions by Date Headers (e.g. Today, Yesterday) —
+  // a plan slots into the section matching ITS OWN date (not the date of the
+  // conversation that created it, which is usually the evening before).
   const dateGroups = useMemo(() => {
-    const map = new Map<string, GroupedSession[]>();
+    const map = new Map<string, { items: GroupedSession[]; plan?: PlanPreview }>();
     groupedSessions.forEach(group => {
       const label = formatDateLabel(group.created_at);
-      const arr = map.get(label) ?? [];
-      arr.push(group);
-      map.set(label, arr);
+      const entry = map.get(label) ?? { items: [] };
+      entry.items.push(group);
+      map.set(label, entry);
     });
-    return Array.from(map.entries()).map(([date, items]) => ({ date, items }));
-  }, [groupedSessions]);
+    planPreviewsByDate.forEach((preview) => {
+      const label = formatDateLabel(`${preview.date}T00:00:00`);
+      const entry = map.get(label) ?? { items: [] };
+      entry.plan = preview;
+      map.set(label, entry);
+    });
+    return Array.from(map.entries()).map(([date, { items, plan }]) => ({ date, items, plan }));
+  }, [groupedSessions, planPreviewsByDate]);
 
   const confirmDelete = () => {
     if (pendingDelete) {
@@ -410,9 +470,10 @@ export default function HistoryTab({ onOpenTheme, onOpenSettings, onContinueChat
           contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 24 }]}
           showsVerticalScrollIndicator={false}
         >
-          {dateGroups.map(({ date, items }) => (
+          {dateGroups.map(({ date, items, plan }) => (
             <View key={date}>
               <Text style={styles.dateLabel}>{date}</Text>
+              {plan && <PlanHistoryCard plan={plan} onPress={() => onReopenPlan(plan.date)} />}
               {items.map(group => (
                 <SessionCard
                   key={group.sessionId}
@@ -504,6 +565,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 4,
   },
+
+  flex1: { flex: 1 },
+  planCard: {
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+    padding: 14, marginBottom: 10, borderRadius: 18,
+    borderWidth: 1, borderColor: colors.glassSeaBorder, backgroundColor: colors.glass,
+  },
+  planCardIcon: {
+    width: 36, height: 36, borderRadius: 18,
+    alignItems: 'center', justifyContent: 'center',
+    backgroundColor: colors.notificationInfoSurface,
+  },
+  planCardTitle: { fontFamily: Archivo.SemiBold, fontSize: 14, color: colors.paper },
+  planCardSummary: { marginTop: 2, fontFamily: Archivo.Regular, fontSize: 12, color: colors.mutedForeground },
 
   dateLabel: {
     fontFamily: Archivo.Medium,

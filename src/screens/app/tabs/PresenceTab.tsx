@@ -18,7 +18,7 @@ import {
 import {
   X, ArrowClockwise, ArrowUp, Microphone,
   Waves, RadioButton, Heart, Users, Cube, CaretRight, Play, MusicNotes,
-  ThumbsUp, ThumbsDown,
+  ThumbsUp, ThumbsDown, CalendarBlank,
   type IconProps as PhosphorIconProps,
 } from "phosphor-react-native";
 // expo-speech-recognition requires a native build (npx expo run:android).
@@ -342,6 +342,18 @@ function ReplyReactions({ message }: { message: ChatMessage }) {
 
 // ─── MessageRow ───────────────────────────────────────────────────────────────
 
+// The end-of-day recap (function: "dayCompile") is appended to the thread by
+// a background job (day_plan.py's run_compile_for_user), not a live model
+// turn — so unlike every other function here, it never carries real
+// `options`. These stand in for the mockup's four reaction chips; tapping one
+// just sends it as a normal reply, same as a real option would.
+const DAY_COMPILE_REACTIONS = [
+  'It felt more manageable.',
+  'Some parts helped.',
+  'I still felt overwhelmed.',
+  "My day didn't go as planned.",
+];
+
 function MessageRow({
   message, showOptions, onOptionPress,
 }: {
@@ -350,6 +362,9 @@ function MessageRow({
   onOptionPress: (opt: string) => void;
 }) {
   const { userText, response } = message;
+  const options = response.options?.length
+    ? response.options
+    : response.function === 'dayCompile' ? DAY_COMPILE_REACTIONS : undefined;
   return (
     <SlideIn>
       <View style={styles.messageRow}>
@@ -364,9 +379,9 @@ function MessageRow({
           <Text style={styles.aiText}>{stripHtml(response.message)}</Text>
           <ReplyReactions message={message} />
         </View>
-        {showOptions && response.options && response.options.length > 0 && (
+        {showOptions && options && options.length > 0 && (
           <View style={styles.optionsRow}>
-            {response.options.map((opt, i) => (
+            {options.map((opt, i) => (
               <TouchableOpacity key={i} style={styles.optionChip} onPress={() => onOptionPress(opt)} activeOpacity={0.7}>
                 <Text style={styles.optionText}>{opt}</Text>
               </TouchableOpacity>
@@ -446,6 +461,7 @@ interface PresenceTabProps {
   onGoToReachOut: () => void;
   onGoToPerspective: () => void;
   onGoToVoiceNotes: (voiceNoteId?: string) => void;
+  onGoToPlanYourDay: () => void;
 }
 
 function parseBreathingDuration(raw: string | number | undefined): number {
@@ -586,7 +602,7 @@ const feedbackStyles = StyleSheet.create({
 
 // ─── PresenceTab ──────────────────────────────────────────────────────────────
 
-export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCoping, onGoToReachOut, onGoToPerspective, onGoToVoiceNotes }: PresenceTabProps) {
+export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCoping, onGoToReachOut, onGoToPerspective, onGoToVoiceNotes, onGoToPlanYourDay }: PresenceTabProps) {
   const { isTablet } = useResponsive();
   const orbGifSize = isTablet ? 200 : 120;
   const dispatch  = useAppDispatch();
@@ -949,9 +965,11 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
                         });
                       },
                     }
-                  : COPING_FUNCTIONS.has(lastResponse.function)
-                    ? { Icon: Heart, label: "Start coping exercise", onPress: onGoToCoping }
-                    : null
+                  : lastResponse.function === "planDay" && lastResponse.payload?.date
+                    ? { Icon: CalendarBlank, label: "View your plan", onPress: onGoToPlanYourDay }
+                    : COPING_FUNCTIONS.has(lastResponse.function)
+                      ? { Icon: Heart, label: "Start coping exercise", onPress: onGoToCoping }
+                      : null
       : null;
 
   // ── Orb recommendation ────────────────────────────────────────────────────

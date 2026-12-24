@@ -1,4 +1,4 @@
-import apiClient from './client';
+import apiClient, { phoneTimezone } from './client';
 import type {
   ApiEnvelope, IntelligenceResponse, OnboardingInsightCard, OnboardingInsightsAnswers, OnboardingReflectionEnvelope, WeeklyReflection,
   PatternsRequest, PatternsSuccessResponse, ReachoutLink, ReachoutVoiceNote, WowReflectionResponse,
@@ -6,12 +6,18 @@ import type {
 } from '../types/api';
 
 export const intelligenceApi = {
-  sendMessage: (message: string, user_id: string, chat_session_id?: string | null) =>
-    apiClient.post<IntelligenceResponse>('/api/intelligence/v2/reviel/intelligence', {
+  // timezone is also sent as the X-Timezone header on every request (see
+  // client.ts) — repeated here too since this route already reads it off
+  // the body, same "never send a guessed default" rule as the header.
+  sendMessage: (message: string, user_id: string, chat_session_id?: string | null) => {
+    const zone = phoneTimezone();
+    return apiClient.post<IntelligenceResponse>('/api/intelligence/v2/reviel/intelligence', {
       message,
       user_id,
       ...(chat_session_id ? { chat_session_id } : {}),
-    }),
+      ...(zone ? { timezone: zone } : {}),
+    });
+  },
 
   // Mints a fresh chat_session_id for a new conversation thread. Pure value
   // generator on the backend — the id only becomes real once sent back on

@@ -20,6 +20,7 @@ const CATEGORY_LABEL: Record<NotificationCategory, string> = {
   checkin: 'Check-in',
   reviel_checkin: 'Check-in',
   crisis: 'Crisis',
+  schedule: 'Plan Your Day',
 };
 
 function formatFiredAt(iso: string | null): string {

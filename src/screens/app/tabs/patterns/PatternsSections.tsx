@@ -543,7 +543,7 @@ function PatternsApiContent({ data, onRetry, errorSignals, isError502 }: {
 
 // ─── Reflections tab ─────────────────────────────────────────────────────────
 
-export function ReflectionsTab({ reflections, progress, weekday, patternsStatus, patternsData, patternsErrorSignals, onRetryPatterns }: {
+export function ReflectionsTab({ reflections, progress, weekday, patternsStatus, patternsData, patternsErrorSignals, onRetryPatterns, onGoToPlanYourDay }: {
   reflections: Reflections;
   progress: Animated.Value;
   weekday: string;
@@ -551,6 +551,7 @@ export function ReflectionsTab({ reflections, progress, weekday, patternsStatus,
   patternsData: PatternsData | null;
   patternsErrorSignals: PatternsSignal[] | null;
   onRetryPatterns: () => void;
+  onGoToPlanYourDay: () => void;
 }) {
   const { overview, dayCard, steps, stepsIntro, time } = reflections;
 
@@ -561,6 +562,23 @@ export function ReflectionsTab({ reflections, progress, weekday, patternsStatus,
     <>
       <Reveal index={1} progress={progress}>
         <DayIntro eyebrow={`${weekday} · TODAY`} title="Here's what I'm noticing." subtitle="From what you told me and what you chose to connect." />
+      </Reveal>
+
+      {/* Always present, regardless of patterns API status — "a quiet 'Plan
+          my day' row is always there in Reflections" (see Plan Your Day's
+          entry points). Opens the same planning sheet as the Presence CTA
+          and the push-notification entry point. */}
+      <Reveal index={2} progress={progress}>
+        <TouchableOpacity activeOpacity={0.8} onPress={onGoToPlanYourDay} style={[styles.planEntryRow, { backgroundColor: colors.glass, borderColor: colors.glassSeaBorder }]}>
+          <View style={[styles.planEntryIcon, { backgroundColor: colors.notificationInfoSurface }]}>
+            <SunHorizon size={20} color={colors.notificationInfo} weight="duotone" />
+          </View>
+          <View style={styles.flex1}>
+            <Text style={styles.planEntryTitle}>Plan tomorrow</Text>
+            <Text style={styles.planEntryBody}>A day with room in it, built around how you work</Text>
+          </View>
+          <Text style={styles.planEntryCta}>Plan my day</Text>
+        </TouchableOpacity>
       </Reveal>
 
       {showSkeleton && (
@@ -749,6 +767,15 @@ const styles = StyleSheet.create({
   manageButtonText: { fontFamily: Archivo.SemiBold, fontSize: 13, lineHeight: 18, color: colors.paper },
 
   // reflections
+  planEntryRow: {
+    marginTop: 20, marginHorizontal: 16, padding: 16, borderRadius: 20, borderWidth: 1,
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+  },
+  planEntryIcon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  planEntryTitle: { fontFamily: Archivo.SemiBold, fontSize: 14, lineHeight: 19, color: colors.paper },
+  planEntryBody: { marginTop: 2, fontFamily: Archivo.Regular, fontSize: 12, lineHeight: 17, color: colors.mutedForeground },
+  planEntryCta: { fontFamily: Archivo.SemiBold, fontSize: 12, color: colors.notificationInfo },
+
   dailyOverview: { marginHorizontal: 16, marginTop: 20, padding: 17, borderWidth: 1, borderRadius: 22 },
   dailyOverviewHeader: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 },
   dailyOverviewTitle: { marginTop: 5, fontFamily: CanelaText.Medium, fontSize: 17, lineHeight: 23, color: colors.paper },
