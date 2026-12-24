@@ -13,6 +13,7 @@ import {
   Modal,
   KeyboardAvoidingView,
   ActivityIndicator,
+  Alert,
 } from "react-native";
 import {
   X, ArrowClockwise, ArrowUp, Microphone,
@@ -917,12 +918,13 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
               ? { Icon: Play, label: "Listen to a voice note", onPress: () => onGoToVoiceNotes(lastResponse.payload?.voiceNoteId) }
               : lastResponse.function === "perspectiveExercise"
                 ? { Icon: Cube, label: "Start perspective exercise", onPress: onGoToPerspective }
-                : lastResponse.function === "playMusic"
+                : lastResponse.function === "playMusic" && lastResponse.payload
                   ? {
                       Icon: MusicNotes,
                       label: lastResponse.payload?.title ? `Play "${lastResponse.payload.title}"` : "Play this track",
                       onPress: () => {
                         const payload = lastResponse.payload!;
+                        console.log('[Reviel][music] playMusic CTA tapped, raw payload:', JSON.stringify(payload));
                         dispatch(logFunctionUsage({
                           functions: 'playMusic',
                           domain: 'music',
@@ -937,7 +939,13 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
                           provider: payload.provider ?? '',
                           spotify_uri: payload.spotify_uri,
                         }).then(opened => {
-                          if (!opened) console.warn('[Reviel][music] playMusic: nothing could be opened for', payload);
+                          if (!opened) {
+                            console.warn('[Reviel][music] playMusic: nothing could be opened for', payload);
+                            Alert.alert("Couldn't open that track", `We couldn't find a way to play "${payload.title}" — try opening ${payload.provider || 'your music app'} directly.`);
+                          }
+                        }).catch(err => {
+                          console.warn('[Reviel][music] playMusic: unexpected error', err, payload);
+                          Alert.alert("Couldn't open that track", `Something went wrong trying to play "${payload.title}".`);
                         });
                       },
                     }

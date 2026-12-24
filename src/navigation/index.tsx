@@ -29,6 +29,7 @@ import {
 import { registerPresenceTask, unregisterPresenceTask, startPresenceForegroundRetry } from '../tasks/presenceTask';
 import { notificationsApi } from '../api/account';
 import { setPendingDeepLink } from '../store/slices/notificationsSlice';
+import { OAUTH_BRIDGE_URL } from '../constants';
 import { posthogClient } from '../lib/analytics/posthog';
 import { screenCio } from '../lib/customerio';
 import { Sentry, navigationIntegration, setSubscriptionStateTag } from '../lib/sentry';
@@ -123,7 +124,7 @@ const NOTIFICATION_CATEGORIES = new Set<NotificationCategory>([
 ]);
 
 function parseOAuthCallback(url: string): { token?: string; sessionId?: string; provider?: string } | null {
-  if (!url.startsWith('https://server.reviel.app/auth/bridge')) return null;
+  if (!url.startsWith(OAUTH_BRIDGE_URL)) return null;
   const query = url.split('?')[1];
   if (!query) return null;
   const params: Record<string, string> = {};
@@ -370,7 +371,7 @@ export default function RootNavigator() {
     // The Stripe billing branch under the same URL prefix is NOT gated — that redirect only
     // ever arrives here (no openAuthSessionAsync involved), in the foreground.
     const handleDeepLink = (url: string, allowAuthCallback: boolean) => {
-      if (url.startsWith('https://server.reviel.app/auth/bridge')) {
+      if (url.startsWith(OAUTH_BRIDGE_URL)) {
         // The bridge also carries the password-reset email link, which has its
         // own `token` param — identical in shape to an OAuth callback's. Check
         // `to=` before assuming OAuth, or a reset-password tap gets dispatched

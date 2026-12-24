@@ -23,6 +23,7 @@ import Svg, { Path } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppDispatch } from "../../hooks/useAppDispatch";
 import { useAppSelector } from "../../hooks/useAppSelector";
+import { OAUTH_BRIDGE_URL } from "../../constants";
 import {
   login,
   clearError,
@@ -128,7 +129,7 @@ const handleGoogleSignIn = async () => {
   let sub: { remove: () => void } | undefined;
 
   try {
-    const redirectUri = "https://server.reviel.app/auth/bridge";
+    const redirectUri = OAUTH_BRIDGE_URL;
     const { data } = await oauthApi.getGoogleAuthUrl();
 
     console.log(data)
@@ -139,7 +140,7 @@ const handleGoogleSignIn = async () => {
     });
 
     sub = Linking.addEventListener("url", ({ url }) => {
-      if (url.startsWith("https://server.reviel.app/auth/bridge")) {
+      if (url.startsWith(OAUTH_BRIDGE_URL)) {
         resolveLinking?.(url);
       }
     });
@@ -218,7 +219,7 @@ const handleGoogleSignIn = async () => {
     let sub: { remove: () => void } | undefined;
 
     try {
-      const redirectUri = "https://server.reviel.app/auth/bridge";
+      const redirectUri = OAUTH_BRIDGE_URL;
       const { data } = await oauthApi.getAppleAuthUrl();
 
       let resolveLinking: ((url: string) => void) | undefined;
@@ -228,7 +229,7 @@ const handleGoogleSignIn = async () => {
       });
 
       sub = Linking.addEventListener("url", ({ url }) => {
-        if (url.startsWith("https://server.reviel.app/auth/bridge")) {
+        if (url.startsWith(OAUTH_BRIDGE_URL)) {
           resolveLinking?.(url);
         }
       });

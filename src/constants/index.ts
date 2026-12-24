@@ -1,6 +1,15 @@
 export const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://server.reviel.app';
 export const API_KEY      = process.env.EXPO_PUBLIC_API_KEY ?? '';
 
+// OAuth/billing "bridge" redirect — the backend's own HTTPS callback that the
+// in-app browser session (and, on Android, a universal/app link) returns to
+// once Google/Apple/Stripe finish. Must stay on the SAME host as API_BASE_URL:
+// the backend redirects back to its own origin, so pointing this at a
+// different host (e.g. hardcoding server.reviel.app while API_BASE_URL is
+// development.reviel.app) means the redirect never matches and the sign-in/
+// checkout session just hangs.
+export const OAUTH_BRIDGE_URL = `${API_BASE_URL}/auth/bridge`;
+
 // AppsFlyer dev key (shared by Android and iOS). Not secret — see .env for where this comes from.
 export const APPSFLYER_DEV_KEY = process.env.EXPO_PUBLIC_APPSFLYER_DEV_KEY ?? '';
 

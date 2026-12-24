@@ -20,6 +20,7 @@ WebBrowser.maybeCompleteAuthSession();
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppDispatch } from "../../hooks/useAppDispatch";
 import { useAppSelector } from "../../hooks/useAppSelector";
+import { OAUTH_BRIDGE_URL } from "../../constants";
 import { clearError, loginWithGoogle, loginWithApple } from "../../store/slices/authSlice";
 import { oauthApi } from "../../api/auth";
 import { getOnboardingWizardData, takeFromOnboarding } from "../../store/onboardingWizardData";
@@ -86,7 +87,7 @@ export default function SignUpChoiceScreen({ navigation }: SignUpChoiceScreenPro
     let sub: { remove: () => void } | undefined;
 
     try {
-      const redirectUri = "https://server.reviel.app/auth/bridge";
+      const redirectUri = OAUTH_BRIDGE_URL;
       const { data } = await oauthApi.getGoogleAuthUrl();
 
       let resolveLinking: ((url: string) => void) | undefined;
@@ -96,7 +97,7 @@ export default function SignUpChoiceScreen({ navigation }: SignUpChoiceScreenPro
       });
 
       sub = Linking.addEventListener("url", ({ url }) => {
-        if (url.startsWith("https://server.reviel.app/auth/bridge")) {
+        if (url.startsWith(OAUTH_BRIDGE_URL)) {
           resolveLinking?.(url);
         }
       });
@@ -176,7 +177,7 @@ export default function SignUpChoiceScreen({ navigation }: SignUpChoiceScreenPro
     let sub: { remove: () => void } | undefined;
 
     try {
-      const redirectUri = "https://server.reviel.app/auth/bridge";
+      const redirectUri = OAUTH_BRIDGE_URL;
       const { data } = await oauthApi.getAppleAuthUrl();
 
       let resolveLinking: ((url: string) => void) | undefined;
@@ -186,7 +187,7 @@ export default function SignUpChoiceScreen({ navigation }: SignUpChoiceScreenPro
       });
 
       sub = Linking.addEventListener("url", ({ url }) => {
-        if (url.startsWith("https://server.reviel.app/auth/bridge")) {
+        if (url.startsWith(OAUTH_BRIDGE_URL)) {
           resolveLinking?.(url);
         }
       });

@@ -24,6 +24,7 @@ import { authApi } from "../../api/auth";
 import type { SignUpScreenProps } from "../../types/navigation";
 import colors from "../../constants/colors";
 import { CanelaText, Archivo } from "../../constants/fonts";
+import { normalizeEmail, suggestEmailDomain, validateEmail } from "../../utils/email";
 
 export default function SignUpScreen({ navigation }: SignUpScreenProps) {
   const insets = useSafeAreaInsets();
@@ -38,6 +39,7 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [localError, setLocalError] = useState("");
+  const emailSuggestion = suggestEmailDomain(email);
 
   const handleContinue = async () => {
     setLocalError("");
@@ -53,30 +55,39 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
       setLocalError("Please fill in all fields.");
       return;
     }
+
+    const emailCheck = validateEmail(email);
+    if (!emailCheck.valid) {
+      setLocalError(emailCheck.message);
+      return;
+    }
+
     if (password !== confirmPassword) {
       setLocalError("Passwords do not match.");
       return;
     }
 
+    const normalizedEmail = normalizeEmail(email);
+
     const result = await dispatch(
       register({
         first_name: firstName.trim(),
         last_name: lastName.trim(),
-        email: email.trim(),
+        email: normalizedEmail,
         password,
       }),
     );
     if (register.fulfilled.match(result)) {
       // if (process.env.EXPO_PUBLIC_MODE === "development") {
-      //   dispatch(login({ email: email.trim(), password }));
+      //   dispatch(login({ email: normalizedEmail, password }));
       //   return;
       // }
       try {
-        const { data } = await authApi.login({ email: email.trim(), password, remember_me: true });
+        const { data } = await authApi.login({ email: normalizedEmail, password, remember_me: true });
         const token = data.data!.token;
         dispatch(setVerificationToken(token));
       } catch {}
-      navigation.navigate("VerifyEmail", { email: email.trim() });
+      navigation.navigate("VerifyEmail", { email: normalizedEmail });
     }
   };
 
@@ -149,6 +160,13 @@ export default function SignUpScreen({ navigation }: SignUpScreenProps) {
           autoCapitalize="none"
           autoCorrect={false}
         />
+        {emailSuggestion ? (
+          <TouchableOpacity onPress={() => setEmail(`${email.split("@")[0]}@${emailSuggestion}`)}>
+            <Text style={styles.suggestionText}>
+              Did you mean <Text style={styles.suggestionBold}>{emailSuggestion}</Text>?
+            </Text>
+          </TouchableOpacity>
+        ) : null}
 
         {/* Password */}
         <Text style={styles.label}>Password</Text>
@@ -308,6 +326,14 @@ const styles = StyleSheet.create({
     color: colors.paper,
   },
   eyeBtn: { paddingHorizontal: 14 },
+
+  suggestionText: {
+    fontFamily: Archivo.Regular,
+    fontSize: 13,
+    color: colors.paper,
+    marginTop: 8,
+  },
+  suggestionBold: { fontFamily: Archivo.Bold, textDecorationLine: "underline" },
 
   continueButton: {
     backgroundColor: colors.paper,

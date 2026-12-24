@@ -157,8 +157,10 @@ export default function ScreenTimeSettingsScreen({ goBack }: SettingsNavProps) {
   };
 
   // ── iOS app picker ──────────────────────────────────────────────────────────
+  // Apple's native sheet fires onSelectionChange live, once per tap (not just
+  // once at the end) — only onDismissRequest means the user is actually done,
+  // so closing the picker has to happen there, not here.
   const onIOSSelectionChange = (e: { nativeEvent: DeviceActivitySelectionEvent }) => {
-    setShowPicker(false);
     const selection = e.nativeEvent.familyActivitySelection;
     if (!prefs || !selection) return;
     startIOSMonitoring(selection);

@@ -1,11 +1,12 @@
 import * as WebBrowser from 'expo-web-browser';
 import { Linking } from 'react-native';
+import { OAUTH_BRIDGE_URL } from '../constants';
 
 // The backend redirects Stripe checkout / portal back through the same HTTPS
 // deep-link bridge the Google OAuth flow uses. This must be the app-linked host
 // (see app.config.js intentFilters) so the in-app browser auto-closes on return.
-// NOTE: requires the backend BASE_URL to be https://server.reviel.app.
-const BRIDGE = 'https://server.reviel.app/auth/bridge';
+// Derived from API_BASE_URL so it always matches whichever backend is active.
+const BRIDGE = OAUTH_BRIDGE_URL;
 
 export type BillingOutcome = 'success' | 'cancelled' | 'dismissed';
 

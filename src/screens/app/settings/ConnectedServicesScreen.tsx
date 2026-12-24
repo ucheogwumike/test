@@ -1,7 +1,7 @@
 import React, { useEffect, useCallback, useState } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity,
-  ActivityIndicator, AppState, Platform, StyleSheet,
+  ActivityIndicator, AppState, StyleSheet,
 } from 'react-native';
 import { Heart, CalendarBlank, DeviceMobile, MusicNotes, Check, type IconProps as PhosphorIconProps } from 'phosphor-react-native';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
@@ -73,8 +73,6 @@ export default function ConnectedServicesScreen({ navigate, goBack }: SettingsNa
   const { googleHealth, calendar, spotify, itunes, youtubeMusic } = useAppSelector(s => s.integrations);
   const [screenTimeOn, setScreenTimeOn] = useState(false);
 
-  const isAndroid = Platform.OS === 'android';
-
   const refresh = useCallback(() => {
     dispatch(fetchGoogleHealthStatus());
     // Re-syncs meta_data.connected_integrations.calendar.sources with whatever
@@ -138,7 +136,7 @@ export default function ConnectedServicesScreen({ navigate, goBack }: SettingsNa
       subtitle: 'Late-night usage & doomscrolling',
       connected: screenTimeOn,
       loading: false,
-      available: isAndroid,
+      available: true,
       service: 'screentime',
     },
     {
