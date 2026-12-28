@@ -10,7 +10,6 @@ import {
 import { BlurView } from 'expo-blur';
 import { Phone, ChatTeardropText, ArrowSquareOut } from 'phosphor-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import type { HelpScreenProps } from '../../types/navigation';
 import colors from '../../constants/colors';
 import { CanelaText, Archivo } from '../../constants/fonts';
 import { Sentry } from '../../lib/sentry';
@@ -32,7 +31,12 @@ function sendSMS(number: string) {
   });
 }
 
-export default function HelpScreen({ navigation }: HelpScreenProps) {
+// onBack instead of a React Navigation `navigation` prop so this renders the
+// same whether it's pushed onto the auth/onboarding stack (pre-login) or
+// shown as a modal from inside the main app (PresenceTab's crisis card) —
+// there's no app-stack route for it, only an auth-stack one (see
+// navigation/index.tsx and AuthNavigator.tsx).
+export default function HelpScreen({ onBack }: { onBack: () => void }) {
   const insets = useSafeAreaInsets();
   const [country, setCountry] = useState<Country>('us');
 
@@ -49,7 +53,7 @@ export default function HelpScreen({ navigation }: HelpScreenProps) {
       >
         <TouchableOpacity
           style={styles.backButton}
-          onPress={() => navigation.canGoBack() && navigation.goBack()}
+          onPress={onBack}
           activeOpacity={0.7}
           hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
         >

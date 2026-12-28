@@ -87,7 +87,9 @@ function SetupNavigator() {
       <SetupStack.Screen name="Paywall"                  component={PaywallScreen as any} />
       <SetupStack.Screen name="PostOnboardingWow"         component={PostOnboardingWowScreen as any} />
       <SetupStack.Screen name="PostOnboardingWizard"      component={PostOnboardingWizardScreen as any} />
-      <SetupStack.Screen name="Help"                      component={HelpScreen as any} />
+      <SetupStack.Screen name="Help">
+        {({ navigation }: any) => <HelpScreen onBack={() => navigation.canGoBack() && navigation.goBack()} />}
+      </SetupStack.Screen>
     </SetupStack.Navigator>
   );
 }

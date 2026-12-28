@@ -71,7 +71,6 @@ export type AppStackParamList = {
 };
 
 export type WelcomeScreenProps    = NativeStackScreenProps<AuthStackParamList, 'Welcome'>;
-export type HelpScreenProps       = NativeStackScreenProps<AuthStackParamList, 'Help'>;
 export type CarryWelcomeScreenProps = NativeStackScreenProps<AuthStackParamList, 'CarryWelcome'>;
 export type SignInScreenProps     = NativeStackScreenProps<AuthStackParamList, 'SignIn'>;
 export type SignUpChoiceScreenProps = NativeStackScreenProps<AuthStackParamList, 'SignUpChoice'>;

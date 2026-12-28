@@ -85,8 +85,13 @@ async function stopBackgroundWork(): Promise<void> {
  * backend (or anyone holding a stale copy of it) to target, and the Android
  * channel dropped so a re-registering user gets a fresh one instead of
  * inheriting whatever importance the previous user tuned it to.
+ *
+ * Exported because plain sign-out needs this too, not just account deletion:
+ * without it a phone keeps the signed-out user's push token live, and
+ * whoever signs in next on that device would see their notifications land.
+ * See authSlice.logout.
  */
-async function tearDownNotifications(): Promise<void> {
+export async function tearDownNotifications(): Promise<void> {
   await attempt('cancel scheduled notifications', () =>
     Notifications.cancelAllScheduledNotificationsAsync());
   await attempt('dismiss delivered notifications', () =>

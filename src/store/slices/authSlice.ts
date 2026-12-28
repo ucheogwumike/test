@@ -5,7 +5,7 @@ import { accountApi, UpdateProfilePayload } from '../../api/account';
 import type { User, LoginData, ReachOutContact, ConnectedIntegrationsMeta, NotificationPrefsMeta } from '../../types/api';
 import { secureStore, AuthProvider } from '../../utils/secureStore';
 import { isTokenExpired } from '../../utils/jwt';
-import { scrubDevice, type ScrubResult } from '../../lib/deviceScrub';
+import { scrubDevice, tearDownNotifications, type ScrubResult } from '../../lib/deviceScrub';
 import { logAppsFlyerEvent, AFInAppEventType } from '../../lib/appsflyer';
 import { capture, identifyUser, resetUser } from '../../lib/analytics/posthog';
 import { identifyCioUser, trackCio, clearCioUser } from '../../lib/customerio';
@@ -626,6 +626,11 @@ export const logout = createAsyncThunk(
     identifySentryUser(null);
     // Best-effort server-side logout; don't await/block the UI on it.
     if (token) authApi.logout(token).catch(() => {});
+    // Unlink this phone's push registration so the signed-out user's
+    // notifications stop arriving here — otherwise the next person to sign
+    // in on this device would see them in the tray. Same best-effort,
+    // non-blocking treatment as the server call above.
+    tearDownNotifications().catch(() => {});
   },
 );
 

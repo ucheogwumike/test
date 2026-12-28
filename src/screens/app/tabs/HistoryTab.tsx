@@ -112,9 +112,11 @@ function ConfirmationModal({ visible, onCancel, onConfirm, title, subtitle }: De
 
 function PlanHistoryCard({ plan, onPress }: { plan: PlanPreview; onPress: () => void }) {
   const weekday = new Date(`${plan.date}T00:00:00`).toLocaleDateString('en-US', { weekday: 'long' });
-  const summary = plan.taskCount === 0
+  const summary = plan.moments === 0
     ? 'No tasks planned'
-    : `${plan.taskCount} ${plan.taskCount === 1 ? 'moment' : 'moments'} · ${plan.keptCount} kept${plan.skippedCount ? `, ${plan.skippedCount} skipped` : ''}`;
+    : plan.breakCount > 0
+      ? `${plan.moments} moments · ${plan.breaksKept} breaks kept${plan.breaksSkipped ? `, ${plan.breaksSkipped} skipped` : ''}`
+      : `${plan.moments} ${plan.moments === 1 ? 'moment' : 'moments'} · ${plan.keptCount} kept${plan.skippedCount ? `, ${plan.skippedCount} skipped` : ''}`;
   return (
     <TouchableOpacity style={styles.planCard} activeOpacity={0.85} onPress={onPress}>
       <View style={styles.planCardIcon}>
@@ -123,6 +125,9 @@ function PlanHistoryCard({ plan, onPress }: { plan: PlanPreview; onPress: () => 
       <View style={styles.flex1}>
         <Text style={styles.planCardTitle}>Your plan for {weekday}</Text>
         <Text style={styles.planCardSummary}>{summary}</Text>
+        {!!plan.reflection && (
+          <Text style={styles.planCardReflection} numberOfLines={2}>"{plan.reflection}"</Text>
+        )}
       </View>
     </TouchableOpacity>
   );
@@ -189,6 +194,11 @@ interface PlanPreview {
   taskCount: number;
   keptCount: number;
   skippedCount: number;
+  moments: number;
+  breakCount: number;
+  breaksKept: number;
+  breaksSkipped: number;
+  reflection?: string;
 }
 
 export default function HistoryTab({ onOpenTheme, onOpenSettings, onContinueChat, onReopenPlan }: HistoryTabProps) {
@@ -255,13 +265,43 @@ export default function HistoryTab({ onOpenTheme, onOpenSettings, onContinueChat
       const existing = map.get(planDate);
       if (existing && existing.turnCreatedAt >= turn.created_at) return;
       const real = tasks.filter(t => t.kind === 'task');
+      const breaks = tasks.filter(t => t.kind === 'break');
       map.set(planDate, {
         date: planDate,
         taskCount: real.length,
         keptCount: real.filter(t => t.status === 'pending' || t.status === 'done').length,
         skippedCount: real.filter(t => t.status === 'skipped').length,
+        moments: tasks.length,
+        breakCount: breaks.length,
+        breaksKept: breaks.filter(t => t.status === 'pending' || t.status === 'done').length,
+        breaksSkipped: breaks.filter(t => t.status === 'skipped').length,
         turnCreatedAt: turn.created_at,
       });
+    });
+    return map;
+  }, [sessions]);
+
+  // D4: the reflection quoted under a plan's history card is whatever the
+  // person actually typed into the DayCompileForm — the turn immediately
+  // following the dayCompile row in time. save_reflection() has nowhere to
+  // persist that answer (see day_plan.py), so the chat log is the only
+  // record of it.
+  const reflectionByDate = useMemo(() => {
+    const map = new Map<string, string>();
+    const sorted = [...sessions].sort(
+      (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+    );
+    sorted.forEach((turn, i) => {
+      const response = turn.meta_data?.response as IntelligenceResponse | undefined;
+      if (response?.function !== 'dayCompile') return;
+      const planDate = response.payload?.date;
+      if (!planDate) return;
+      const next = sorted.slice(i + 1).find((t) => {
+        const q = typeof t.meta_data?.query === 'string' ? t.meta_data.query : '';
+        return !!q.trim() && !isSystemQuery(q);
+      });
+      const reply = typeof next?.meta_data?.query === 'string' ? next.meta_data.query.trim() : '';
+      if (reply) map.set(planDate, reply);
     });
     return map;
   }, [sessions]);
@@ -280,11 +320,11 @@ export default function HistoryTab({ onOpenTheme, onOpenSettings, onContinueChat
     planPreviewsByDate.forEach((preview) => {
       const label = formatDateLabel(`${preview.date}T00:00:00`);
       const entry = map.get(label) ?? { items: [] };
-      entry.plan = preview;
+      entry.plan = { ...preview, reflection: reflectionByDate.get(preview.date) };
       map.set(label, entry);
     });
     return Array.from(map.entries()).map(([date, { items, plan }]) => ({ date, items, plan }));
-  }, [groupedSessions, planPreviewsByDate]);
+  }, [groupedSessions, planPreviewsByDate, reflectionByDate]);
 
   const confirmDelete = () => {
     if (pendingDelete) {
@@ -579,6 +619,7 @@ const styles = StyleSheet.create({
   },
   planCardTitle: { fontFamily: Archivo.SemiBold, fontSize: 14, color: colors.paper },
   planCardSummary: { marginTop: 2, fontFamily: Archivo.Regular, fontSize: 12, color: colors.mutedForeground },
+  planCardReflection: { marginTop: 4, fontFamily: Archivo.Regular, fontSize: 12, color: colors.frostText, fontStyle: 'italic' },
 
   dateLabel: {
     fontFamily: Archivo.Medium,

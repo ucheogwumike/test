@@ -2,11 +2,8 @@ import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, TextInput, StyleSheet } from 'react-native';
 import { Check } from 'phosphor-react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { GlassHeader } from '../../../components/GlassHeader';
+import { PlanHeader, naturalDate } from './PlanHeader';
 import { TactilePressable } from '../../../components/TactilePressable';
-import { useAppDispatch } from '../../../hooks/useAppDispatch';
-import { useAppSelector } from '../../../hooks/useAppSelector';
-import { sendMessage, startChatSession } from '../../../store/slices/intelligenceSlice';
 import colors from '../../../constants/colors';
 import { Archivo, CanelaText } from '../../../constants/fonts';
 import type { PlanNavProps } from './types';
@@ -42,13 +39,13 @@ const OPTIONS: { key: string; title: string; detail: string; message: string }[]
 /** First-time-only ask (P1) — after this, planning always goes straight to
  * building/review (see PlanYourDayModal's hasAskedBreakPreference). The
  * choice itself is a free-text preference with no dedicated backend field,
- * so it's sent as a normal chat turn alongside the planning request and the
- * model folds it into context the same way it would anything else said in
- * conversation. */
+ * so it's saved locally and PlanReviewScreen's bootstrap is the one place
+ * that actually sends the planning request (reading this back) — this
+ * screen used to also fire its own "Could you plan tomorrow for me?" before
+ * navigating there, which raced a second, independent one from Review's own
+ * bootstrap (it has no way to know this screen already asked), sending two
+ * concurrent create requests for the same plan. */
 export default function PlanBreakPreferenceScreen({ navigate, close, date }: PlanNavProps) {
-  const dispatch = useAppDispatch();
-  const user = useAppSelector((s) => s.auth.user);
-  const chatSessionId = useAppSelector((s) => s.intelligence.chatSessionId);
   const [customText, setCustomText] = useState('');
   const [sending, setSending] = useState(false);
 
@@ -56,19 +53,12 @@ export default function PlanBreakPreferenceScreen({ navigate, close, date }: Pla
     if (sending) return;
     setSending(true);
     await AsyncStorage.setItem(BREAK_PREFERENCE_MESSAGE_KEY, preferenceMessage).catch(() => {});
-    const sessionId = chatSessionId
-      ?? await dispatch(startChatSession({ user_id: user?.user_id ?? 'anonymous' })).unwrap().catch(() => null);
-    dispatch(sendMessage({
-      message: `${preferenceMessage} Could you plan tomorrow for me?`,
-      user_id: user?.user_id ?? 'anonymous',
-      chat_session_id: sessionId,
-    }));
-    navigate('review');
+    navigate('review', { pendingMessage: `${preferenceMessage} Could you plan ${naturalDate(date)} for me?` });
   };
 
   return (
     <View style={styles.root}>
-      <GlassHeader title="Plan your day" onBack={close} />
+      <PlanHeader date={date} onClose={close} />
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.eyebrow}>BEFORE I LAY THINGS OUT</Text>
         <Text style={styles.title}>How do you like your breaks?</Text>

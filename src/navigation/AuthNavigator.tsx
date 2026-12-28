@@ -56,7 +56,9 @@ export default function AuthNavigator() {
   return (
     <Stack.Navigator screenOptions={SCREEN_OPTIONS}>
       <Stack.Screen name="Welcome"     component={WelcomeScreen} />
-      <Stack.Screen name="Help"        component={HelpScreen} />
+      <Stack.Screen name="Help">
+        {({ navigation }) => <HelpScreen onBack={() => navigation.canGoBack() && navigation.goBack()} />}
+      </Stack.Screen>
       <Stack.Screen name="CarryWelcome" component={CarryWelcomeScreen}
         options={{ gestureEnabled: false }} />
       <Stack.Screen name="SignIn"      component={SignInScreen} />

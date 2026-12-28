@@ -18,7 +18,7 @@ import {
 import {
   X, ArrowClockwise, ArrowUp, Microphone,
   Waves, RadioButton, Heart, Users, Cube, CaretRight, Play, MusicNotes,
-  ThumbsUp, ThumbsDown, CalendarBlank,
+  ThumbsUp, ThumbsDown, CalendarBlank, PencilSimple,
   type IconProps as PhosphorIconProps,
 } from "phosphor-react-native";
 // expo-speech-recognition requires a native build (npx expo run:android).
@@ -345,8 +345,11 @@ function ReplyReactions({ message }: { message: ChatMessage }) {
 // The end-of-day recap (function: "dayCompile") is appended to the thread by
 // a background job (day_plan.py's run_compile_for_user), not a live model
 // turn — so unlike every other function here, it never carries real
-// `options`. These stand in for the mockup's four reaction chips; tapping one
-// just sends it as a normal reply, same as a real option would.
+// `options`. These stand in for the mockup's four radio choices; picking one
+// and hitting Send composes them into one normal chat reply, same as any
+// other message — there's no structured backend field for this answer
+// (POST .../plan/compile/save takes only {date}), so sending it as a chat
+// turn is the only way it actually reaches the model.
 const DAY_COMPILE_REACTIONS = [
   'It felt more manageable.',
   'Some parts helped.',
@@ -354,17 +357,100 @@ const DAY_COMPILE_REACTIONS = [
   "My day didn't go as planned.",
 ];
 
+function DayCompileForm({ onSend }: { onSend: (text: string) => void }) {
+  const [selected, setSelected] = useState<string | null>(null);
+  const [note, setNote] = useState('');
+  const [sent, setSent] = useState(false);
+
+  if (sent) {
+    return <Text style={styles.dayCompileSentText}>Thanks — noted.</Text>;
+  }
+
+  const send = () => {
+    if (!selected) return;
+    onSend(note.trim() ? `${selected} ${note.trim()}` : selected);
+    setSent(true);
+  };
+
+  return (
+    <View style={styles.dayCompileForm}>
+      {DAY_COMPILE_REACTIONS.map((opt) => (
+        <TouchableOpacity
+          key={opt}
+          style={styles.dayCompileOption}
+          onPress={() => setSelected(opt)}
+          activeOpacity={0.7}
+        >
+          <Text style={styles.dayCompileOptionText}>{opt.replace(/\.$/, '')}</Text>
+          <View style={[styles.radioCircle, selected === opt && styles.radioCircleActive]}>
+            {selected === opt && <View style={styles.radioDot} />}
+          </View>
+        </TouchableOpacity>
+      ))}
+      <Text style={styles.dayCompileNoteLabel}>Anything you'd like to do differently tomorrow?</Text>
+      <View style={styles.dayCompileNoteRow}>
+        <PencilSimple size={14} color={colors.frostText} />
+        <TextInput
+          style={styles.dayCompileNoteInput}
+          placeholder="Less back-to-back after lunch"
+          placeholderTextColor={colors.muted}
+          value={note}
+          onChangeText={setNote}
+        />
+      </View>
+      <TouchableOpacity
+        style={[styles.dayCompileSend, !selected && styles.dayCompileSendDisabled]}
+        disabled={!selected}
+        onPress={send}
+        activeOpacity={0.8}
+      >
+        <Text style={styles.dayCompileSendText}>Send</Text>
+      </TouchableOpacity>
+    </View>
+  );
+}
+
+// crisis_support.show/urgency are both derived server-side from the
+// validated state + crisis score (routes.py's _crisis_support), never from
+// the model's own wording — "the app supplies" the actual numbers/contacts
+// (routes.py's comment on _crisis_fallback_response), which until this card
+// it never actually did: the flag only hid the thumbs-up/down row below.
+function CrisisHelpCard({ urgency, onGetHelp, onReachOut }: {
+  urgency: 'immediate_danger' | 'support';
+  onGetHelp: () => void;
+  onReachOut: () => void;
+}) {
+  return (
+    <View style={styles.crisisCard}>
+      <Text style={styles.crisisTitle}>Real help, right now</Text>
+      <Text style={styles.crisisBody}>
+        {urgency === 'immediate_danger'
+          ? 'If you are in immediate danger, contact emergency services now.'
+          : 'A real person can talk with you right now, any time of day.'}
+      </Text>
+      <TouchableOpacity style={styles.crisisPrimaryBtn} onPress={onGetHelp} activeOpacity={0.85}>
+        <Text style={styles.crisisPrimaryBtnText}>Get help now</Text>
+      </TouchableOpacity>
+      <TouchableOpacity style={styles.crisisSecondaryBtn} onPress={onReachOut} activeOpacity={0.85}>
+        <Text style={styles.crisisSecondaryBtnText}>Reach out to someone</Text>
+      </TouchableOpacity>
+    </View>
+  );
+}
+
 function MessageRow({
-  message, showOptions, onOptionPress,
+  message, showOptions, onOptionPress, onGoToHelp, onGoToReachOut,
 }: {
   message: ChatMessage;
   showOptions: boolean;
   onOptionPress: (opt: string) => void;
+  onGoToHelp: () => void;
+  onGoToReachOut: () => void;
 }) {
   const { userText, response } = message;
-  const options = response.options?.length
-    ? response.options
-    : response.function === 'dayCompile' ? DAY_COMPILE_REACTIONS : undefined;
+  const isDayCompile = response.function === 'dayCompile';
+  const options = !isDayCompile && response.options?.length ? response.options : undefined;
+  const crisis = response.crisis_support?.show ? response.crisis_support : null;
   return (
     <SlideIn>
       <View style={styles.messageRow}>
@@ -379,7 +465,15 @@ function MessageRow({
           <Text style={styles.aiText}>{stripHtml(response.message)}</Text>
           <ReplyReactions message={message} />
         </View>
-        {showOptions && options && options.length > 0 && (
+        {crisis && (
+          <CrisisHelpCard
+            urgency={crisis.urgency ?? 'support'}
+            onGetHelp={onGoToHelp}
+            onReachOut={onGoToReachOut}
+          />
+        )}
+        {showOptions && isDayCompile && <DayCompileForm onSend={onOptionPress} />}
+        {showOptions && !isDayCompile && options && options.length > 0 && (
           <View style={styles.optionsRow}>
             {options.map((opt, i) => (
               <TouchableOpacity key={i} style={styles.optionChip} onPress={() => onOptionPress(opt)} activeOpacity={0.7}>
@@ -462,6 +556,7 @@ interface PresenceTabProps {
   onGoToPerspective: () => void;
   onGoToVoiceNotes: (voiceNoteId?: string) => void;
   onGoToPlanYourDay: () => void;
+  onGoToHelp: () => void;
 }
 
 function parseBreathingDuration(raw: string | number | undefined): number {
@@ -602,7 +697,7 @@ const feedbackStyles = StyleSheet.create({
 
 // ─── PresenceTab ──────────────────────────────────────────────────────────────
 
-export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCoping, onGoToReachOut, onGoToPerspective, onGoToVoiceNotes, onGoToPlanYourDay }: PresenceTabProps) {
+export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCoping, onGoToReachOut, onGoToPerspective, onGoToVoiceNotes, onGoToPlanYourDay, onGoToHelp }: PresenceTabProps) {
   const { isTablet } = useResponsive();
   const orbGifSize = isTablet ? 200 : 120;
   const dispatch  = useAppDispatch();
@@ -1122,7 +1217,13 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
               const isLatest = exerciseCTA !== null ? index === 1 : index === 0;
               return (
                 <View style={!isLatest ? styles.oldMessage : undefined}>
-                  <MessageRow message={item.data} showOptions={isLatest} onOptionPress={handleOptionPress} />
+                  <MessageRow
+                    message={item.data}
+                    showOptions={isLatest}
+                    onOptionPress={handleOptionPress}
+                    onGoToHelp={onGoToHelp}
+                    onGoToReachOut={onGoToReachOut}
+                  />
                 </View>
               );
             }}
@@ -1250,6 +1351,42 @@ const styles = StyleSheet.create({
     backgroundColor: colors.glass,
   },
   optionText: { color: colors.cloud, fontFamily: Archivo.Medium, fontSize: 13 },
+
+  dayCompileForm: { marginTop: 14, gap: 8 },
+  dayCompileOption: {
+    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+    paddingHorizontal: 16, paddingVertical: 12, borderRadius: 16,
+    borderWidth: 1, borderColor: colors.glassBorder, backgroundColor: colors.glass,
+  },
+  dayCompileOptionText: { flex: 1, color: colors.paper, fontFamily: Archivo.Medium, fontSize: 14 },
+  radioCircle: {
+    width: 20, height: 20, borderRadius: 10, borderWidth: 1.5, borderColor: colors.glassBorder,
+    alignItems: "center", justifyContent: "center",
+  },
+  radioCircleActive: { borderColor: colors.paper },
+  radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.paper },
+  dayCompileNoteLabel: { marginTop: 4, color: colors.frostText, fontFamily: Archivo.Medium, fontSize: 12 },
+  dayCompileNoteRow: {
+    flexDirection: "row", alignItems: "center", gap: 10,
+    paddingHorizontal: 14, paddingVertical: 10, borderRadius: 14,
+    borderWidth: 1, borderColor: colors.glassSeaBorder,
+  },
+  dayCompileNoteInput: { flex: 1, color: colors.paper, fontFamily: Archivo.Regular, fontSize: 13 },
+  dayCompileSend: { marginTop: 4, paddingVertical: 13, borderRadius: 18, alignItems: "center", backgroundColor: colors.paper },
+  dayCompileSendDisabled: { opacity: 0.4 },
+  dayCompileSendText: { color: colors.seaDeep, fontFamily: Archivo.SemiBold, fontSize: 14 },
+  dayCompileSentText: { marginTop: 10, color: colors.mutedForeground, fontFamily: Archivo.Regular, fontSize: 13, fontStyle: "italic" },
+
+  crisisCard: {
+    marginTop: 12, padding: 16, borderRadius: 18, gap: 10,
+    backgroundColor: "rgba(90, 20, 20, 0.88)",
+  },
+  crisisTitle: { color: colors.paper, fontFamily: Archivo.SemiBold, fontSize: 15 },
+  crisisBody: { color: colors.paper, opacity: 0.88, fontFamily: Archivo.Regular, fontSize: 13, lineHeight: 19 },
+  crisisPrimaryBtn: { paddingVertical: 13, borderRadius: 18, alignItems: "center", backgroundColor: "#D94040" },
+  crisisPrimaryBtnText: { color: colors.paper, fontFamily: Archivo.SemiBold, fontSize: 14 },
+  crisisSecondaryBtn: { paddingVertical: 13, borderRadius: 18, alignItems: "center", borderWidth: 1, borderColor: "rgba(255,255,255,0.38)" },
+  crisisSecondaryBtnText: { color: colors.paper, fontFamily: Archivo.SemiBold, fontSize: 14 },
 
   reactionRow: { flexDirection: "row", alignItems: "center", gap: 2, marginTop: 6 },
   reactionBtn: {

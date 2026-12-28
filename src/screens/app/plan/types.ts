@@ -1,7 +1,16 @@
-export type PlanScreenName = 'breakPreference' | 'nextDayOffer' | 'review' | 'confirmed';
+export type PlanScreenName = 'pickDay' | 'breakPreference' | 'nextDayOffer' | 'review' | 'confirmed';
+
+export interface PlanNavOptions {
+  /** A message a prior screen (break preference, next-day offer) wants sent
+   * as the plan-building ask, instead of Review's own generic default —
+   * Review is the ONLY place that actually dispatches that first message,
+   * so two screens can no longer race each other into sending their own
+   * independent "create" requests for the same plan. */
+  pendingMessage?: string;
+}
 
 export interface PlanNavProps {
-  navigate: (screen: PlanScreenName) => void;
+  navigate: (screen: PlanScreenName, opts?: PlanNavOptions) => void;
   goBack: () => void;
   close: () => void;
   /** YYYY-MM-DD this flow is planning for — tomorrow when freshly planning,
@@ -14,4 +23,7 @@ export interface PlanNavProps {
    * never auto-creates a plan, since an empty result there means pruned/never
    * planned, not "go make one". */
   mode: 'create' | 'reopen';
+  /** Set by PlanYourDayModal when a prior screen navigated here with a
+   * pendingMessage — only PlanReviewScreen reads this. */
+  pendingMessage?: string | null;
 }

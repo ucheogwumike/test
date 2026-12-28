@@ -1,10 +1,8 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { View, Text, ScrollView, StyleSheet } from 'react-native';
-import { GlassHeader } from '../../../components/GlassHeader';
+import { PlanHeader } from './PlanHeader';
 import { TactilePressable } from '../../../components/TactilePressable';
-import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
-import { sendMessage, startChatSession } from '../../../store/slices/intelligenceSlice';
 import colors from '../../../constants/colors';
 import { Archivo, CanelaText } from '../../../constants/fonts';
 import type { PlanNavProps } from './types';
@@ -23,21 +21,8 @@ function weekdayOf(iso: string): string {
  * recent plan to offer reusing — only on repeat use (see
  * PlanYourDayModal's hasRecentPlan check), never on a first-ever plan. */
 export default function PlanNextDayOfferScreen({ navigate, close, date }: PlanNavProps) {
-  const dispatch = useAppDispatch();
-  const user = useAppSelector((s) => s.auth.user);
-  const chatSessionId = useAppSelector((s) => s.intelligence.chatSessionId);
   const referenceDate = previousDateOf(date);
   const referencePlan = useAppSelector((s) => s.plan.plansByDate[referenceDate]);
-  const [sending, setSending] = useState(false);
-
-  const askReviel = async (message: string) => {
-    if (sending) return;
-    setSending(true);
-    const sessionId = chatSessionId
-      ?? await dispatch(startChatSession({ user_id: user?.user_id ?? 'anonymous' })).unwrap().catch(() => null);
-    dispatch(sendMessage({ message, user_id: user?.user_id ?? 'anonymous', chat_session_id: sessionId }));
-    navigate('review');
-  };
 
   const weekday = weekdayOf(referenceDate);
   const taskCount = referencePlan?.tasks.filter(t => t.kind === 'task').length ?? 0;
@@ -71,7 +56,7 @@ export default function PlanNextDayOfferScreen({ navigate, close, date }: PlanNa
 
   return (
     <View style={styles.root}>
-      <GlassHeader title="Plan your day" onBack={close} />
+      <PlanHeader date={date} onClose={close} />
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.eyebrow}>TOMORROW</Text>
         <Text style={styles.title}>Reuse {weekday}'s plan?</Text>
@@ -86,9 +71,8 @@ export default function PlanNextDayOfferScreen({ navigate, close, date }: PlanNa
             key={opt.key}
             depth="soft"
             tone="glass"
-            disabled={sending}
             style={styles.option}
-            onPress={() => askReviel(opt.message)}
+            onPress={() => navigate('review', { pendingMessage: opt.message })}
           >
             <Text style={styles.optionTitle}>{opt.title}</Text>
             <Text style={styles.optionDetail}>{opt.detail}</Text>

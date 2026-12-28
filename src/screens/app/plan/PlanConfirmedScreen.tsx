@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { View, Text, ScrollView, StyleSheet } from 'react-native';
-import { CheckCircle, BellSimple, WarningCircle } from 'phosphor-react-native';
-import { GlassHeader } from '../../../components/GlassHeader';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
+import { CheckCircle, BellSimple, WarningCircle, CaretDown, CaretUp } from 'phosphor-react-native';
+import { PlanHeader, weekdayOf } from './PlanHeader';
 import { TactilePressable } from '../../../components/TactilePressable';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
@@ -12,10 +12,7 @@ import { hexAlpha } from '../../../constants/accentColors';
 import { Archivo, CanelaText } from '../../../constants/fonts';
 import type { PlanNavProps } from './types';
 
-function formatPlanDate(iso: string): string {
-  const d = new Date(`${iso}T00:00:00`);
-  return d.toLocaleDateString(undefined, { weekday: 'long' });
-}
+const COLLAPSED_COUNT = 4;
 
 export default function PlanConfirmedScreen({ close, date }: PlanNavProps) {
   const dispatch = useAppDispatch();
@@ -24,6 +21,7 @@ export default function PlanConfirmedScreen({ close, date }: PlanNavProps) {
   const remindSaving = useAppSelector((s) => s.plan.remindSaving);
   const remindError = useAppSelector((s) => s.plan.error);
   const [nudgeAnswered, setNudgeAnswered] = useState(false);
+  const [expanded, setExpanded] = useState(false);
 
   const saveReminder = () => {
     dispatch(clearPlanError());
@@ -38,23 +36,39 @@ export default function PlanConfirmedScreen({ close, date }: PlanNavProps) {
       .catch(() => {});
   };
 
-  const tasks = (plan?.tasks ?? []).filter(t => t.status !== 'skipped');
+  const tasks = (plan?.tasks ?? [])
+    .filter(t => t.status !== 'skipped')
+    .sort((a, b) => {
+      if (!a.start && !b.start) return 0;
+      if (!a.start) return 1;
+      if (!b.start) return -1;
+      return a.start.localeCompare(b.start);
+    });
+  const hasMore = tasks.length > COLLAPSED_COUNT;
+  const visibleTasks = expanded ? tasks : tasks.slice(0, COLLAPSED_COUNT);
 
   return (
     <View style={styles.root}>
-      <GlassHeader title="Plan your day" onBack={close} />
+      <PlanHeader date={date} onClose={close} />
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.headerRow}>
           <CheckCircle size={22} color={colors.notificationInfo} weight="fill" />
-          <Text style={styles.title}>Your {formatPlanDate(date)} is set.</Text>
+          <Text style={styles.title}>Your {weekdayOf(date)} is set.</Text>
         </View>
 
-        {tasks.map((task) => (
+        {visibleTasks.map((task) => (
           <View key={task.task_id} style={styles.taskRow}>
             <Text style={styles.taskTime}>{task.start ?? '—'}</Text>
             <Text style={styles.taskTitle}>{task.task}</Text>
           </View>
         ))}
+
+        {hasMore && (
+          <TouchableOpacity style={styles.expandToggle} onPress={() => setExpanded((v) => !v)} activeOpacity={0.7}>
+            <Text style={styles.expandToggleText}>{expanded ? 'Show less' : 'See full plan'}</Text>
+            {expanded ? <CaretUp size={13} color={colors.mutedForeground} /> : <CaretDown size={13} color={colors.mutedForeground} />}
+          </TouchableOpacity>
+        )}
 
         {!nudgeAnswered && (
           <View style={styles.nudgeCard}>
@@ -94,7 +108,7 @@ export default function PlanConfirmedScreen({ close, date }: PlanNavProps) {
           </View>
         )}
 
-        <Text style={styles.footnote}>Your plan is saved either way — Reviel will check in as the day goes.</Text>
+        <Text style={styles.footnote}>Your plan is saved either way. Find it again from Presence or History.</Text>
 
         <TactilePressable depth="soft" tone="glass" style={styles.doneButton} onPress={close}>
           <Text style={styles.doneButtonText}>Done</Text>
@@ -116,6 +130,8 @@ const styles = StyleSheet.create({
   },
   taskTime: { width: 64, fontFamily: Archivo.SemiBold, fontSize: 12, color: colors.mutedForeground },
   taskTitle: { flex: 1, fontFamily: Archivo.Regular, fontSize: 14, color: colors.paper },
+  expandToggle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 6 },
+  expandToggleText: { fontFamily: Archivo.Medium, fontSize: 13, color: colors.mutedForeground },
   nudgeCard: {
     marginTop: 14, padding: 16, borderRadius: 18, borderWidth: 1,
     borderColor: colors.glassBorder, backgroundColor: colors.glass, gap: 8,

@@ -62,7 +62,17 @@ const initialState: IntelligenceState = {
 
 export const sendMessage = createAsyncThunk<
   IntelligenceResponse,
-  { message: string; user_id: string; silent?: boolean; chat_session_id?: string | null }
+  {
+    message: string;
+    /** What the person actually said, if `message` was embellished before
+     * being sent to the model (see PlanReviewScreen's date-anchoring) —
+     * shown in Presence/History instead of the wire text. Defaults to
+     * `message` when omitted. */
+    displayMessage?: string;
+    user_id: string;
+    silent?: boolean;
+    chat_session_id?: string | null;
+  }
 >(
   'intelligence/sendMessage',
   async ({ message, user_id, silent, chat_session_id }, { rejectWithValue }) => {
@@ -289,7 +299,7 @@ const intelligenceSlice = createSlice({
       .addCase(sendMessage.pending, (s, a) => {
         s.isLoading = true;
         s.error = null;
-        s.pendingUserText = a.meta.arg.silent ? null : a.meta.arg.message;
+        s.pendingUserText = a.meta.arg.silent ? null : (a.meta.arg.displayMessage ?? a.meta.arg.message);
       })
       .addCase(sendMessage.fulfilled, (s, a) => {
         s.isLoading = false;

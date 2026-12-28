@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
-  View, Text, TouchableOpacity, Image,
+  View, Text, TouchableOpacity, Image, Modal,
   StyleSheet, Animated, Easing, KeyboardAvoidingView, Platform, BackHandler,
 } from 'react-native';
 import { RadioButton, Waves, Clock, Cube, Sun, BellSimple, Gear } from 'phosphor-react-native';
@@ -14,6 +14,7 @@ import HistoryTab   from './tabs/HistoryTab';
 import ResourcesTab from './tabs/ResourcesTab';
 import EnvironmentDrawer from '../../../components/EnvironmentDrawer';
 import PlanYourDayModal from './plan/PlanYourDayModal';
+import HelpScreen from '../auth/HelpScreen';
 import SettingsNavigator from './settings/SettingsNavigator';
 import type { SettingsScreenName } from './settings/types';
 import { useAppSelector } from '../../hooks/useAppSelector';
@@ -81,6 +82,7 @@ export default function HomeScreen() {
   const [themeDrawerOpen,    setThemeDrawerOpen]    = useState(false);
   const [settingsOpen,       setSettingsOpen]       = useState(false);
   const [planModalOpen,      setPlanModalOpen]      = useState(false);
+  const [helpModalOpen,      setHelpModalOpen]      = useState(false);
   const [reopenPlanDate,     setReopenPlanDate]     = useState<string | null>(null);
   const [settingsInitialScreen, setSettingsInitialScreen] = useState<SettingsScreenName | undefined>(undefined);
   const [resourceDeepLink, setResourceDeepLink] = useState<ResourceDeepLink>(null);
@@ -305,6 +307,7 @@ export default function HomeScreen() {
           onGoToPerspective={goToPerspective}
           onGoToVoiceNotes={goToVoiceNotes}
           onGoToPlanYourDay={() => setPlanModalOpen(true)}
+          onGoToHelp={() => setHelpModalOpen(true)}
         />
       );
       case 'Patterns':  return (
@@ -459,6 +462,14 @@ export default function HomeScreen() {
         reopenDate={reopenPlanDate ?? undefined}
         onClose={() => setReopenPlanDate(null)}
       />
+
+      {/* Crisis "Get help now" — HelpScreen only has a route on the auth/
+          onboarding stack (see navigation/index.tsx, AuthNavigator.tsx), so
+          once signed in it's reached as a modal instead, same pattern as
+          Plan Your Day / Settings above. */}
+      <Modal visible={helpModalOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setHelpModalOpen(false)}>
+        <HelpScreen onBack={() => setHelpModalOpen(false)} />
+      </Modal>
 
       <SettingsNavigator
         visible={settingsOpen}

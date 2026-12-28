@@ -491,6 +491,11 @@ export function CampaignShareScreen() {
   // deep-link handler expects (see navigation/index.tsx) rather than share a
   // message with no link in it.
   const sendInvite = (invite: { token: string; url: string; message: string }) => {
+    // TEMP: tells us whether the backend's shareInvite.url bug (filed as a
+    // ticket) is fixed yet, or the client-side /w/<token> fallback below is
+    // still the one generating the link. Remove once the server sends a
+    // real url and this always logs "server".
+    console.log('[shareInvite] url source:', invite.url ? 'server' : 'frontend fallback', { serverUrl: invite.url, token: invite.token });
     const url = invite.url || `${API_BASE_URL}/w/${invite.token}`;
     return Share.share({ message: `${invite.message || text} ${url}`, url });
   };

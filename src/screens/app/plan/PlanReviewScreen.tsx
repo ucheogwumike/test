@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, StyleSheet } from 'react-native';
-import { PaperPlaneRight, Coffee, Clock, WarningCircle, XCircle } from 'phosphor-react-native';
+import { PaperPlaneRight, Coffee, Clock, WarningCircle, XCircle, CaretDown, CaretUp, CalendarBlank } from 'phosphor-react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { GlassHeader } from '../../../components/GlassHeader';
+import { PlanHeader, weekdayOf, naturalDate } from './PlanHeader';
 import { TactilePressable } from '../../../components/TactilePressable';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
@@ -15,9 +15,51 @@ import type { PlanNavProps } from './types';
 import type { PlanTask } from '../../../types/api';
 import { BREAK_PREFERENCE_MESSAGE_KEY } from './breakPreferenceStore';
 
+// ─── Time math ────────────────────────────────────────────────────────────────
+// task.start/end are genuinely "HH:MM" 24-hour (day_plan.py's _start_dt does
+// datetime.fromisoformat(f"{date}T{start}:00") and raises on anything else),
+// so this is real clock arithmetic, not a guess at a freeform format.
+
+function parseHHMM(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const m = /^(\d{1,2}):(\d{2})$/.exec(value);
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h > 23 || min > 59) return null;
+  return h * 60 + min;
+}
+
+function toHHMM(totalMinutes: number): string {
+  const wrapped = ((totalMinutes % 1440) + 1440) % 1440;
+  const h = Math.floor(wrapped / 60);
+  const m = wrapped % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+function formatClock(value: string | null): string | null {
+  const mins = parseHHMM(value);
+  if (mins === null) return null;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  const period = h < 12 ? 'am' : 'pm';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${String(m).padStart(2, '0')} ${period}`;
+}
+
 function formatTimeRange(task: PlanTask): string {
-  if (!task.start) return 'Anytime';
-  return task.end ? `${task.start} – ${task.end}` : task.start;
+  const start = formatClock(task.start);
+  if (!start) return 'Anytime';
+  const end = formatClock(task.end);
+  return end ? `${start} – ${end}` : start;
+}
+
+function durationMinutes(task: PlanTask): number | null {
+  const s = parseHHMM(task.start);
+  const e = parseHHMM(task.end);
+  if (s === null || e === null) return null;
+  const diff = e - s;
+  return diff > 0 ? diff : null;
 }
 
 function stripHtml(html: string): string {
@@ -28,27 +70,37 @@ function stripHtml(html: string): string {
     .trim();
 }
 
-// Shortcut chips (P3) — there's no structured "set task time" field on the
-// backend (reprioritize is driven by natural language, same as the free-text
-// box below), so these just send a consistent, pre-worded phrase instead of
-// making the person type one. Relative/semantic rather than exact clock
-// values: task.start/end come back as whatever free-form string the model
-// produced, so there's no reliable format to do clock arithmetic on.
-const TIME_SHIFT_OPTIONS: { key: string; label: string; message: (task: string) => string }[] = [
-  { key: 'earlier', label: 'Earlier', message: (t) => `Move "${t}" earlier in the day.` },
-  { key: 'later', label: 'Later', message: (t) => `Move "${t}" later in the day.` },
-  { key: 'morning', label: 'Morning', message: (t) => `Move "${t}" to the morning.` },
-  { key: 'afternoon', label: 'Afternoon', message: (t) => `Move "${t}" to the afternoon.` },
-  { key: 'after_lunch', label: 'After lunch', message: (t) => `Move "${t}" to right after lunch.` },
-];
-const DURATION_OPTIONS: { key: string; label: string; message: (task: string) => string }[] = [
-  { key: '15', label: '15 min', message: (t) => `Make "${t}" 15 minutes long.` },
-  { key: '30', label: '30 min', message: (t) => `Make "${t}" 30 minutes long.` },
-  { key: '45', label: '45 min', message: (t) => `Make "${t}" 45 minutes long.` },
-  { key: '60', label: '1 hr', message: (t) => `Make "${t}" an hour long.` },
-];
+// "Change time" shortcuts (P3) — there's no structured "set task time" field
+// on the backend (reprioritize is driven by natural language, same as the
+// free-text box below), so these send a consistent, pre-worded phrase built
+// from the task's own real start time rather than making the person type one.
+function timeShiftOptions(task: PlanTask): { key: string; label: string; message: string }[] {
+  const base = parseHHMM(task.start);
+  if (base === null) {
+    return [
+      { key: 'morning', label: 'Morning', message: `Move "${task.task}" to the morning.` },
+      { key: 'afternoon', label: 'Afternoon', message: `Move "${task.task}" to the afternoon.` },
+      { key: 'after_lunch', label: 'After lunch', message: `Move "${task.task}" to right after lunch.` },
+    ];
+  }
+  const opts = [base - 30, base + 30, base + 60].map((mins) => {
+    const hhmm = toHHMM(mins);
+    return { key: hhmm, label: formatClock(hhmm) ?? hhmm, message: `Move "${task.task}" to ${formatClock(hhmm)}.` };
+  });
+  opts.push({ key: 'after_lunch', label: 'After lunch', message: `Move "${task.task}" to right after lunch.` });
+  return opts;
+}
 
-export default function PlanReviewScreen({ navigate, close, date, mode }: PlanNavProps) {
+const DURATION_PRESETS = [15, 30, 45, 60];
+function durationOptions(task: PlanTask): { key: string; label: string; message: string }[] {
+  return DURATION_PRESETS.map((mins) => ({
+    key: String(mins),
+    label: mins === 60 ? '1 hr' : `${mins} min`,
+    message: `Make "${task.task}" ${mins === 60 ? 'an hour' : `${mins} minutes`} long.`,
+  }));
+}
+
+export default function PlanReviewScreen({ navigate, close, date, mode, pendingMessage }: PlanNavProps) {
   const dispatch = useAppDispatch();
   const user = useAppSelector((s) => s.auth.user);
   const chatSessionId = useAppSelector((s) => s.intelligence.chatSessionId);
@@ -64,19 +116,38 @@ export default function PlanReviewScreen({ navigate, close, date, mode }: PlanNa
   const [hasAskedReviel, setHasAskedReviel] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
+  const [adviceOpen, setAdviceOpen] = useState(false);
+  const [exchange, setExchange] = useState<{ user: string; reply: string | null } | null>(null);
+  const [badges, setBadges] = useState<Record<string, 'added' | 'moved'>>({});
   const bootstrapped = useRef(false);
   const lastMessageRef = useRef<string | null>(null);
+  const prevTasksRef = useRef<Record<string, { start: string | null; end: string | null }> | null>(null);
 
-  const askReviel = async (message: string) => {
+  // `visible` surfaces the exchange as a little transcript above the task
+  // list (mockup P4) — only for things that read as an edit request
+  // (rearrange box, time/duration chips, the offer's "lighter version"
+  // button), never for the silent first ask that builds the plan.
+  const askReviel = async (message: string, opts?: { visible?: boolean }) => {
     setHasAskedReviel(true);
     setSendError(null);
     lastMessageRef.current = message;
+    if (opts?.visible) setExchange({ user: message, reply: null });
+    // Anchor every outgoing message to the explicit target date — see
+    // naturalDate's doc comment for why: the backend trusts whatever date
+    // the model decides on, with nothing reconciling it against this
+    // screen's own `date`. Shown to the model only (displayMessage keeps
+    // Presence/History showing what was actually typed).
+    const anchored = `${message} This is for ${naturalDate(date)}.`;
     const sessionId = chatSessionId
       ?? await dispatch(startChatSession({ user_id: user?.user_id ?? 'anonymous' })).unwrap().catch(() => null);
     try {
-      await dispatch(sendMessage({ message, user_id: user?.user_id ?? 'anonymous', chat_session_id: sessionId })).unwrap();
+      const result = await dispatch(sendMessage({
+        message: anchored, displayMessage: message, user_id: user?.user_id ?? 'anonymous', chat_session_id: sessionId,
+      })).unwrap();
+      if (opts?.visible) setExchange({ user: message, reply: stripHtml(result.message) });
     } catch (e: any) {
       setSendError(typeof e === 'string' ? e : 'Something went wrong. Please try again.');
+      if (opts?.visible) setExchange(null);
     }
   };
 
@@ -90,11 +161,17 @@ export default function PlanReviewScreen({ navigate, close, date, mode }: PlanNa
       .then(async ({ plan: existing }) => {
         setLoadingExisting(false);
         if (existing || mode !== 'create') return;
+        // A prior screen (break preference, next-day offer) already decided
+        // exactly what to ask — use that instead of the generic default, and
+        // don't also read the stored preference again (it's already folded
+        // into pendingMessage when it came from break preference).
+        if (pendingMessage) { askReviel(pendingMessage); return; }
         // Resend the stored break preference every time, not just the first
         // ask — there's no backend field for it, so the only way it carries
         // forward is the app repeating it rather than the model remembering.
         const storedPreference = await AsyncStorage.getItem(BREAK_PREFERENCE_MESSAGE_KEY).catch(() => null);
-        askReviel(storedPreference ? `${storedPreference} Could you plan tomorrow for me?` : 'Could you plan tomorrow for me?');
+        const ask = `Could you plan ${naturalDate(date)} for me?`;
+        askReviel(storedPreference ? `${storedPreference} ${ask}` : ask);
       })
       .catch(() => setLoadingExisting(false));
   };
@@ -105,6 +182,26 @@ export default function PlanReviewScreen({ navigate, close, date, mode }: PlanNa
     loadAndMaybeAsk();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // "Moved"/"Added" tags (mockup P4) — diffed locally against the previous
+  // snapshot of this same plan, since the backend always sends the full
+  // doc back rather than a delta (see planSlice's sendMessage.fulfilled).
+  // Skipped on the very first build (prevTasksRef still null) so a brand
+  // new plan doesn't show every row as "Added".
+  useEffect(() => {
+    if (!plan) return;
+    const prev = prevTasksRef.current;
+    if (prev) {
+      const next: Record<string, 'added' | 'moved'> = {};
+      plan.tasks.forEach((t) => {
+        const before = prev[t.task_id];
+        if (!before) next[t.task_id] = 'added';
+        else if (before.start !== t.start || before.end !== t.end) next[t.task_id] = 'moved';
+      });
+      setBadges(next);
+    }
+    prevTasksRef.current = Object.fromEntries(plan.tasks.map((t) => [t.task_id, { start: t.start, end: t.end }]));
+  }, [plan]);
 
   const building = loadingExisting || (!plan && isLoading);
   const loadFailed = !plan && !building && planStatus === 'failed';
@@ -123,7 +220,7 @@ export default function PlanReviewScreen({ navigate, close, date, mode }: PlanNa
     const text = rearrangeText.trim();
     if (!text) return;
     setRearrangeText('');
-    askReviel(text);
+    askReviel(text, { visible: true });
   };
 
   const confirmPlan = () => {
@@ -146,17 +243,17 @@ export default function PlanReviewScreen({ navigate, close, date, mode }: PlanNa
 
   return (
     <View style={styles.root}>
-      <GlassHeader title="Plan your day" onBack={close} />
+      <PlanHeader date={date} onClose={close} />
 
       {building ? (
         <View style={styles.buildingWrap}>
           <ActivityIndicator color={colors.paper} />
-          <Text style={styles.buildingText}>Making space for tomorrow…</Text>
+          <Text style={styles.buildingText}>Making space for {weekdayOf(date)}…</Text>
         </View>
       ) : (
         <>
           <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-            <Text style={styles.title}>A little room for tomorrow.</Text>
+            <Text style={styles.title}>A little more room for {weekdayOf(date)}.</Text>
             <Text style={styles.subtitle}>A plan that makes space for what matters, without filling every moment.</Text>
 
             {!!plan && !!planError && (
@@ -196,7 +293,7 @@ export default function PlanReviewScreen({ navigate, close, date, mode }: PlanNa
                   depth="soft"
                   tone="glass"
                   style={styles.emptyStateButton}
-                  onPress={() => askReviel(lastMessageRef.current ?? 'Could you plan tomorrow for me?')}
+                  onPress={() => askReviel(lastMessageRef.current ?? `Could you plan ${naturalDate(date)} for me?`)}
                 >
                   <Text style={styles.emptyStateButtonText}>Try again</Text>
                 </TactilePressable>
@@ -218,9 +315,28 @@ export default function PlanReviewScreen({ navigate, close, date, mode }: PlanNa
               </View>
             )}
 
-            {plan?.advice && (
+            {!!plan && exchange && (
+              <View style={styles.exchangeWrap}>
+                <View style={styles.exchangeUserRow}>
+                  <View style={styles.exchangeUserBubble}>
+                    <Text style={styles.exchangeUserText}>{exchange.user}</Text>
+                  </View>
+                </View>
+                {exchange.reply === null ? (
+                  <ActivityIndicator size="small" color={colors.mutedForeground} style={styles.exchangeLoading} />
+                ) : (
+                  <Text style={styles.exchangeReplyText}>{exchange.reply}</Text>
+                )}
+              </View>
+            )}
+
+            {!!plan?.advice && (
               <View style={styles.adviceCard}>
-                <Text style={styles.adviceText}>{plan.advice}</Text>
+                <TouchableOpacity style={styles.adviceToggle} onPress={() => setAdviceOpen((v) => !v)} activeOpacity={0.7}>
+                  <Text style={styles.adviceToggleText}>Why this plan?</Text>
+                  {adviceOpen ? <CaretUp size={14} color={colors.frostText} /> : <CaretDown size={14} color={colors.frostText} />}
+                </TouchableOpacity>
+                {adviceOpen && <Text style={styles.adviceText}>{plan.advice}</Text>}
               </View>
             )}
 
@@ -234,7 +350,7 @@ export default function PlanReviewScreen({ navigate, close, date, mode }: PlanNa
                   depth="soft"
                   tone="glass"
                   style={styles.offerButton}
-                  onPress={() => askReviel("Let's go with the lighter version instead.")}
+                  onPress={() => askReviel("Let's go with the lighter version instead.", { visible: true })}
                 >
                   <Text style={styles.offerButtonText}>Use the lighter version</Text>
                 </TactilePressable>
@@ -245,30 +361,45 @@ export default function PlanReviewScreen({ navigate, close, date, mode }: PlanNa
               const isBreak = task.kind === 'break';
               const isSkipped = task.status === 'skipped';
               const isExpanded = expandedTaskId === task.task_id;
+              const isCalendar = task.source === 'calendar';
+              const badge = badges[task.task_id];
+              const duration = durationMinutes(task);
               return (
                 <View
                   key={task.task_id}
                   style={[
                     styles.taskRow,
+                    !isCalendar && styles.taskRowSuggested,
                     isBreak && styles.taskRowBreak,
                     isSkipped && styles.taskRowSkipped,
+                    badge && styles.taskRowChanged,
                   ]}
                 >
                   {isBreak && <Coffee size={16} color={colors.sand} weight="duotone" style={styles.taskIcon} />}
+                  {isCalendar && !isBreak && <CalendarBlank size={16} color={colors.mutedForeground} weight="duotone" style={styles.taskIcon} />}
                   <View style={styles.flex1}>
-                    <Text style={styles.taskTime}>{formatTimeRange(task)}</Text>
+                    <View style={styles.taskTitleRow}>
+                      <Text style={styles.taskTime}>{formatTimeRange(task)}</Text>
+                      {!!badge && (
+                        <View style={styles.badgePill}>
+                          <Text style={styles.badgeText}>{badge === 'added' ? 'Added' : 'Moved'}</Text>
+                        </View>
+                      )}
+                    </View>
                     <Text style={[styles.taskTitle, isSkipped && styles.taskTitleSkipped]}>{task.task}</Text>
-                    {!!task.note && <Text style={styles.taskNote}>{task.note}</Text>}
+                    <Text style={styles.taskNote}>
+                      {isCalendar ? (task.note || 'Already in your calendar') : (task.note || null)}
+                    </Text>
 
                     {isExpanded && (
                       <View style={styles.timeChipsWrap}>
                         <Text style={styles.timeChipsLabel}>WHEN</Text>
                         <View style={styles.optionsRow}>
-                          {TIME_SHIFT_OPTIONS.map((opt) => (
+                          {timeShiftOptions(task).map((opt) => (
                             <TouchableOpacity
                               key={opt.key}
                               style={styles.optionChip}
-                              onPress={() => { setExpandedTaskId(null); askReviel(opt.message(task.task)); }}
+                              onPress={() => { setExpandedTaskId(null); askReviel(opt.message, { visible: true }); }}
                             >
                               <Text style={styles.optionText}>{opt.label}</Text>
                             </TouchableOpacity>
@@ -276,11 +407,11 @@ export default function PlanReviewScreen({ navigate, close, date, mode }: PlanNa
                         </View>
                         <Text style={styles.timeChipsLabel}>HOW LONG</Text>
                         <View style={styles.optionsRow}>
-                          {DURATION_OPTIONS.map((opt) => (
+                          {durationOptions(task).map((opt) => (
                             <TouchableOpacity
                               key={opt.key}
-                              style={styles.optionChip}
-                              onPress={() => { setExpandedTaskId(null); askReviel(opt.message(task.task)); }}
+                              style={[styles.optionChip, duration === Number(opt.key) && styles.optionChipActive]}
+                              onPress={() => { setExpandedTaskId(null); askReviel(opt.message, { visible: true }); }}
                             >
                               <Text style={styles.optionText}>{opt.label}</Text>
                             </TouchableOpacity>
@@ -289,9 +420,7 @@ export default function PlanReviewScreen({ navigate, close, date, mode }: PlanNa
                       </View>
                     )}
                   </View>
-                  {isSkipped ? (
-                    <Text style={styles.skippedLabel}>Skipped</Text>
-                  ) : (
+                  {!isCalendar && !isSkipped && (
                     <View style={styles.taskActions}>
                       <TouchableOpacity
                         hitSlop={8}
@@ -310,6 +439,7 @@ export default function PlanReviewScreen({ navigate, close, date, mode }: PlanNa
                       </TouchableOpacity>
                     </View>
                   )}
+                  {isSkipped && <Text style={styles.skippedLabel}>Skipped</Text>}
                 </View>
               );
             })}
@@ -380,12 +510,24 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20,
     borderWidth: 1, borderColor: colors.glassBorder, backgroundColor: colors.glass,
   },
+  optionChipActive: { borderColor: colors.paper, backgroundColor: colors.glassStrong },
   optionText: { color: colors.cloud, fontFamily: Archivo.Medium, fontSize: 13 },
+  exchangeWrap: { gap: 8 },
+  exchangeUserRow: { flexDirection: 'row', justifyContent: 'flex-end' },
+  exchangeUserBubble: {
+    maxWidth: '85%', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 16,
+    backgroundColor: colors.glassSea, borderWidth: 1, borderColor: colors.glassNavigationBorder,
+  },
+  exchangeUserText: { fontFamily: Archivo.Regular, fontSize: 13, lineHeight: 18, color: colors.paper },
+  exchangeReplyText: { fontFamily: Archivo.Regular, fontSize: 13, lineHeight: 19, color: colors.mutedForeground },
+  exchangeLoading: { alignSelf: 'flex-start' },
   adviceCard: {
     padding: 14, borderRadius: 16, borderWidth: 1,
     borderColor: hexAlpha(colors.notificationInfo, 0.35), backgroundColor: colors.notificationInfoSurface,
   },
-  adviceText: { fontFamily: Archivo.Regular, fontSize: 13, lineHeight: 19, color: colors.frostText },
+  adviceToggle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  adviceToggleText: { fontFamily: Archivo.SemiBold, fontSize: 13, color: colors.paper },
+  adviceText: { marginTop: 8, fontFamily: Archivo.Regular, fontSize: 13, lineHeight: 19, color: colors.frostText },
   offerCard: {
     padding: 14, borderRadius: 16, borderWidth: 1,
     borderColor: colors.glassSeaBorder, backgroundColor: colors.glass, gap: 4,
@@ -399,10 +541,15 @@ const styles = StyleSheet.create({
     padding: 14, borderRadius: 16, borderWidth: 1,
     borderColor: colors.glassSeaBorder, backgroundColor: colors.glass,
   },
+  taskRowSuggested: { borderStyle: 'dashed' },
   taskRowBreak: { borderColor: hexAlpha(colors.sand, 0.4), backgroundColor: hexAlpha(colors.sand, 0.08) },
   taskRowSkipped: { opacity: 0.5 },
+  taskRowChanged: { borderColor: hexAlpha(colors.sand, 0.6) },
   taskIcon: { marginTop: 2 },
+  taskTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   taskTime: { fontFamily: Archivo.SemiBold, fontSize: 11, letterSpacing: 0.3, color: colors.mutedForeground },
+  badgePill: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10, backgroundColor: hexAlpha(colors.sand, 0.35) },
+  badgeText: { fontFamily: Archivo.SemiBold, fontSize: 9, letterSpacing: 0.4, color: colors.paper, textTransform: 'uppercase' },
   taskTitle: { marginTop: 2, fontFamily: Archivo.SemiBold, fontSize: 14, lineHeight: 19, color: colors.paper },
   taskTitleSkipped: { textDecorationLine: 'line-through' },
   taskNote: { marginTop: 3, fontFamily: Archivo.Regular, fontSize: 12, lineHeight: 17, color: colors.mutedForeground },

@@ -599,7 +599,7 @@ export interface IntelligenceResponse {
   // are hidden on a reply with no chat_id (see submitReaction in
   // intelligenceSlice.ts and ReplyReactions in PresenceTab.tsx).
   chat_id?: string;
-  crisis_support?: { show: boolean };
+  crisis_support?: { show: boolean; urgency?: 'immediate_danger' | 'support' };
 }
 
 // ─── Reaction feedback (POST .../chat/reaction) ───────────────────────────────
