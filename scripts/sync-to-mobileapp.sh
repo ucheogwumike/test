@@ -88,26 +88,71 @@ do_sync() {
     return 1
   fi
 
-  # Full mirror: wipe the subdirectory and re-extract the source repo's
-  # tracked tree at HEAD. This is what keeps secrets (.env, credentials.json,
-  # release.keystore, ...) and generated output (node_modules, Pods, ...) out
-  # — they were never tracked in the source repo, so git archive never sees
-  # them, regardless of what .gitignore does on the destination side.
-  git -C "$DST_REPO_ROOT" rm -rq "$DST_SUBDIR"
-  mkdir -p "$DST"
-  git -C "$SRC" archive "$SRC_SHA" | tar -x -C "$DST"
+  # Selective mirror, NOT a full wipe-and-replace: only ever touch
+  # destination paths this script itself previously wrote (tracked in
+  # MANIFEST_FILE below). A plain `rm -rf mobileApp/` here — the original
+  # approach — silently deletes anything a teammate committed directly to
+  # mobileApp/ on the destination side (test-v2 never tracked it, so git
+  # archive never reproduces it, so it just vanishes on the next sync). That
+  # actually happened: a teammate's voice-reply feature, added straight to
+  # Reviel's mobileApp/, got wiped out by this script and had to be manually
+  # restored on top (see Reviel commit 9fb9275). Diffing against our own
+  # manifest instead of the live directory means we only ever add/update
+  # paths test-v2 provides and only ever remove paths we previously added
+  # ourselves — anyone else's files in mobileApp/ are never touched, synced
+  # or not. git archive still keeps secrets (.env, credentials.json,
+  # release.keystore, ...) and generated output (node_modules, Pods, ...)
+  # out, same as before — they were never tracked in the source repo, so
+  # they never appear in the extracted tree regardless of this change.
+  MANIFEST_FILE="$DST_REPO_ROOT/.git/sync-to-mobileapp.manifest"
+  OLD_MANIFEST_SORTED="$(sort "$MANIFEST_FILE" 2>/dev/null || true)"
+
+  EXTRACT_DIR="$DST_REPO_ROOT/.git/sync-to-mobileapp.tmp"
+  WORKFLOWS_DIR="$DST_REPO_ROOT/.git/sync-to-mobileapp.tmp-workflows"
+  rm -rf "$EXTRACT_DIR" "$WORKFLOWS_DIR"
+  mkdir -p "$EXTRACT_DIR"
+  git -C "$SRC" archive "$SRC_SHA" | tar -x -C "$EXTRACT_DIR"
 
   # GitHub Actions only ever reads workflows from the repo ROOT's
   # .github/workflows/ — a copy nested under mobileApp/ is invisible to it.
-  # Relocate them there, prefixed so they're obviously this app's alongside
-  # whatever else the monorepo already runs (e.g. the server's workflows).
-  if [ -d "$DST/.github/workflows" ]; then
-    mkdir -p "$DST_REPO_ROOT/.github/workflows"
-    for f in "$DST"/.github/workflows/*; do
-      mv "$f" "$DST_REPO_ROOT/.github/workflows/mobile-$(basename "$f")"
+  # Relocate them (into a scratch dir for now), prefixed so they're
+  # obviously this app's alongside whatever else the monorepo already runs.
+  if [ -d "$EXTRACT_DIR/.github/workflows" ]; then
+    mkdir -p "$WORKFLOWS_DIR"
+    for f in "$EXTRACT_DIR"/.github/workflows/*; do
+      mv "$f" "$WORKFLOWS_DIR/mobile-$(basename "$f")"
     done
-    rm -rf "$DST/.github"
   fi
+  rm -rf "$EXTRACT_DIR/.github"
+
+  NEW_MANIFEST_FILE="${MANIFEST_FILE}.new"
+  : > "$NEW_MANIFEST_FILE"
+  (cd "$EXTRACT_DIR" && find . -type f) | sed "s#^\\.#$DST_SUBDIR#" >> "$NEW_MANIFEST_FILE"
+  if [ -d "$WORKFLOWS_DIR" ]; then
+    (cd "$WORKFLOWS_DIR" && find . -type f) | sed 's#^\.#.github/workflows#' >> "$NEW_MANIFEST_FILE"
+  fi
+  sort -o "$NEW_MANIFEST_FILE" "$NEW_MANIFEST_FILE"
+
+  # Paths we wrote last time that test-v2 no longer provides (deleted or
+  # renamed there) — safe to remove since the manifest proves we added them.
+  while IFS= read -r path; do
+    [ -n "$path" ] && git -C "$DST_REPO_ROOT" rm -rq -f --ignore-unmatch -- "$path"
+  done < <(comm -23 <(printf '%s\n' "$OLD_MANIFEST_SORTED") "$NEW_MANIFEST_FILE")
+
+  # Write every current path into place.
+  while IFS= read -r path; do
+    [ -n "$path" ] || continue
+    case "$path" in
+      .github/workflows/*) from="$WORKFLOWS_DIR/${path#.github/workflows/}" ;;
+      *)                    from="$EXTRACT_DIR/${path#"$DST_SUBDIR"/}" ;;
+    esac
+    to="$DST_REPO_ROOT/$path"
+    mkdir -p "$(dirname "$to")"
+    cp "$from" "$to"
+  done < "$NEW_MANIFEST_FILE"
+
+  rm -rf "$EXTRACT_DIR" "$WORKFLOWS_DIR"
+  mv "$NEW_MANIFEST_FILE" "$MANIFEST_FILE"
 
   git -C "$DST_REPO_ROOT" add -A "$DST_SUBDIR" ".github/workflows"
 
