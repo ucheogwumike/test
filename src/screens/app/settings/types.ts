@@ -8,6 +8,7 @@ export type SettingsScreenName =
   | 'integration-detail'
   | 'integration-success'
   | 'choose-music'
+  | 'choose-voice'
   | 'subscription'
   | 'change-password'
   | 'delete-account-confirm'

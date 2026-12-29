@@ -308,6 +308,7 @@ export default function HomeScreen() {
           onGoToVoiceNotes={goToVoiceNotes}
           onGoToPlanYourDay={() => setPlanModalOpen(true)}
           onGoToHelp={() => setHelpModalOpen(true)}
+          covered={settingsOpen || planModalOpen || helpModalOpen || themeDrawerOpen}
         />
       );
       case 'Patterns':  return (

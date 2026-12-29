@@ -12,6 +12,7 @@ import CheckInSettingsScreen from './CheckInSettingsScreen';
 import IntegrationDetailScreen from './IntegrationDetailScreen';
 import IntegrationSuccessScreen from './IntegrationSuccessScreen';
 import ChooseMusicAppScreen from './ChooseMusicAppScreen';
+import ChooseVoiceScreen from './ChooseVoiceScreen';
 import SubscriptionScreen from './SubscriptionScreen';
 import ChangePasswordScreen from './ChangePasswordScreen';
 import DeleteAccountConfirmScreen from './DeleteAccountConfirmScreen';
@@ -77,6 +78,7 @@ export default function SettingsNavigator({ visible, onClose, initialScreen }: P
       case 'integration-detail':  return <IntegrationDetailScreen {...navProps} />;
       case 'integration-success': return <IntegrationSuccessScreen {...navProps} />;
       case 'choose-music':        return <ChooseMusicAppScreen {...navProps} />;
+      case 'choose-voice':        return <ChooseVoiceScreen {...navProps} />;
       case 'subscription':        return <SubscriptionScreen {...navProps} />;
       case 'change-password':     return <ChangePasswordScreen {...navProps} />;
       case 'delete-account-confirm': return <DeleteAccountConfirmScreen {...navProps} />;

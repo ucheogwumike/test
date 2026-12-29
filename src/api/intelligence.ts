@@ -2,10 +2,23 @@ import apiClient, { phoneTimezone } from './client';
 import type {
   ApiEnvelope, IntelligenceResponse, OnboardingInsightCard, OnboardingInsightsAnswers, OnboardingReflectionEnvelope, WeeklyReflection,
   PatternsRequest, PatternsSuccessResponse, ReachoutLink, ReachoutVoiceNote, WowReflectionResponse,
-  SubmitReactionBody, SubmitReactionResponse,
+  SubmitReactionBody, SubmitReactionResponse, VoiceChoice, VoiceSettings,
 } from '../types/api';
 
+// WAV clips, fetched by lib/voice/player.ts rather than axios. `pace` is how
+// fast the person was speaking.
+export const speechPath = (chatId: string, pace: string) =>
+  `/api/intelligence/v2/reviel/speech/${encodeURIComponent(chatId)}?pace=${pace}`;
+export const voicePreviewPath = (voiceId: string) =>
+  `/api/intelligence/v2/reviel/voice/${encodeURIComponent(voiceId)}/preview`;
+
 export const intelligenceApi = {
+  getVoiceSettings: () =>
+    apiClient.get<ApiEnvelope<VoiceSettings>>('/api/intelligence/v2/reviel/voice'),
+
+  saveVoiceSettings: (change: Partial<VoiceChoice>) =>
+    apiClient.patch<ApiEnvelope<VoiceSettings>>('/api/intelligence/v2/reviel/voice', change),
+
   // timezone is also sent as the X-Timezone header on every request (see
   // client.ts) — repeated here too since this route already reads it off
   // the body, same "never send a guessed default" rule as the header.

@@ -3,7 +3,7 @@ import {
   View, Text, ScrollView, TouchableOpacity,
   StyleSheet, Image, AppState, Linking,
 } from 'react-native';
-import { ArrowLeft, PencilSimple, Heartbeat, CreditCard, Clock, Moon, LockKey, ShieldCheck, EnvelopeSimple, SignOut, Trash } from 'phosphor-react-native';
+import { ArrowLeft, PencilSimple, Heartbeat, CreditCard, Clock, Moon, LockKey, ShieldCheck, EnvelopeSimple, SignOut, Trash, Waveform } from 'phosphor-react-native';
 import { useAppDispatch } from '../../../hooks/useAppDispatch';
 import { useAppSelector } from '../../../hooks/useAppSelector';
 import { logout, deleteAccount, finalizeAccountDeletion, syncNotificationPrefsMeta } from '../../../store/slices/authSlice';
@@ -12,6 +12,7 @@ import {
   fetchCalendarStatus,
   fetchSpotifyStatus,
 } from '../../../store/slices/integrationsSlice';
+import { fetchVoiceSettings } from '../../../store/slices/voiceSlice';
 import { getPushPermissionStatus, registerForPushNotifications } from '../../../services/notifications';
 import { notificationsApi } from '../../../api/account';
 import AppModal, { ModalButton } from '../../../components/AppModal';
@@ -28,6 +29,8 @@ export default function SettingsScreen({ navigate, goBack }: Props) {
   const user = useAppSelector(s => s.auth.user);
   const authProvider = useAppSelector(s => s.auth.authProvider);
   const { googleHealth, calendar, spotify } = useAppSelector(s => s.integrations);
+  const voice = useAppSelector(s => s.voice);
+  const voiceName = voice.voices.find(v => v.id === voice.choice.voice_id)?.name;
 
   // Refresh integration statuses on mount so the "Connected Services" subtitle is
   // accurate right after login (otherwise these flags stay at their initial false).
@@ -35,6 +38,7 @@ export default function SettingsScreen({ navigate, goBack }: Props) {
     dispatch(fetchGoogleHealthStatus());
     dispatch(fetchCalendarStatus());
     dispatch(fetchSpotifyStatus());
+    dispatch(fetchVoiceSettings());
   }, [dispatch]);
 
   // Reflects the phone's actual OS notification permission — not a fake local
@@ -241,6 +245,21 @@ export default function SettingsScreen({ navigate, goBack }: Props) {
             onPress={() => navigate('connected-services')}
           />
         </GlassCard>
+
+        {/* Voice: only once the server has spoken replies on */}
+        {voice.enabled && (
+          <>
+            <SectionLabel>CONVERSATION</SectionLabel>
+            <GlassCard>
+              <SettingsRow
+                label="Reviel's Voice"
+                detail={voice.choice.spoken_replies ? voiceName : 'Spoken replies are off'}
+                Icon={Waveform}
+                onPress={() => navigate('choose-voice')}
+              />
+            </GlassCard>
+          </>
+        )}
 
         {/* Subscription */}
         <SectionLabel>SUBSCRIPTION MANAGEMENT</SectionLabel>

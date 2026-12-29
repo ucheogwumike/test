@@ -108,6 +108,10 @@
   },
   "private": true,
   "jest": {
-    "preset": "jest-expo"
+    "preset": "jest-expo",
+    "transformIgnorePatterns": [
+      "/node_modules/(?!(.pnpm|react-native|@react-native|@react-native-community|expo|@expo|@expo-google-fonts|react-navigation|@react-navigation|@sentry/react-native|native-base|react-redux|@reduxjs/toolkit|immer|redux|reselect))",
+      "/node_modules/react-native-reanimated/plugin/"
+    ]
   }
 }

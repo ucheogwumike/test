@@ -559,6 +559,26 @@ export interface MergedPresence {
 
 export type IntelligenceStateValue = 'NEUTRAL' | 'SUPPORT' | 'CONTAINMENT' | 'CRISIS';
 
+// ─── Reviel's voice (spoken replies) ─────────────────────────────────────────
+
+export interface VoiceOption {
+  id: string;
+  name: string;
+  description: string;
+}
+
+export interface VoiceChoice {
+  voice_id: string;
+  /** Answer out loud when the person used the mic. */
+  spoken_replies: boolean;
+}
+
+export interface VoiceSettings extends VoiceChoice {
+  /** Off for everyone until the server turns spoken replies on. */
+  enabled: boolean;
+  voices: VoiceOption[];
+}
+
 export interface IntelligenceResponse {
   request: string;
   state: IntelligenceStateValue;

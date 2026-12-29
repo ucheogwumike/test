@@ -14,6 +14,7 @@ import {
   KeyboardAvoidingView,
   ActivityIndicator,
   Alert,
+  AppState,
 } from "react-native";
 import {
   X, ArrowClockwise, ArrowUp, Microphone,
@@ -59,7 +60,10 @@ import BroadcastingOrb from "../../../components/BroadcastingOrb";
 import NowPlaying from "../resources/NowPlaying";
 import NowPlayingBar from "../resources/NowPlayingBar";
 import { playFromPlayMusicPayload } from "../../../lib/music";
-import { speakText, stopSpeaking } from "../../../utils/speech";
+import { fetchVoiceSettings } from "../../../store/slices/voiceSlice";
+import { speechPath } from "../../../api/intelligence";
+import { createPaceMeter, type SpeakingPace } from "../../../lib/voice/pace";
+import { playSpeech, stopSpeech } from "../../../lib/voice/player";
 import { useResponsive } from "../../../hooks/useResponsive";
 import { useThemeGlassSurface } from "../../../hooks/useThemeGlassSurface";
 import colors from "../../../constants/colors";
@@ -547,6 +551,8 @@ const COPING_FUNCTIONS = new Set([
 
 // Silence detection: auto-send after this many ms of no new transcript
 const SILENCE_THRESHOLD_MS = 2200;
+// A mic that opened by itself after a spoken reply closes again if nobody speaks.
+const REOPENED_MIC_IDLE_MS = 10_000;
 
 interface PresenceTabProps {
   onGoToBreathing: (duration: number) => void;
@@ -557,6 +563,8 @@ interface PresenceTabProps {
   onGoToVoiceNotes: (voiceNoteId?: string) => void;
   onGoToPlanYourDay: () => void;
   onGoToHelp: () => void;
+  /** Another screen (settings, a modal) is open on top of this one. */
+  covered?: boolean;
 }
 
 function parseBreathingDuration(raw: string | number | undefined): number {
@@ -697,7 +705,7 @@ const feedbackStyles = StyleSheet.create({
 
 // ─── PresenceTab ──────────────────────────────────────────────────────────────
 
-export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCoping, onGoToReachOut, onGoToPerspective, onGoToVoiceNotes, onGoToPlanYourDay, onGoToHelp }: PresenceTabProps) {
+export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCoping, onGoToReachOut, onGoToPerspective, onGoToVoiceNotes, onGoToPlanYourDay, onGoToHelp, covered = false }: PresenceTabProps) {
   const { isTablet } = useResponsive();
   const orbGifSize = isTablet ? 200 : 120;
   const dispatch  = useAppDispatch();
@@ -708,10 +716,12 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
   const lastResponse    = useAppSelector((s) => s.intelligence.lastResponse);
   const chatSessionId   = useAppSelector((s) => s.intelligence.chatSessionId);
   const user = useAppSelector((s) => s.auth.user);
+  const spokenReplies = useAppSelector((s) => s.voice.enabled && s.voice.choice.spoken_replies);
 
   const [message,      setMessage]      = useState("");
   const [showHistory,  setShowHistory]  = useState(true);
   const [isListening,  setIsListening]  = useState(false);
+  const [isSpeaking,   setIsSpeaking]   = useState(false);
   // Live transcript shown under the GIF while listening
   const [liveTranscript, setLiveTranscript] = useState("");
   const [regulationPickerOpen, setRegulationPickerOpen] = useState(false);
@@ -736,50 +746,90 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
   // or overlapping instance (e.g. one still awaiting a permission check when
   // a new one starts) a guaranteed no-op instead of a second live listener.
   const sessionIdRef = useRef(0);
+  // Bumped when a spoken reply starts or is ended by the person.
+  const speechRunRef = useRef(0);
+  const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const askingPermissionRef = useRef(false);
+  const paceMeterRef = useRef(createPaceMeter());
+  const turnPaceRef = useRef<SpeakingPace>("normal");
+  // Said while Reviel was still answering: sent as soon as that turn is over.
+  const waitingTextRef = useRef("");
   const lastMessageCount    = useRef(messages.length);
 
   const hasMessages    = messages.length > 0;
   const showChatContent = hasMessages || isLoading || !!error;
 
-  // ── Mic off once a message is sent ────────────────────────────────────────
-  // Voice replies are disabled, so once a transcribed message goes out the
-  // mic stays off until the user taps it again — it no longer auto-resumes
-  // listening, which is what kept stray noise from being sent as messages.
+  // ── Spoken reply, then listen again ───────────────────────────────────────
+  // Only a message sent by voice is answered out loud. When Reviel finishes,
+  // the mic opens again. If the voice is off or fails, the reply is on screen
+  // and the mic stays off, so it never opens without the person expecting it.
   useEffect(() => {
-    if (!isLoading && messages.length > lastMessageCount.current) {
-      if (shouldSpeakResponse.current) {
-        const latest = messages[messages.length - 1];
-        const resumeListening = () => {
-          isSpeakingRef.current = false;
-          if (!conversationActiveRef.current) return;
-          // Small settle delay so trailing playback audio doesn't bleed into
-          // the next recognition instance and get misread as user speech.
-          setTimeout(() => {
-            if (conversationActiveRef.current) startRecognitionInstance();
-          }, 400);
-        };
-        if (latest?.response?.message) {
-          isSpeakingRef.current = true;
-          _stopRecognition();
-          setIsListening(false);
-          // Voice replies are disabled — mic stays off after a message is
-          // sent instead of resuming once the (no longer played) reply ends.
-          // speakText(stripHtml(latest.response.message), "en", resumeListening);
-        } else {
-          resumeListening();
-        }
-      }
+    if (!isLoading && messages.length > lastMessageCount.current && shouldSpeakResponse.current) {
+      shouldSpeakResponse.current = false;
+      const chatId = messages[messages.length - 1]?.response?.chat_id;
+      if (chatId && spokenReplies && conversationActiveRef.current) speakReply(chatId);
+      else conversationActiveRef.current = false;
     }
     lastMessageCount.current = messages.length;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages, isLoading]);
 
-  // ── Cleanup on unmount ────────────────────────────────────────────────────
+  const speakReply = async (chatId: string) => {
+    const run = ++speechRunRef.current;
+    isSpeakingRef.current = true;
+    _stopRecognition();
+    setIsListening(false);
+    const result = await playSpeech(speechPath(chatId, turnPaceRef.current), () => setIsSpeaking(true));
+    if (speechRunRef.current !== run) return; // ended by the person, who decides what's next
+    isSpeakingRef.current = false;
+    setIsSpeaking(false);
+    if (result !== 'finished') {
+      conversationActiveRef.current = false;
+      return;
+    }
+    // Small settle delay so trailing playback audio doesn't bleed into the
+    // next recognition instance and get misread as user speech.
+    setTimeout(() => {
+      if (speechRunRef.current !== run || !conversationActiveRef.current) return;
+      idleTimerRef.current = setTimeout(endVoice, REOPENED_MIC_IDLE_MS);
+      startRecognitionInstance();
+    }, 400);
+  };
+
+  // Stops everything voice: the reply being spoken, the mic, and reopening it.
+  const endVoice = () => {
+    speechRunRef.current += 1;
+    conversationActiveRef.current = false;
+    isSpeakingRef.current = false;
+    shouldSpeakResponse.current = false;
+    stopSpeech();
+    _stopRecognition();
+    setIsSpeaking(false);
+    setIsListening(false);
+    setLiveTranscript("");
+  };
+
   useEffect(() => {
+    dispatch(fetchVoiceSettings());
+  }, [dispatch]);
+
+  // Never listen or speak behind another screen or with the app in the
+  // background. Android also reports "background" under its mic permission
+  // prompt, which must not cancel the turn that asked for it.
+  useEffect(() => {
+    if (covered) endVoice();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [covered]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "background" && !askingPermissionRef.current) endVoice();
+    });
     return () => {
-      stopSpeaking();
-      _stopRecognition();
+      sub.remove();
+      endVoice();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // ── Restore an in-progress chat session (survives app restarts) ──────────
@@ -802,6 +852,10 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
       clearTimeout(silenceTimerRef.current);
       silenceTimerRef.current = null;
     }
+    if (idleTimerRef.current) {
+      clearTimeout(idleTimerRef.current);
+      idleTimerRef.current = null;
+    }
     if (recognitionRef.current) {
       const rec = recognitionRef.current;
       rec.onresult = null;
@@ -823,7 +877,7 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
         _stopRecognition();
         setIsListening(false);
         setLiveTranscript("");
-        _dispatchSend(text);
+        dispatchSendRef.current(text);
       }
     }, SILENCE_THRESHOLD_MS);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -842,10 +896,17 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
   }, [dispatch, user, chatSessionId]);
 
   const _dispatchSend = useCallback((text: string) => {
-    if (!text || isLoading) return;
+    if (!text) return;
+    if (waitingTextRef.current) text = `${waitingTextRef.current} ${text}`;
+    if (isLoading) {
+      waitingTextRef.current = text;
+      return;
+    }
+    waitingTextRef.current = "";
     setMessage("");
     setShowHistory(false);
     shouldSpeakResponse.current = true;
+    turnPaceRef.current = paceMeterRef.current.pace();
     setTimeout(async () => {
       dispatch(clearIntelligenceError());
       const sessionId = await _ensureChatSession();
@@ -853,6 +914,27 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
       setShowHistory(true);
     }, 300);
   }, [dispatch, user, isLoading, _ensureChatSession]);
+  // The mic's timers and events outlive a render. Through this they always send
+  // with the current chat session, not the one from when they were created
+  // (which started a new chat, without its history, on every spoken turn).
+  const dispatchSendRef = useRef(_dispatchSend);
+  dispatchSendRef.current = _dispatchSend;
+
+  // Not while they are talking again: that would cut them off, and what they
+  // say is added to the waiting words. If the turn before failed, its message
+  // keeps the Retry row and the waiting words go in the text box instead.
+  useEffect(() => {
+    const text = waitingTextRef.current;
+    if (!text || isLoading || isListening) return;
+    if (error) {
+      waitingTextRef.current = "";
+      conversationActiveRef.current = false;
+      setMessage((typed) => (typed ? `${typed} ${text}` : text));
+      return;
+    }
+    waitingTextRef.current = "";
+    dispatchSendRef.current(text);
+  }, [isLoading, isListening, error]);
 
   // ── Start a single native recognition instance ────────────────────────────
   // This only manages one turn of capture. It gets called again after every
@@ -863,18 +945,27 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
     // Tear down whatever's currently running, then claim a fresh session id.
     // Anything from an older session — including a call to this same
     // function that's still mid-await below — is stale from this point on.
-    if (recognitionRef.current) _stopRecognition();
+    if (recognitionRef.current) {
+      // Restarting keeps the idle countdown of a mic that opened by itself.
+      const idle = idleTimerRef.current;
+      idleTimerRef.current = null;
+      _stopRecognition();
+      idleTimerRef.current = idle;
+    }
     const mySession = ++sessionIdRef.current;
     const isStale = () => sessionIdRef.current !== mySession;
 
     setLiveTranscript("");
     finalTranscriptRef.current = "";
+    paceMeterRef.current = createPaceMeter();
 
     // Try to request mic permission if the native module is available
     try {
       const mod = require("expo-speech-recognition");
       if (mod?.ExpoSpeechRecognitionModule?.requestPermissionsAsync) {
-        const { status } = await mod.ExpoSpeechRecognitionModule.requestPermissionsAsync();
+        askingPermissionRef.current = true;
+        const { status } = await mod.ExpoSpeechRecognitionModule.requestPermissionsAsync()
+          .finally(() => { askingPermissionRef.current = false; });
         if (isStale()) return;
         if (status !== "granted") {
           console.warn("[Voice] Microphone permission denied");
@@ -926,6 +1017,11 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
       finalTranscriptRef.current = newFinal;
       const combined = (newFinal + interimTranscript).trim();
       setLiveTranscript(combined);
+      if (combined && idleTimerRef.current) {
+        clearTimeout(idleTimerRef.current);
+        idleTimerRef.current = null;
+      }
+      paceMeterRef.current.heard(combined);
 
       // Reset silence timer on each new word
       _resetSilenceTimer(combined);
@@ -960,7 +1056,7 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
       if (text) {
         setIsListening(false);
         setLiveTranscript("");
-        _dispatchSend(text);
+        dispatchSendRef.current(text);
       } else if (!isSpeakingRef.current) {
         // Nothing was said before the OS ended the session — keep listening.
         startRecognitionInstance();
@@ -969,34 +1065,27 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
 
     recognitionRef.current = rec;
     rec.start();
-  }, [_stopRecognition, _resetSilenceTimer, _dispatchSend]);
+  }, [_stopRecognition, _resetSilenceTimer]);
 
   // ── Start listening (mic button) ──────────────────────────────────────────
   const startListening = useCallback(async () => {
-    stopSpeaking();
-    isSpeakingRef.current = false;
+    endVoice(); // tapping the mic while Reviel is talking interrupts it
     conversationActiveRef.current = true;
-    shouldSpeakResponse.current = true;
     setIsListening(true);
     await startRecognitionInstance();
   }, [startRecognitionInstance]);
 
   // ── Cancel ────────────────────────────────────────────────────────────────
-  const handleCancel = useCallback(() => {
-    conversationActiveRef.current = false;
-    isSpeakingRef.current = false;
-    shouldSpeakResponse.current = false;
-    stopSpeaking();
-    _stopRecognition();
-    setIsListening(false);
-    setLiveTranscript("");
+  const handleCancel = () => {
+    endVoice();
     setMessage("");
-  }, [_stopRecognition]);
+  };
 
   // ── Manual text send ──────────────────────────────────────────────────────
   const handleSend = () => {
     const text = message.trim();
     if (!text || isLoading) return;
+    endVoice(); // a typed message gets a silent reply
     setMessage("");
     setShowHistory(false);
     setTimeout(async () => {
@@ -1013,6 +1102,7 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
   };
 
   const handleOptionPress = (opt: string) => {
+    endVoice();
     dispatch(sendMessage({ message: opt, user_id: user?.user_id ?? "anonymous", chat_session_id: chatSessionId }));
   };
 
@@ -1087,6 +1177,7 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
 
   const handleRegulationSelect = (key: RegulationKey) => {
     setRegulationPickerOpen(false);
+    endVoice();
     if (key === "breathe") onGoToBreathing(parseBreathingDuration(lastResponse?.payload?.duration));
     else if (key === "ground") onGoToGrounding();
     else if (key === "coping") onGoToCoping();
@@ -1123,7 +1214,7 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
   return (
     <View style={[styles.container, {opacity: 1}]}>
       <View style={styles.nowPlayingWrap}>
-        <NowPlayingBar onPress={() => setShowNowPlaying(true)} />
+        <NowPlayingBar onPress={() => { endVoice(); setShowNowPlaying(true); }} />
       </View>
 
       <View style={styles.knowsYouWrap}>
@@ -1172,7 +1263,7 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
           <Animated.View style={[styles.chatHeader, { opacity: clearOpacity }]} pointerEvents={hasMessages ? "auto" : "none"}>
             <TouchableOpacity
               style={styles.clearBtn}
-              onPress={() => { dispatch(clearMessages()); dispatch(endChatSession()); }}
+              onPress={() => { endVoice(); waitingTextRef.current = ""; dispatch(clearMessages()); dispatch(endChatSession()); }}
               activeOpacity={0.7}
             >
               <X size={14} color={colors.frostText} weight="regular" />
@@ -1195,7 +1286,7 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
               if (item.type === "exercise_cta") {
                 return (
                   <SlideIn>
-                    <TouchableOpacity style={styles.breathingCTA} onPress={item.cta.onPress} activeOpacity={0.85}>
+                    <TouchableOpacity style={styles.breathingCTA} onPress={() => { endVoice(); item.cta.onPress(); }} activeOpacity={0.85}>
                       <item.cta.Icon size={18} color={colors.cloud} weight="regular" />
                       <Text style={styles.breathingCTAText}>{item.cta.label}</Text>
                       <CaretRight size={16} color={colors.frostText} weight="bold" />
@@ -1230,10 +1321,10 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
           />
         )}
 
-        {/* ── Listening indicator — a compact bar over the chat, not a
+        {/* ── Listening / speaking indicator — a compact bar over the chat, not a
              full-screen overlay, so the conversation stays visible and the
              user can keep talking while reading it ────────────────────────── */}
-        {isListening && (
+        {(isListening || isSpeaking) && (
           <View style={styles.listeningBar} pointerEvents="box-none">
             <View style={styles.listeningPill}>
               <Image
@@ -1242,7 +1333,7 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
                 resizeMode="contain"
               />
               <View style={styles.listeningLabelRow}>
-                <Text style={styles.listeningText}>Listening</Text>
+                <Text style={styles.listeningText}>{isSpeaking ? "Speaking" : "Listening"}</Text>
                 <ListeningDots />
               </View>
               {liveTranscript.length > 0 && (
@@ -1250,7 +1341,7 @@ export default function PresenceTab({ onGoToBreathing, onGoToGrounding, onGoToCo
                   {liveTranscript}
                 </Text>
               )}
-              <TouchableOpacity style={styles.listeningCancelBtn} onPress={handleCancel} activeOpacity={0.8}>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel={isSpeaking ? "Stop Reviel" : "Stop listening"} style={styles.listeningCancelBtn} onPress={handleCancel} activeOpacity={0.8}>
                 <X size={16} color={colors.cloud} weight="regular" />
               </TouchableOpacity>
             </View>
@@ -1515,6 +1606,7 @@ const styles = StyleSheet.create({
     color: colors.cloud,
   },
   listeningCancelBtn: {
+    marginLeft: "auto",
     width: 28,
     height: 28,
     borderRadius: 14,
